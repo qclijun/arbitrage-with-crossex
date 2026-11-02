@@ -29,6 +29,9 @@ function Field({ label, value, error, disabled, onChange, placeholder, tip, hint
   );
 }
 
+/** The venue's cap, shown only once the value moves off it (the default is the cap). */
+const maxHint = (max: number | undefined, value: string) => (max && value !== leverageFor(max) ? `max ${leverageFor(max) ?? max}×` : undefined);
+
 type TextField = Exclude<keyof OrderDraft, 'makerLeg'>;
 
 /** The typed fields in form order; `makerLeg` is the radio pair below them. */
@@ -80,8 +83,8 @@ export function FundingOrderForm({ row, days, snapshotId, admissionOpen, holdMs,
   const qty = Number(draft.quantity);
   const hints: Partial<Record<keyof OrderDraft, string>> = {
     quantity: mid ? (errors.quantity ? `short mid ${fmtUsd(mid)}` : `≈ ${fmtUsd(qty * mid, 0)} at short mid`) : book.isError ? 'no price read' : undefined,
-    leverageShort: shortMax ? `max ${leverageFor(shortMax) ?? shortMax}×` : undefined,
-    leverageLong: longMax ? `max ${leverageFor(longMax) ?? longMax}×` : undefined,
+    leverageShort: maxHint(shortMax, draft.leverageShort),
+    leverageLong: maxHint(longMax, draft.leverageLong),
   };
   const preview = stage.kind === 'preview' || stage.kind === 'sending' ? stage.preview : null;
   const historySign = decimalSign(row.windows.find((w) => w.days === days)?.netTotal);
@@ -93,15 +96,15 @@ export function FundingOrderForm({ row, days, snapshotId, admissionOpen, holdMs,
   // hold confirms, so the bound preview and its confirm button are read together without scrolling.
   return (
     <div aria-label="Open this pair" role="group" className="grid grid-cols-[264px_minmax(0,1fr)] items-start gap-x-6 gap-y-3 text-[12px]">
-      <div className="flex flex-col gap-3">
-        <div className="grid grid-cols-2 gap-x-3 gap-y-2">
+      <div className="flex flex-col gap-4">
+        <div className="grid grid-cols-2 gap-x-3 gap-y-3">
           {fields.map((f) => (
             <Field key={f.key} label={f.label} value={draft[f.key]} error={errors[f.key]} disabled={frozen} placeholder={f.placeholder}
               tip={f.tip} hint={hints[f.key]} onChange={(v) => order.edit(f.key, v)} />
           ))}
         </div>
         <fieldset className="flex flex-col gap-1" disabled={frozen}>
-          <legend className={micro}>Maker leg (the other leg hedges as taker)</legend>
+          <legend className={micro}>Maker leg</legend>
           {(['short', 'long'] as const).map((side) => (
             <label key={side} className="flex items-center gap-1.5">
               <input type="radio" className="chk" name={`maker-${row.id}`} checked={draft.makerLeg === side} onChange={() => order.edit('makerLeg', side)}
@@ -122,11 +125,9 @@ export function FundingOrderForm({ row, days, snapshotId, admissionOpen, holdMs,
         </div>
         {stage.kind === 'draft' && stage.message && <p role="alert" className="text-guava">{stage.message}</p>}
       </div>
-      <div className="flex min-w-0 flex-col gap-2">
+      <div className="flex min-w-0 flex-col gap-4">
         {!preview && (
-          <p className={`rounded border border-ink-700 bg-wash/[0.05] p-3 ${micro}`}>
-            Preview to see what the server binds — final quantity, legs, maker price and cost scenarios. You confirm and hold to open here.
-          </p>
+          <p className={`rounded border border-ink-700 bg-wash/[0.05] p-4 ${micro}`}>Preview to see the legs and costs you confirm.</p>
         )}
         {preview && (
           <>
@@ -138,8 +139,11 @@ export function FundingOrderForm({ row, days, snapshotId, admissionOpen, holdMs,
                 {negativeHistory ? `The ${days}d historical spread is zero or negative. ` : ''}You may still confirm, at your own risk.
               </p>
             )}
-            <ul className="list-disc pl-4 text-ink-300">{preview.content.warnings.map((w) => <li key={w}>{warningText(w)}</li>)}</ul>
-            <div>
+            {/* The conversion is stated by its own checkbox. */}
+            <ul className="list-disc space-y-0.5 pl-4 text-ink-300">
+              {preview.content.warnings.filter((w) => w !== 'maker-expiry-converts-remainder-to-taker').map((w) => <li key={w}>{warningText(w)}</li>)}
+            </ul>
+            <div className="flex flex-col gap-1.5">
               <label className="flex items-center gap-1.5">
                 <input type="checkbox" className="chk" checked={order.acks.conversion} disabled={frozen} onChange={(e) => order.setAcks((a) => ({ ...a, conversion: e.target.checked }))} />
                 I authorize converting the unfilled maker remainder to taker after {preview.content.timeoutSec} s.
@@ -149,13 +153,15 @@ export function FundingOrderForm({ row, days, snapshotId, admissionOpen, holdMs,
                 I accept the risks listed above.
               </label>
             </div>
-            <p className={micro}>
-              {order.expired ? 'Preview expired — preview again.' : stage.kind === 'preview' ? `Valid for ${Math.max(0, Math.ceil((stage.deadline - order.clock) / 1000))} s.` : ''}
-              {!admissionOpen && ' Manual opening is not enabled: this preview can only be observed.'}
-            </p>
-            <HoldToConfirmButton onConfirm={() => void order.confirm()} disabled={!canHold} holdMs={holdMs} className="self-start">
-              Hold to open
-            </HoldToConfirmButton>
+            <div className="flex items-center gap-3">
+              <HoldToConfirmButton onConfirm={() => void order.confirm()} disabled={!canHold} holdMs={holdMs}>
+                Hold to open
+              </HoldToConfirmButton>
+              <p className={micro}>
+                {order.expired ? 'Preview expired — preview again.' : stage.kind === 'preview' ? `Valid for ${Math.max(0, Math.ceil((stage.deadline - order.clock) / 1000))} s.` : ''}
+                {!admissionOpen && ' Manual opening is not enabled: this preview can only be observed.'}
+              </p>
+            </div>
           </>
         )}
         {blocked && <p role="alert" className="text-guava">{blocked}</p>}

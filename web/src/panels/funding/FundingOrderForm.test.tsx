@@ -61,7 +61,9 @@ describe('FundingOrderForm', () => {
     expect(preview).toHaveAccessibleDescription(/Preview needs/);
     expect(screen.queryByText(/Preview needs/)).not.toBeInTheDocument();
     fireEvent.click(preview);
-    // The hints under the fields are announced with them.
+    // The hints under the fields are announced with them; the cap shows only once the value leaves it.
+    expect(screen.getByLabelText('Short leverage')).not.toHaveAccessibleDescription();
+    type('Short leverage', '3');
     expect(screen.getByLabelText('Short leverage')).toHaveAccessibleDescription('max 20×');
     type('Quantity (BTC)', '0.1');
     type('Long leverage', '3');
@@ -85,8 +87,8 @@ describe('FundingOrderForm', () => {
       quantity: '0.01050', makerLeg: 'long', leverage: { short: '3', long: '5' }, makerPrice: null, timeoutSec: 300, holdDays: '14',
     });
     const summary = await screen.findByRole('region', { name: 'Preview' });
-    expect(summary).toHaveTextContent('You typed 0.01050 BTC');
-    expect(summary).toHaveTextContent('Final quantity 0.01 BTC');
+    expect(summary).toHaveTextContent('Quantity 0.01 BTC');
+    expect(summary).toHaveTextContent('you typed 0.01050 BTC');
     expect(summary).toHaveTextContent('rounded down to the common lot step 0.001');
     const legs = within(summary).getByRole('table', { name: 'Legs' });
     expect(legs).toHaveTextContent('BINANCE_FUTURE_BTC_USDT');

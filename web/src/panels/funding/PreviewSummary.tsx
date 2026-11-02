@@ -1,4 +1,5 @@
 import type { FundingPreview } from '../../api/fundingIntents';
+import { TipLabel } from '../../components/Th';
 import { micro } from './labels';
 
 const WARNINGS: Record<string, string> = {
@@ -19,16 +20,22 @@ export function warningText(code: string): string {
 const money = (v: string | null, currency: string) => (v === null ? 'UNKNOWN' : `${v} ${currency}`);
 const paybackText = (v: string) => (/^-?\d/.test(v) ? `${v} d` : v === 'unknown' ? 'UNKNOWN' : v);
 
-/** Everything the user confirms, exactly as the server bound it. */
+/** Everything the user confirms, exactly as the server bound it. The scenarios' fixed assumptions
+ * sit in the Scenario header's tip, not as small print under every preview. */
 export function PreviewSummary({ preview }: { preview: FundingPreview }) {
   const c = preview.content;
+  const assumptions = `Scenarios use the current book and fees; they are not a cost cap or a promise. The conversion row assumes the whole maker leg converts.\nFX ${c.fx} · borrow ${c.borrow} · amounts in ${c.currency}`;
   return (
-    <section aria-label="Preview" className="rounded border border-ink-700 p-2">
-      <p>
-        You typed {c.quantityInput} {c.underlying} · Final quantity {c.quantity ?? 'UNKNOWN'} {c.underlying}
-        {c.rounding && <span className={micro}> ({c.rounding})</span>}
+    <section aria-label="Preview" className="flex flex-col gap-4 rounded border border-ink-700 p-4 [&_td]:py-1 [&_th]:pb-1 [&_th]:font-normal">
+      <p className="flex flex-wrap gap-x-5 gap-y-1">
+        <span>
+          Quantity <span className="num font-semibold text-ink-50">{c.quantity ?? 'UNKNOWN'} {c.underlying}</span>
+          {c.quantity !== c.quantityInput && <span className={micro}> · you typed {c.quantityInput} {c.underlying}{c.rounding && ` (${c.rounding})`}</span>}
+        </span>
+        <span>Maker price <span className="num font-semibold text-ink-50">{c.makerPrice ?? 'UNKNOWN'}</span></span>
+        <span>Daily net funding <span className="num font-semibold text-ink-50">{money(c.amounts.daily, c.currency)}</span></span>
       </p>
-      <table aria-label="Legs" className="mt-2 w-full">
+      <table aria-label="Legs" className="w-full">
         <thead className={`text-left ${micro}`}><tr><th>Leg</th><th>Symbol</th><th>Side</th><th>Role</th><th>Leverage</th><th>Fees maker / taker</th></tr></thead>
         <tbody>
           {(['short', 'long'] as const).map((side) => {
@@ -43,12 +50,10 @@ export function PreviewSummary({ preview }: { preview: FundingPreview }) {
           })}
         </tbody>
       </table>
-      <p className="mt-2">
-        Maker price {c.makerPrice ?? 'UNKNOWN'} · maker waits {c.timeoutSec} s after acceptance, then the unfilled remainder converts to taker.
-      </p>
-      <p className={micro}>FX {c.fx} · borrow {c.borrow} · amounts in {c.currency}</p>
-      <table aria-label="Cost scenarios" className="mt-2 w-full">
-        <thead className={`text-left ${micro}`}><tr><th>Scenario</th><th>One-time costs</th><th>Hold {c.holdDays} d result</th><th>Payback</th></tr></thead>
+      <table aria-label="Cost scenarios" className="w-full">
+        <thead className={`text-left ${micro}`}>
+          <tr><th><TipLabel title={assumptions}>Scenario</TipLabel></th><th>One-time costs</th><th>Hold {c.holdDays} d result</th><th>Payback</th></tr>
+        </thead>
         <tbody>
           <tr className="border-t border-ink-800">
             <td>Maker fills, hedge taker</td><td className="num">{money(c.amounts.normalOneTime, c.currency)}</td>
@@ -60,12 +65,8 @@ export function PreviewSummary({ preview }: { preview: FundingPreview }) {
           </tr>
         </tbody>
       </table>
-      <p className={micro}>
-        Daily net funding {money(c.amounts.daily, c.currency)}. Scenarios use the current book and fees; they are not a cost cap or a promise.
-        The conversion row assumes the whole maker leg converts.
-      </p>
       {preview.blockers.length > 0 && (
-        <div role="alert" className="mt-2 text-guava">
+        <div role="alert" className="text-guava">
           <p className="font-semibold">Cannot be accepted:</p>
           <ul className="list-disc pl-4">{preview.blockers.map((b) => <li key={b.code}>{b.message}</li>)}</ul>
         </div>
