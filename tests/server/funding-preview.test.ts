@@ -32,6 +32,8 @@ describe('funding preview', () => {
       fees: { short: { maker: '0.0002', taker: '0.0005' }, long: { maker: '0.0001', taker: '0.00045' } },
       fx: 'none', borrow: 'not-applicable',
     });
+    // Initial margin per leg: quantity × the leg's mid ÷ its leverage (0.15 × 2502 ÷ 3, 0.15 × 2500 ÷ 5).
+    expect([data.content.legs.short.margin, data.content.legs.long.margin]).toEqual(['125.1', '75']);
     expect(data.content.warnings).toEqual(expect.arrayContaining(['maker-expiry-converts-remainder-to-taker', `leverage-change:${LONG_SYMBOL}:10->5`]));
     expect(data.content.amounts.normalOneTime).toMatch(/^-?\d+(\.\d{1,2})?$/);
     expect(w.venue.leverageCalls).toEqual([]);

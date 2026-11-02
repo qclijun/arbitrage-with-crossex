@@ -27,6 +27,14 @@ function shown(amount: Amount | undefined, places: number): string | null {
   return divideRounded(e.n * 10n ** BigInt(places), e.d, places);
 }
 
+/** Initial margin at the leg's leverage, in the common currency, as the margin gate counts it. */
+function margin(notional: Amount | undefined, leverage: string): string | null {
+  const lev = exact(leverage);
+  if (!notional || notional.status !== 'known' || !lev || lev.n <= 0n) return null;
+  const e = exact(notional.value)!;
+  return divideRounded(e.n * lev.d * 100n, e.d * lev.n, 2);
+}
+
 const payback = (p: Payback | undefined): string =>
   !p ? 'unknown' : p.kind === 'days' ? shown({ status: 'known', value: p.days }, 1)! : p.kind;
 
@@ -59,7 +67,7 @@ export interface ContentInput {
 
 export function contentOf({ req, ev, sizing, price, currency, borrow, scenario }: ContentInput): PreviewContent {
   const leg = (side: Side) => ({ ...req[side], side: SIDE[side], role: side === req.makerLeg ? 'maker' as const : 'hedge' as const,
-    leverage: req.leverage[side] });
+    leverage: req.leverage[side], margin: margin(scenario?.legs[side].notional, req.leverage[side]) });
   const fee = (f: FeeEvidence) => (f.status === 'known' ? { maker: f.maker, taker: f.taker } : null);
   const daily = shown(scenario?.daily, 2);
   const normalHold = shown(scenario?.normal.holdResult, 2);

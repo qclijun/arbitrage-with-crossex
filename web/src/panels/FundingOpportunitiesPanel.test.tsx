@@ -256,6 +256,23 @@ describe('FundingOpportunitiesPanel', () => {
     expect(within(detail()).getByText(/no known result yet/)).toBeInTheDocument();
   });
 
+  it('a preview refused for a superseded history snapshot re-reads the board, so the next preview names the new one', async () => {
+    const { urls } = serve();
+    const superseded = { ...fundingPreview(), blockers: [{ code: 'history-snapshot-superseded', message: 'funding history was refreshed' }] };
+    server.use(http.post('/api/funding/preview', () => HttpResponse.json(env(superseded, { ts: superseded.readAt }))));
+    renderWithClient(<FundingOpportunitiesPanel />);
+    await screen.findByRole('table', { name: 'Directed funding pairs' });
+    const reads = urls.length;
+    fireEvent.click(within(detail()).getByRole('button', { name: /Open this pair/ }));
+    const d = screen.getByRole('dialog');
+    fireEvent.change(within(d).getByLabelText('Quantity (BTC)'), { target: { value: '0.01' } });
+    fireEvent.change(within(d).getByLabelText('Short leverage'), { target: { value: '2' } });
+    fireEvent.change(within(d).getByLabelText('Long leverage'), { target: { value: '2' } });
+    fireEvent.click(within(d).getByRole('button', { name: 'Preview' }));
+    await within(d).findByText('funding history was refreshed');
+    await waitFor(() => expect(urls.length).toBeGreaterThan(reads));
+  });
+
   it('restores every sent intent after a reload: each pair shows its own, and one unknown result blocks a new open anywhere', async () => {
     serve(fundingBoard({ admission: { open: true, generation: 1, reason: 'open', changedAt: 1, enabledVersion: '9.9.9' } }));
     const board = fundingBoard();

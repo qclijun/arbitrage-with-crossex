@@ -100,7 +100,7 @@ export interface PreviewContent {
   snapshotId: string;
   cutoff: number | null;
   windowDays: HistoryDays;
-  legs: Record<Side, RequestLeg & { side: 'BUY' | 'SELL'; role: 'maker' | 'hedge'; leverage: string }>;
+  legs: Record<Side, RequestLeg & { side: 'BUY' | 'SELL'; role: 'maker' | 'hedge'; leverage: string; margin: string | null }>;
   quantityInput: string;
   quantity: string | null;
   rounding: string | null;

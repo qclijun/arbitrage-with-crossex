@@ -96,6 +96,7 @@ describe('funding acceptance', () => {
     const res = await w.accept(confirm(preview));
     expect(res.body.error.label).toBe('admission-refused');
     expect(res.body.preview.blockers.map((b: { code: string }) => b.code)).toContain('history-cutoff-behind');
+    expect(res.body.preview.blockers).toContainEqual({ code: 'history-cutoff-behind', message: expect.stringMatching(/preview again in a few minutes/) });
     nothingHappened(w);
   });
 

@@ -91,12 +91,9 @@ describe('FundingOrderForm', () => {
     expect(summary).toHaveTextContent('you typed 0.01050 BTC');
     expect(summary).toHaveTextContent('rounded down to the common lot step 0.001');
     const legs = within(summary).getByRole('table', { name: 'Legs' });
-    expect(legs).toHaveTextContent('BINANCE_FUTURE_BTC_USDT');
-    expect(legs).toHaveTextContent('SELL');
-    expect(legs).toHaveTextContent('hedge');
-    expect(legs).toHaveTextContent('3x');
-    expect(legs).toHaveTextContent('BUY');
-    expect(legs).toHaveTextContent('maker');
+    // Symbol and side are in the title and the leg name; each leg shows its margin at its leverage.
+    expect(legs).toHaveTextContent('shorthedge3x166.67 USDT');
+    expect(legs).toHaveTextContent('longmaker5x100 USDT');
   });
 
   it('keeps a same-venue sibling contract exactly, and refuses a quantity it cannot send as typed', async () => {

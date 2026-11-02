@@ -10,8 +10,8 @@ export function fundingPreview(over: Partial<FundingPreview> = {}, content: Part
       candidateId: JSON.stringify(['BTC', 'BINANCE', 'BTCUSDT', 'BYBIT', 'BTCUSDT']), underlying: 'BTC', snapshotId: 'snap-1', cutoff: AT - 120_000,
       windowDays: 30,
       legs: {
-        short: { venue: 'BINANCE', contractId: 'BTCUSDT', symbol: 'BINANCE_FUTURE_BTC_USDT', side: 'SELL', role: 'hedge', leverage: '3' },
-        long: { venue: 'BYBIT', contractId: 'BTCUSDT', symbol: 'BYBIT_FUTURE_BTC_USDT', side: 'BUY', role: 'maker', leverage: '5' },
+        short: { venue: 'BINANCE', contractId: 'BTCUSDT', symbol: 'BINANCE_FUTURE_BTC_USDT', side: 'SELL', role: 'hedge', leverage: '3', margin: '166.67' },
+        long: { venue: 'BYBIT', contractId: 'BTCUSDT', symbol: 'BYBIT_FUTURE_BTC_USDT', side: 'BUY', role: 'maker', leverage: '5', margin: '100' },
       },
       quantityInput: '0.01050', quantity: '0.01', rounding: 'rounded down to the common lot step 0.001',
       makerPrice: '60000.1', timeoutSec: 300, onExpiry: 'convert-to-taker', holdDays: '14', currency: 'USDT',

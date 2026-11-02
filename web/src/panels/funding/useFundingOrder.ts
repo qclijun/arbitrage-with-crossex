@@ -7,6 +7,7 @@
  * the page's submissions, which look it up by id. Nothing is retried or
  * re-created from here, and nothing here decides admission; the server does.
  */
+import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HistoryDays } from '../../../../src/core/funding/history';
 import { ApiError, readEvidence } from '../../api/client';
@@ -59,6 +60,7 @@ export function useFundingOrder(opts: {
 }) {
   const { row, days, snapshotId, now, acceptTimeoutMs, suggested } = opts;
   const submissions = useFundingSubmissions();
+  const client = useQueryClient();
   const [draft, setDraft] = useState<OrderDraft>(DEFAULT_DRAFT);
   // A field the user has typed in is theirs: a suggestion never lands there, even after they clear it.
   const touched = useRef(new Set<keyof OrderDraft>());
@@ -119,6 +121,8 @@ export function useFundingOrder(opts: {
     const sentAt = now();
     try {
       const preview = await previewFunding(previewRequest(row, days, snapshotId, draft));
+      // A newer history snapshot was published: re-read the board so the next preview names it.
+      if (preview.blockers.some((b) => b.code === 'history-snapshot-superseded')) void client.invalidateQueries({ queryKey: ['funding', 'opportunities'] });
       if (request === seq.current) show(preview, sentAt);
     } catch (err) {
       if (request === seq.current) setStage({ kind: 'draft', message: (err as Error).message });

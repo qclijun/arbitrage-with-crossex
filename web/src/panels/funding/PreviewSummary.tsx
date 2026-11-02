@@ -36,14 +36,14 @@ export function PreviewSummary({ preview }: { preview: FundingPreview }) {
         <span>Daily net funding <span className="num font-semibold text-ink-50">{money(c.amounts.daily, c.currency)}</span></span>
       </p>
       <table aria-label="Legs" className="w-full">
-        <thead className={`text-left ${micro}`}><tr><th>Leg</th><th>Symbol</th><th>Side</th><th>Role</th><th>Leverage</th><th>Fees maker / taker</th></tr></thead>
+        <thead className={`text-left ${micro}`}><tr><th>Leg</th><th>Role</th><th>Leverage</th><th>Margin</th><th>Fees maker / taker</th></tr></thead>
         <tbody>
           {(['short', 'long'] as const).map((side) => {
             const leg = c.legs[side];
             const fee = c.fees[side];
             return (
               <tr key={side} className="border-t border-ink-800">
-                <td>{side}</td><td className="num">{leg.symbol}</td><td>{leg.side}</td><td>{leg.role}</td><td>{leg.leverage}x</td>
+                <td>{side}</td><td>{leg.role}</td><td>{leg.leverage}x</td><td className="num">{money(leg.margin ?? null, c.currency)}</td>
                 <td className="num">{fee ? `${fee.maker} / ${fee.taker}` : 'UNKNOWN'}</td>
               </tr>
             );

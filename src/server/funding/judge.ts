@@ -36,11 +36,21 @@ export interface Judgement { content: PreviewContent; blockers: Blocker[]; scena
 const SIDES = ['short', 'long'] as const;
 const OTHER: Record<Side, Side> = { short: 'long', long: 'short' };
 
+/** Each history refusal with what lifts it: most clear on the next refresh round (a minute past every 10 minutes). */
+const HISTORY_REFUSAL: Record<string, string> = {
+  'history-cold-start': 'funding history is still loading after start-up; preview again in a minute',
+  'history-snapshot-superseded': 'funding history was refreshed after this page read it; preview again',
+  'history-cutoff-behind': "this hour's funding history is not read yet (it refreshes a minute past the hour); preview again in a few minutes",
+  'history-restored': 'funding history restored after a restart is not re-read yet; preview again after the next refresh',
+  'history-leg-missing': 'a leg has no funding history in the current snapshot',
+  'history-ineligible': 'the selected history window is not eligible for this pair',
+};
+
 /** The candidate itself: admission, history, contract identity and unit. */
 function candidateBlockers(req: PreviewRequest, ev: FundingEvidence, admission: AdmissionState): Blocker[] {
   const out: Blocker[] = [];
   if (!admission.open) out.push({ code: 'admission-closed', message: `new funding opens are not admitted (${admission.reason})` });
-  if (!ev.history.admitted) out.push({ code: ev.history.reason, message: 'the selected history window is not admissible now' });
+  if (!ev.history.admitted) out.push({ code: ev.history.reason, message: HISTORY_REFUSAL[ev.history.reason] ?? 'the selected history window is not admissible now' });
   for (const side of SIDES) {
     const { symbol, venue, contractId } = req[side];
     const proven = ev.legs[side];
