@@ -3,7 +3,7 @@
  * (ticket 12), from live venue rules. Quantities are floored to a step both
  * legs can trade and never rounded up; the reason is shown. Rule values must
  * be plain decimals — anything else is unusable, never coerced through a
- * float.
+ * float. An absent min_notional means no notional floor.
  */
 import type { Symbol as RuleSymbol } from 'gate-api';
 import type { Side } from '../../core/funding/scenario';
@@ -35,7 +35,9 @@ function legSpec(side: Side, symbol: string, r: RuleSymbol | null, out: Blocker[
     out.push({ code: 'rules-not-tradable', message: `${symbol} is ${r.state} ${r.businessType}` });
     return null;
   }
-  const [lot, minSize, minNotional, tick] = [r.lotSize, r.minSize, r.minNotional, r.tickSize].map(ruleDecimal);
+  const [lot, minSize, tick] = [r.lotSize, r.minSize, r.tickSize].map(ruleDecimal);
+  // Gate, OKX and Deribit futures publish min_notional as null: no notional floor, not a bad rule.
+  const minNotional = r.minNotional == null ? '0' : ruleDecimal(r.minNotional);
   if (!lot || fx(lot) <= 0n || minSize === null || minNotional === null || !tick) {
     out.push({ code: 'rules-invalid', message: `${symbol} has unusable size rules` });
     return null;

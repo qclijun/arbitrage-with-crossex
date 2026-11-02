@@ -55,6 +55,12 @@ describe('funding preview', () => {
     expect(res.body.data.previewId).toBeNull();
   });
 
+  it('a rules failure is not also reported as an unreadable maker book', async () => {
+    w = fundingWorld();
+    w.state.fail.add('rules');
+    expect(codes(await w.preview())).not.toContain('maker-price-unknown');
+  });
+
   it('blocks a NaN fee rate, a thin book and a missing book as UNKNOWN, with the assumed tier never standing in', async () => {
     w = fundingWorld();
     w.state.fees[0].futureTakerFee = 'NaN';

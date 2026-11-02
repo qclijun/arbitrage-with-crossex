@@ -114,7 +114,8 @@ export function judge(req: PreviewRequest, ev: FundingEvidence, ledger: LedgerVi
   const rule = (symbol: string) => ev.rules?.find((r) => r.symbol?.toUpperCase() === symbol) ?? null;
   const sizing = size(req, { short: rule(req.short.symbol), long: rule(req.long.symbol) }, blockers);
   const price = makerPrice(req, ev, sizing.specs?.[req.makerLeg]);
-  if (price === null) blockers.push({ code: 'maker-price-unknown', message: 'no maker price: the maker book could not be read' });
+  // Unusable rules already carry their own blocker; do not also blame the book.
+  if (price === null && sizing.specs) blockers.push({ code: 'maker-price-unknown', message: 'no maker price: the maker book could not be read' });
   const quotes = [...new Set(SIDES.map((side) => quoteOf(req[side].symbol)))];
   const borrow = borrowEvidence(ev.account, ev.interest, quotes, ev.readAt);
   blockers.push(...costBlockers(req, ev, borrow));

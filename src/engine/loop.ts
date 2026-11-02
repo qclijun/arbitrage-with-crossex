@@ -759,7 +759,7 @@ async function tickPairCore(deps: LoopDeps, pairId: string): Promise<Action> {
   // A hedge that cannot be SIZED is a hedge wall like any other. refPrice()
   // returns null on any failure — unsupported venue, a wrong native symbol, a
   // venue outage, a book slower than the 2.5s timeout — and with a positive
-  // min_notional (every CrossEx FUTURE symbol has one) sizeFor then answers
+  // min_notional (Gate, OKX and Deribit futures have none) sizeFor then answers
   // "cannot size safely". No B order is created, so no terminal is ever
   // observed, so bumpHedgeWall is never called from applySnapshot and
   // hedgeRejectStreak stays 0 forever: the HEDGE_REJECT_HALT transition was
