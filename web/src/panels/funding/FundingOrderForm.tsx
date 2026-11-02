@@ -12,7 +12,7 @@ import { DEFAULT_NOTIONAL_USD, leverageFor, quantityFor, TIMEOUT_RANGE, type Ord
 import { PreviewSummary, warningText } from './PreviewSummary';
 import { useFundingOrder } from './useFundingOrder';
 
-const input = 'input num h-[26px] w-24 !px-2 !py-0 text-[11px]';
+const input = 'input num h-[26px] w-full !px-2 !py-0 text-[11px]';
 
 function Field({ label, value, error, disabled, onChange, placeholder, tip, hint }: {
   label: string; value: string; error?: string; disabled: boolean; onChange: (v: string) => void; placeholder?: string; tip?: string; hint?: string;
@@ -89,65 +89,78 @@ export function FundingOrderForm({ row, days, snapshotId, admissionOpen, holdMs,
   const canHold = stage.kind === 'preview' && !!stage.preview.previewId && !order.expired && admissionOpen && !blocked
     && order.acks.conversion && order.acks.risks;
 
+  // Two columns, as in Open this strategy: the draft on the left, and on the right everything the
+  // hold confirms, so the bound preview and its confirm button are read together without scrolling.
   return (
-    <div aria-label="Open this pair" role="group" className="mt-2 text-[12px]">
-      <div className="flex flex-wrap gap-x-3 gap-y-2">
-        {fields.map((f) => (
-          <Field key={f.key} label={f.label} value={draft[f.key]} error={errors[f.key]} disabled={frozen} placeholder={f.placeholder}
-            tip={f.tip} hint={hints[f.key]} onChange={(v) => order.edit(f.key, v)} />
-        ))}
+    <div aria-label="Open this pair" role="group" className="grid grid-cols-[264px_minmax(0,1fr)] items-start gap-x-6 gap-y-3 text-[12px]">
+      <div className="flex flex-col gap-3">
+        <div className="grid grid-cols-2 gap-x-3 gap-y-2">
+          {fields.map((f) => (
+            <Field key={f.key} label={f.label} value={draft[f.key]} error={errors[f.key]} disabled={frozen} placeholder={f.placeholder}
+              tip={f.tip} hint={hints[f.key]} onChange={(v) => order.edit(f.key, v)} />
+          ))}
+        </div>
+        <fieldset className="flex flex-col gap-1" disabled={frozen}>
+          <legend className={micro}>Maker leg (the other leg hedges as taker)</legend>
+          {(['short', 'long'] as const).map((side) => (
+            <label key={side} className="flex items-center gap-1.5">
+              <input type="radio" className="chk" name={`maker-${row.id}`} checked={draft.makerLeg === side} onChange={() => order.edit('makerLeg', side)}
+                aria-label={`Maker: ${side} ${row[side].venue}`} />
+              {side} {row[side].venue} {row[side].contractId}
+            </label>
+          ))}
+        </fieldset>
+        <div>
+          {/* An incomplete draft is aria-disabled, not disabled: the button stays focusable, so its
+              hover/focus tip (also its accessible description) says why. Nothing is printed on the page. */}
+          <button type="button" className="btn aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-transparent"
+            disabled={frozen || stage.kind === 'previewing'} aria-disabled={needs.length > 0 || undefined}
+            title={needs.length > 0 && !frozen ? ['Preview needs', ...needs].join('\n') : undefined}
+            onClick={() => void order.requestPreview()}>
+            Preview
+          </button>
+        </div>
+        {stage.kind === 'draft' && stage.message && <p role="alert" className="text-guava">{stage.message}</p>}
       </div>
-      <fieldset className="mt-2 flex gap-4" disabled={frozen}>
-        <legend className={micro}>Maker leg (the other leg hedges as taker)</legend>
-        {(['short', 'long'] as const).map((side) => (
-          <label key={side} className="flex items-center gap-1.5">
-            <input type="radio" className="chk" name={`maker-${row.id}`} checked={draft.makerLeg === side} onChange={() => order.edit('makerLeg', side)}
-              aria-label={`Maker: ${side} ${row[side].venue}`} />
-            {side} {row[side].venue} {row[side].contractId}
-          </label>
-        ))}
-      </fieldset>
-      <div className="mt-3 flex items-center gap-3">
-        {/* An incomplete draft is aria-disabled, not disabled: the button stays focusable, so its
-            hover/focus tip (also its accessible description) says why. Nothing is printed on the page. */}
-        <button type="button" className="btn aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-transparent"
-          disabled={frozen || stage.kind === 'previewing'} aria-disabled={needs.length > 0 || undefined}
-          title={needs.length > 0 && !frozen ? ['Preview needs', ...needs].join('\n') : undefined}
-          onClick={() => void order.requestPreview()}>
-          Preview
-        </button>
-      </div>
-      {stage.kind === 'draft' && stage.message && <p role="alert" className="mt-2 text-guava">{stage.message}</p>}
-      {preview && (
-        <>
-          {stage.kind === 'preview' && stage.notice && <p role="alert" className="mt-2 text-warning">{stage.notice} — confirm the new preview.</p>}
-          {stage.kind === 'preview' && stage.error && <p role="alert" className="mt-2 text-guava">{stage.error}</p>}
-          <PreviewSummary preview={preview} />
-          {(negativeHistory || preview.content.warnings.includes('scenario-not-positive')) && (
-            <p role="alert" className="mt-2 font-semibold text-warning">
-              {negativeHistory ? `The ${days}d historical spread is zero or negative. ` : ''}You may still confirm, at your own risk.
-            </p>
-          )}
-          <ul className="mt-2 list-disc pl-4 text-ink-300">{preview.content.warnings.map((w) => <li key={w}>{warningText(w)}</li>)}</ul>
-          <label className="mt-2 flex items-center gap-1.5">
-            <input type="checkbox" className="chk" checked={order.acks.conversion} disabled={frozen} onChange={(e) => order.setAcks((a) => ({ ...a, conversion: e.target.checked }))} />
-            I authorize converting the unfilled maker remainder to taker after {preview.content.timeoutSec} s.
-          </label>
-          <label className="flex items-center gap-1.5">
-            <input type="checkbox" className="chk" checked={order.acks.risks} disabled={frozen} onChange={(e) => order.setAcks((a) => ({ ...a, risks: e.target.checked }))} />
-            I accept the risks listed above.
-          </label>
-          <p className={micro}>
-            {order.expired ? 'Preview expired — preview again.' : stage.kind === 'preview' ? `Valid for ${Math.max(0, Math.ceil((stage.deadline - order.clock) / 1000))} s.` : ''}
-            {!admissionOpen && ' Manual opening is not enabled: this preview can only be observed.'}
+      <div className="flex min-w-0 flex-col gap-2">
+        {!preview && (
+          <p className={`rounded border border-ink-700 bg-wash/[0.05] p-3 ${micro}`}>
+            Preview to see what the server binds — final quantity, legs, maker price and cost scenarios. You confirm and hold to open here.
           </p>
-          <HoldToConfirmButton onConfirm={() => void order.confirm()} disabled={!canHold} holdMs={holdMs} className="mt-2">
-            Hold to open
-          </HoldToConfirmButton>
-        </>
-      )}
-      {blocked && <p role="alert" className="mt-2 text-guava">{blocked}</p>}
-      {submissions.notices.filter((n) => n.candidateId === row.id).map((n) => <p key={n.text} role="status" className="mt-2 text-warning">{n.text}</p>)}
+        )}
+        {preview && (
+          <>
+            {stage.kind === 'preview' && stage.notice && <p role="alert" className="text-warning">{stage.notice} — confirm the new preview.</p>}
+            {stage.kind === 'preview' && stage.error && <p role="alert" className="text-guava">{stage.error}</p>}
+            <PreviewSummary preview={preview} />
+            {(negativeHistory || preview.content.warnings.includes('scenario-not-positive')) && (
+              <p role="alert" className="font-semibold text-warning">
+                {negativeHistory ? `The ${days}d historical spread is zero or negative. ` : ''}You may still confirm, at your own risk.
+              </p>
+            )}
+            <ul className="list-disc pl-4 text-ink-300">{preview.content.warnings.map((w) => <li key={w}>{warningText(w)}</li>)}</ul>
+            <div>
+              <label className="flex items-center gap-1.5">
+                <input type="checkbox" className="chk" checked={order.acks.conversion} disabled={frozen} onChange={(e) => order.setAcks((a) => ({ ...a, conversion: e.target.checked }))} />
+                I authorize converting the unfilled maker remainder to taker after {preview.content.timeoutSec} s.
+              </label>
+              <label className="flex items-center gap-1.5">
+                <input type="checkbox" className="chk" checked={order.acks.risks} disabled={frozen} onChange={(e) => order.setAcks((a) => ({ ...a, risks: e.target.checked }))} />
+                I accept the risks listed above.
+              </label>
+            </div>
+            <p className={micro}>
+              {order.expired ? 'Preview expired — preview again.' : stage.kind === 'preview' ? `Valid for ${Math.max(0, Math.ceil((stage.deadline - order.clock) / 1000))} s.` : ''}
+              {!admissionOpen && ' Manual opening is not enabled: this preview can only be observed.'}
+            </p>
+            <HoldToConfirmButton onConfirm={() => void order.confirm()} disabled={!canHold} holdMs={holdMs} className="self-start">
+              Hold to open
+            </HoldToConfirmButton>
+          </>
+        )}
+        {blocked && <p role="alert" className="text-guava">{blocked}</p>}
+        {submissions.notices.filter((n) => n.candidateId === row.id).map((n) => <p key={n.text} role="status" className="text-warning">{n.text}</p>)}
+      </div>
     </div>
   );
 }

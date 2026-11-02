@@ -74,8 +74,9 @@ describe('FundingOpportunitiesPanel', () => {
     expect(d).toHaveTextContent('a hint only');
     expect(within(d).getByTitle(/Costs, sizing and admission are known only from a preview/)).toBeInTheDocument();
     expect(screen.getByText(/Manual opening is not enabled/)).toBeInTheDocument();
-    // Opening goes only through the preview form of this exact pair; nothing is holdable before a preview.
-    expect(within(d).getByRole('group', { name: 'Open this pair' })).toBeInTheDocument();
+    // Opening goes only through the preview form of this exact pair, in a modal; nothing is holdable before a preview.
+    fireEvent.click(within(d).getByRole('button', { name: /Open this pair/ }));
+    expect(within(screen.getByRole('dialog')).getByRole('group', { name: 'Open this pair' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Hold to open' })).not.toBeInTheDocument();
   });
 
@@ -194,9 +195,14 @@ describe('FundingOpportunitiesPanel', () => {
     );
     renderWithClient(<FundingOpportunitiesPanel />);
     await screen.findByRole('table', { name: 'Directed funding pairs' });
-    const d = () => detail();
+    const d = () => screen.getByRole('dialog');
+    const open = () => fireEvent.click(within(detail()).getByRole('button', { name: /Open this pair/ }));
+    const close = () => fireEvent.keyDown(window, { key: 'Escape' });
+    open();
     fireEvent.change(within(d()).getByLabelText('Quantity (BTC)'), { target: { value: '0.01' } });
+    close();
     fireEvent.click(within(table()).getByRole('button', { name: /BYBIT.*BINANCE/ }));
+    open();
     // A new pair is a new draft: the typed size does not carry over; its own $10k default at the 50,000 mid does.
     await waitFor(() => expect(within(d()).getByLabelText('Quantity (BTC)')).toHaveValue('0.2'));
     fireEvent.change(within(d()).getByLabelText('Quantity (BTC)'), { target: { value: '0.01' } });
@@ -210,9 +216,44 @@ describe('FundingOpportunitiesPanel', () => {
     fireEvent.click(within(d()).getByLabelText('I accept the risks listed above.'));
     fireEvent.pointerDown(within(d()).getByRole('button', { name: 'Hold to open' }));
     expect(await within(d()).findByText(/no known result yet/, undefined, { timeout: 3_000 })).toBeInTheDocument();
+    close();
+    expect(within(detail()).getByText(/no known result yet/)).toBeInTheDocument();
     fireEvent.click(within(table()).getAllByRole('button', { name: /BINANCE.*BYBIT/ })[0]);
-    expect(within(d()).getByText(/has no known result yet: no new open from this page/)).toBeInTheDocument();
-    expect(within(d()).getByRole('button', { name: 'Preview' })).toBeDisabled();
+    expect(within(detail()).getByText(/has no known result yet: no new open from this page/)).toBeInTheDocument();
+    expect(within(detail()).getByRole('button', { name: /Open this pair/ })).toBeDisabled();
+  });
+
+  it('the open modal cannot close while the accept is on the wire, then closes onto the sent intent', async () => {
+    serve(fundingBoard({ admission: { open: true, generation: 1, reason: 'open', changedAt: 1, enabledVersion: '9.9.9' } }));
+    let release = () => {};
+    const wire = new Promise<void>((r) => { release = r; });
+    server.use(
+      http.post('/api/funding/preview', () => HttpResponse.json(env(fundingPreview(), { ts: fundingPreview().readAt }))),
+      http.post('/api/funding/intents', async () => { await wire; return HttpResponse.error(); }),
+      http.get('/api/funding/intents/:id', () => HttpResponse.json({ ok: false,
+        error: { category: 'validation', label: 'intent-unknown', message: 'no intent', retryable: false } }, { status: 404 })),
+      http.get('/api/funding/intents', () => HttpResponse.json(env([]))),
+    );
+    renderWithClient(<FundingOpportunitiesPanel />);
+    await screen.findByRole('table', { name: 'Directed funding pairs' });
+    fireEvent.click(within(detail()).getByRole('button', { name: /Open this pair/ }));
+    const d = screen.getByRole('dialog');
+    fireEvent.change(within(d).getByLabelText('Quantity (BTC)'), { target: { value: '0.01' } });
+    fireEvent.change(within(d).getByLabelText('Short leverage'), { target: { value: '2' } });
+    fireEvent.change(within(d).getByLabelText('Long leverage'), { target: { value: '2' } });
+    fireEvent.click(within(d).getByRole('button', { name: 'Preview' }));
+    await within(d).findByRole('region', { name: 'Preview' });
+    fireEvent.click(within(d).getByLabelText(/I authorize converting/));
+    fireEvent.click(within(d).getByLabelText('I accept the risks listed above.'));
+    fireEvent.pointerDown(within(d).getByRole('button', { name: 'Hold to open' }));
+    await within(d).findByText(/Sending intent/, undefined, { timeout: 3_000 });
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.getByRole('dialog')).toBe(d);
+    release();
+    await within(d).findByText(/no known result yet/);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(within(detail()).getByText(/no known result yet/)).toBeInTheDocument();
   });
 
   it('restores every sent intent after a reload: each pair shows its own, and one unknown result blocks a new open anywhere', async () => {
@@ -238,7 +279,7 @@ describe('FundingOpportunitiesPanel', () => {
     expect(within(detail()).queryByRole('button', { name: 'Preview' })).not.toBeInTheDocument();
     fireEvent.click(within(table()).getByRole('button', { name: /ETHUSDT/ }));
     expect(within(detail()).getByText(/Intent intent-1 has no known result yet: no new open/)).toBeInTheDocument();
-    expect(within(detail()).getByRole('button', { name: 'Preview' })).toBeDisabled();
+    expect(within(detail()).getByRole('button', { name: /Open this pair/ })).toBeDisabled();
   });
 });
 

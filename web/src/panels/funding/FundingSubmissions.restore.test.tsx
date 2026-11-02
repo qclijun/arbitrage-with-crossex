@@ -138,7 +138,7 @@ describe('restoring funding submissions', () => {
     );
     const list = await screen.findByRole('list', { name: 'Recorded opens' });
     expect(within(list).getByText(/intent-elsewhere · DONE · maker 0.01 \/ hedge 0.009 of 0.01/)).toBeInTheDocument();
-    expect(screen.getByLabelText('Quantity (BTC)')).toBeEnabled();
+    expect(screen.getByRole('button', { name: /Open this pair/ })).toBeEnabled();
     expect(screen.queryByText(/no new open/)).not.toBeInTheDocument();
   });
 

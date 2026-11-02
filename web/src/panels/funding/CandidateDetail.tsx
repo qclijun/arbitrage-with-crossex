@@ -1,6 +1,9 @@
+import { ArrowRight } from 'lucide-react';
+import { useState } from 'react';
 import type { HistoryDays } from '../../../../src/core/funding/history';
 import { useCandidateIntents } from '../../api/fundingIntents';
 import type { BoardLegHistory, BoardRow, BoardWindow } from '../../api/fundingOpportunities';
+import { Modal } from '../../components/Modal';
 import { TipLabel } from '../../components/Th';
 import { fmtTime, toDate } from '../../lib/fmt';
 import { FundingOrderForm } from './FundingOrderForm';
@@ -12,6 +15,43 @@ const section = 'mt-4 border-t border-ink-800 pt-3';
 const link = 'text-link underline decoration-link/40 underline-offset-2';
 
 const goTo = (tab: string) => window.dispatchEvent(new CustomEvent('crossex:open-tab', { detail: tab }));
+
+type OpenPairProps = { row: BoardRow; days: HistoryDays; snapshotId: string; admissionOpen: boolean };
+
+/** Open this pair, as Open this strategy: a primary button opens the two-column form in a modal. A
+ * pair without proven symbols, or with an intent already sent, shows the form inline — its message or
+ * its submission cards. The modal cannot close while the accept is on the wire, so its answer (a
+ * refusal's message or replacement preview) always lands on a mounted form. */
+function OpenPair(props: OpenPairProps) {
+  const { row } = props;
+  const [open, setOpen] = useState(false);
+  const submissions = useFundingSubmissions();
+  const sent = submissions.forCandidate(row.id);
+  const form = <FundingOrderForm {...props} />;
+  if (!open && (sent.length > 0 || !row.short.symbol || !row.long.symbol)) return form;
+  return (
+    <>
+      <button type="button" className="btn btn-primary mt-1 px-4 font-semibold" disabled={!!submissions.blocked} onClick={() => setOpen(true)}>
+        Open this pair <ArrowRight size={14} aria-hidden className="inline" />
+      </button>
+      {/* The open form shows these itself. */}
+      {!open && submissions.blocked && <p role="alert" className="mt-2 text-guava">{submissions.blocked}</p>}
+      {!open && submissions.notices.filter((n) => n.candidateId === row.id).map((n) => <p key={n.text} role="status" className="mt-2 text-warning">{n.text}</p>)}
+      {open && (
+        <Modal widthClass="w-[960px] max-w-[calc(100vw-32px)]" locked={sent.some((s) => s.state.kind === 'sending')} onClose={() => setOpen(false)} title={(
+          <span className="flex items-baseline gap-2">
+            <span>Open this pair</span>
+            <span className="num text-[12px] font-normal text-ink-400">
+              {row.underlying} · short {row.short.venue} {row.short.contractId} / long {row.long.venue} {row.long.contractId}
+            </span>
+          </span>
+        )}>
+          {form}
+        </Modal>
+      )}
+    </>
+  );
+}
 
 function Leg({ leg }: { leg: BoardLegHistory | undefined }) {
   if (!leg) return <span className="text-warning">UNKNOWN</span>;
@@ -153,7 +193,7 @@ export function CandidateDetail({ row, days, snapshotId, admissionOpen }: {
         </h4>
         {snapshotId ? (
           // A new pair or window is a new draft; nothing typed carries over.
-          <FundingOrderForm key={`${row.id}/${days}`} row={row} days={days} snapshotId={snapshotId} admissionOpen={admissionOpen} />
+          <OpenPair key={`${row.id}/${days}`} row={row} days={days} snapshotId={snapshotId} admissionOpen={admissionOpen} />
         ) : (
           <p className={micro}>No history snapshot is published: nothing can be previewed.</p>
         )}

@@ -23,7 +23,7 @@ const paybackText = (v: string) => (/^-?\d/.test(v) ? `${v} d` : v === 'unknown'
 export function PreviewSummary({ preview }: { preview: FundingPreview }) {
   const c = preview.content;
   return (
-    <section aria-label="Preview" className="mt-3 rounded border border-ink-700 p-2">
+    <section aria-label="Preview" className="rounded border border-ink-700 p-2">
       <p>
         You typed {c.quantityInput} {c.underlying} · Final quantity {c.quantity ?? 'UNKNOWN'} {c.underlying}
         {c.rounding && <span className={micro}> ({c.rounding})</span>}
