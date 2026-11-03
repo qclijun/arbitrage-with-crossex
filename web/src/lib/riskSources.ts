@@ -373,5 +373,5 @@ export function riskMeasurements(scope: RiskScope, input: RiskInputs, now: numbe
   }
   return { metrics, pauseRollover: accountAdapted?.pauseRollover ?? (borosComplete && days !== null && days >= 14),
     boros: accountAdapted?.boros ?? boros, days: accountAdapted?.days ?? days,
-    fundingApplicability: accountAdapted ? accountAdapted.fundingApplicability : [] };
+    fundingApplicability: accountAdapted ? accountAdapted.fundingApplicability : [], fundingEvidence: accountAdapted?.fundingEvidence };
 }

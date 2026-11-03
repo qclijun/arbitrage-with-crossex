@@ -1,0 +1,5 @@
+# 01阶段交接
+
+目标是让慢组合读取后的最终Risk判定仍消费真实、新鲜且数量一致的浮动归属证据。隔离分支ticket/funding-risk-01已合并integration@b88e23f；提交号见本分支最新提交。末端并发重读仅一轮，每源10秒，保留12秒门槛；/slices传递底层缓存时间及stale，UNKNOWN不再虚构覆盖缺口，先前CRITICAL与独立危险保留。新增报告逐源计时、共享fundingEvidence及页面解释；修复超量切片只豁免一半的问题。
+
+正式route重点21例、模型及页面重点124例、原RiskPanel11例及前后端类型检查通过；初次全web四个旧fixture失败已定位并修正，完整重跑留主代理。证据见implementation-01.md及测试源。01保持claimed，待全量verify、UI构建、Python与真实只读复核；主代理负责运行版本与三个正常监控周期，02承接历史连续性。未下单、改仓、发通知或重启实盘服务。

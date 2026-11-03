@@ -6,8 +6,8 @@
  * actually hold — min(long, short); a one-legged remainder is not a two-leg
  * strategy. Both contracts must be reconciled, on a reading equal to the
  * position this report reads, from evidence at most 12 s old; the floating
- * quantity must fit inside that position. Anything else exempts nothing: the
- * old coverage checks apply unchanged. The exemption drops the Boros
+ * quantity must fit inside that position. Anything else exempts nothing and leaves
+ * affected funding requirements UNKNOWN; independently proven danger still applies. The exemption drops the Boros
  * requirement, never claims coverage — the floating exposure is listed, and
  * price/margin/execution risk is untouched.
  *
@@ -44,14 +44,24 @@ export interface Applicability {
   granted: FloatingExemption[];
   /** False when floating quantity exists that cannot be proven now. */
   known: boolean;
+  uncertainKeys: Set<string>;
+  reasons: string[];
 }
 
 const sourceKey = (leg: HeldLeg, side: string) => `${leg.base}:${leg.exchange}:${side}`;
 const heldLeg = (legs: HeldLeg[], symbol: string, side: string) => legs.find((l) => l.symbol.toUpperCase() === symbol && l.side === side);
 
 export function floatingApplicability(snapshot: SlicesResponse | null, legs: HeldLeg[]): Applicability {
-  const result: Applicability = { byKey: new Map(), notes: new Map(), granted: [], known: true };
-  if (!snapshot) return { ...result, known: false };
+  const result: Applicability = { byKey: new Map(), notes: new Map(), granted: [], known: true, uncertainKeys: new Set(), reasons: [] };
+  if (!snapshot) {
+    for (const leg of legs) result.uncertainKeys.add(sourceKey(leg, leg.side));
+    return { ...result, known: false };
+  }
+  const refuse = (contracts: string[], reason: string) => {
+    result.known = false;
+    result.reasons.push(reason);
+    for (const leg of legs.filter(l => contracts.includes(l.symbol.toUpperCase()))) result.uncertainKeys.add(sourceKey(leg, leg.side));
+  };
   const reconciledOn = new Map(snapshot.contracts.filter((c) => c.status === 'reconciled' && !c.unknown && c.actual !== null)
     .map((c) => [c.contract.toUpperCase(), c.actual!]));
   // Reconciled on the reading THIS report holds, not merely on /slices' own.
@@ -60,6 +70,7 @@ export function floatingApplicability(snapshot: SlicesResponse | null, legs: Hel
     const signed = legs.find((l) => l.symbol.toUpperCase() === contract.toUpperCase())?.signedQty18 ?? 0n;
     return actual !== undefined && parseDecimal18(actual) === signed;
   };
+  const pairs: string[][] = [];
   const totals = new Map<string, { symbol: string; side: 'LONG' | 'SHORT'; qty: bigint; sliceIds: string[] }>();
   for (const slice of snapshot.slices) {
     if (slice.kind !== 'funding-two-leg' || slice.legs.length !== 2) continue;
@@ -71,9 +82,10 @@ export function floatingApplicability(snapshot: SlicesResponse | null, legs: Hel
     const both = longQty < shortQty ? longQty : shortQty;
     if (both <= 0n) continue;
     if (!provenNow(long.contract) || !provenNow(short.contract)) {
-      result.known = false;
+      refuse([long.contract.toUpperCase(), short.contract.toUpperCase()], `slice ${slice.id}: reconciliation does not match held quantities`);
       continue;
     }
+    pairs.push([long.contract.toUpperCase(), short.contract.toUpperCase()]);
     for (const [leg, side] of [[long, 'LONG'], [short, 'SHORT']] as const) {
       const symbol = leg.contract.toUpperCase();
       const id = `${symbol}|${side}`;
@@ -82,11 +94,13 @@ export function floatingApplicability(snapshot: SlicesResponse | null, legs: Hel
     }
   }
   const refused = new Set<string>();
+  const refusedSymbols = new Set<string>();
   const candidates: Array<{ key: string; total: { symbol: string; side: 'LONG' | 'SHORT'; qty: bigint; sliceIds: string[] }; base: string }> = [];
   for (const total of totals.values()) {
     const held = heldLeg(legs, total.symbol, total.side);
     if (!held || held.qty18 === null || total.qty > held.qty18) {
-      result.known = false;
+      refusedSymbols.add(total.symbol);
+      refuse([total.symbol], `slice quantity exceeds held position for ${total.symbol}`);
       if (held) {
         refused.add(sourceKey(held, total.side));
         result.notes.set(sourceKey(held, total.side), `slice evidence for ${total.symbol} (${formatDecimal18(total.qty)}) exceeds the held position; no exemption`);
@@ -94,6 +108,18 @@ export function floatingApplicability(snapshot: SlicesResponse | null, legs: Hel
       continue;
     }
     candidates.push({ key: sourceKey(held, total.side), total, base: held.base });
+  }
+  // An overclaimed half invalidates its entire pair, including connected slices.
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const pair of pairs) if (pair.some(symbol => refusedSymbols.has(symbol))) {
+      for (const symbol of pair) if (!refusedSymbols.has(symbol)) { refusedSymbols.add(symbol); changed = true; }
+    }
+  }
+  for (const leg of legs.filter(l => refusedSymbols.has(l.symbol.toUpperCase()))) {
+    refused.add(sourceKey(leg, leg.side));
+    result.uncertainKeys.add(sourceKey(leg, leg.side));
   }
   // A source refused for one contract keeps no exemption granted for another.
   for (const { key, total, base } of candidates) {
