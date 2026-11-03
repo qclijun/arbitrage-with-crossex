@@ -38,17 +38,35 @@ export function riskReportRoutes(_deps: AppDeps) {
       const scope: RiskScope = { credentialId: credentialIdentity(_deps), address, accountId, pool: 'account' };
       const metadata = new WeakMap<object, ReadEvidence>();
       const errors: Record<string, string> = {};
+      const sources: Record<string, Array<{ startedAt: number; completedAt?: number; durationMs?: number; observedAt?: number; result?: string }>> = {};
       const headers = { host: req.headers.host ?? 'localhost:6688', 'x-arb-token': req.headers['x-arb-token'] as string };
       const fresh = query.fresh === '1' ? 'fresh=1' : '';
-      const read = async <T,>(name: string, url: string): Promise<RiskRead<T>> => {
+      const read = async <T,>(name: string, url: string, timeoutMs?: number): Promise<RiskRead<T>> => {
+        const timing: (typeof sources)[string][number] = { startedAt: Date.now() / 1000 };
+        (sources[name] ??= []).push(timing);
+        let timer: ReturnType<typeof setTimeout> | undefined;
         try {
-          const response = await app.inject({ method: 'GET', url: `/api${url}`, headers });
+          const pending = app.inject({ method: 'GET', url: `/api${url}`, headers });
+          const response = timeoutMs === undefined ? await pending : await Promise.race([pending,
+            new Promise<never>((_resolve, reject) => { timer = setTimeout(() => reject(new Error('Read timed out')), timeoutMs); }),
+          ]);
           const envelope = response.json();
           if (response.statusCode !== 200 || envelope.ok !== true) throw new Error('Read failed');
           if (envelope.data !== null && typeof envelope.data === 'object') metadata.set(envelope.data, envelope.meta);
+          timing.observedAt = envelope.meta?.observedAt === undefined ? undefined : envelope.meta.observedAt / 1000;
+          timing.result = envelope.meta?.stale || envelope.data?.stale ? 'stale' : 'ok';
+          delete errors[name];
           if (envelope.meta?.stale || envelope.data?.stale) errors[name] = 'Stale source';
           return { data: envelope.data };
-        } catch { errors[name] = 'Read failed'; return { isError: true }; }
+        } catch (error) {
+          const timeout = error instanceof Error && error.message === 'Read timed out';
+          errors[name] = timeout ? 'Read timed out' : 'Read failed';
+          timing.result = timeout ? 'timeout' : 'failed'; return { isError: true };
+        } finally {
+          if (timer) clearTimeout(timer);
+          timing.completedAt = Date.now() / 1000;
+          timing.durationMs = Math.round((timing.completedAt - timing.startedAt) * 1000);
+        }
       };
       // /risk/evidence verifies its producer against the account cache populated here.
       const account = await read<RiskInputs['account']['data']>('account', `/account?${fresh}`);
@@ -73,6 +91,15 @@ export function riskReportRoutes(_deps: AppDeps) {
       if (preliminary.days !== null && preliminary.days < 14 && actualSize > 0 && inputs.supplement.data?.baseline
         && scopeKey(inputs.supplement.data.scope) === scopeKey(scope)) {
         inputs.opportunities = await read('opportunities', `/opportunities?notionalUsd=${actualSize}&borosEntry=market&entryMode=both-market&exitMode=roll`);
+      }
+      // Refresh once after all other reads; never relabel old observations.
+      const finalTime = Date.now() / 1000;
+      const needsRefresh = riskMeasurements(scope, inputs, finalTime, false, evidenceFor).fundingEvidence?.known === false;
+      if (needsRefresh) {
+        [inputs.positions, inputs.slices] = await Promise.all([
+          read('positions', '/positions?fresh=1', 10_000), read('slices', '/slices?fresh=1', 10_000),
+        ]) as [RiskInputs['positions'], NonNullable<RiskInputs['slices']>];
+        delete errors.slices;
       }
       const now = Date.now() / 1000;
       const adapted = riskMeasurements(scope, inputs, now, false, evidenceFor);
@@ -100,9 +127,11 @@ export function riskReportRoutes(_deps: AppDeps) {
       // the same quantities and never restarts on an unknown.
       return reply.ok({ version: 2, scope, observedAt: now, checks, state: report.state, errors, complete,
         configuration: inputs.supplement.data?.configuration,
+        diagnostics: { completedAt: now, sources: Object.fromEntries(Object.entries(sources).map(([name, attempts]) =>
+          [name, attempts.map(a => ({ ...a, ageSeconds: a.observedAt === undefined ? null : now - a.observedAt }))])) },
         counts: Object.fromEntries(['CRITICAL', 'WARNING', 'UNKNOWN', 'OK', 'PAUSED'].map(s => [s, checks.filter(c => c.status === s).length])),
         collection: { account: inputs.account.data, agent: { root: address }, farm: inputs.asset.data, positions: inputs.positions.data,
-          fundingApplicability: adapted.fundingApplicability },
+          fundingApplicability: adapted.fundingApplicability, fundingEvidence: adapted.fundingEvidence },
         note: 'Same Risk page model and visible checks. UNKNOWN is not safe.' }, { observedAt: now * 1000, coverageComplete: complete });
     });
   };

@@ -16,9 +16,9 @@ const scope: RiskScope = { credentialId: 'fixture', address, accountId: 0, pool:
 const LONG = 'OKX_FUTURE_ETH_USDT';
 const SHORT = 'HYPERLIQUID_FUTURE_ETH_USDC';
 
-async function snapshot<T>(data: T, observedAt = now) {
+async function snapshot<T>(data: T, observedAt = now, credentialId = scope.credentialId) {
   vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ ok: true, data,
-    meta: { ts: observedAt * 1000, observedAt: observedAt * 1000, credentialId: scope.credentialId, coverageComplete: true } }))));
+    meta: { ts: observedAt * 1000, observedAt: observedAt * 1000, credentialId, coverageComplete: true } }))));
   return { data: await fetchJson<T>('/synthetic-risk-fixture') };
 }
 afterEach(() => vi.unstubAllGlobals());
@@ -61,9 +61,9 @@ const reconciled = (contract: string, actual: string, status: ContractRow['statu
   ({ contract, status, unknown: status !== 'reconciled', actual, explained: actual, attributed: '0', unattributed: actual });
 
 /** Slice evidence reconciled on exactly the reading this report holds, unless `actual` says otherwise. */
-async function withSlices(input: RiskInputs, slices: Slice[], opts: { status?: ContractRow['status']; age?: number; actual?: string } = {}) {
+async function withSlices(input: RiskInputs, slices: Slice[], opts: { status?: ContractRow['status']; age?: number; actual?: string; credentialId?: string } = {}) {
   const held = (symbol: string) => input.positions.data!.positions.find((p) => p.symbol === symbol)!.positionQty;
-  input.slices = await snapshot<SlicesResponse>({ slices, contracts: [reconciled(LONG, opts.actual ?? held(LONG), opts.status), reconciled(SHORT, held(SHORT))] }, now - (opts.age ?? 0));
+  input.slices = await snapshot<SlicesResponse>({ slices, contracts: [reconciled(LONG, opts.actual ?? held(LONG), opts.status), reconciled(SHORT, held(SHORT))] }, now - (opts.age ?? 0), opts.credentialId);
   return input;
 }
 
@@ -71,11 +71,19 @@ const measure = (input: RiskInputs) => riskMeasurements(scope, input, now).metri
 const status = (input: RiskInputs, id: string) => evaluateRisk(scope, measure(input), now).checks.find((c) => c.id === id)!.status;
 
 describe('funding coverage applicability', () => {
-  it('reports a pure two-leg pair without slice evidence as unmatched — the old CRITICAL stands', async () => {
+  it('reports unavailable applicability as UNKNOWN without inventing an unmatched position', async () => {
     const input = await inputs();
-    expect(measure(input)['hedge.funding_unmatched'].value).toBe(true);
+    expect(measure(input)['hedge.funding_unmatched'].value).toBeNull();
+    expect(status(input, 'hedge.hl_size_gap_eth')).toBe('UNKNOWN');
   });
 
+  it('does not exempt one half when the other held quantity is smaller than its claimed slice', async () => {
+    const input = await withSlices(await inputs({ qty: '2', shortQty: '3' }), [twoLeg('F', '3', '3')]);
+    const adapted = riskMeasurements(scope, input, now);
+    expect(adapted.fundingApplicability).toBeNull();
+    expect(adapted.metrics['hedge.hl_size_gap_eth'].value).toBeNull();
+    expect(adapted.metrics['hedge.funding_unmatched'].value).toBeNull();
+  });
   it('drops the Boros requirement for proven floating two-leg quantity, and says so', async () => {
     const input = await withSlices(await inputs(), [twoLeg('F', '3', '3')]);
     const metrics = measure(input);
@@ -87,6 +95,13 @@ describe('funding coverage applicability', () => {
     expect(metrics['hedge.residual_usd'].value).toBe(0);
   });
 
+  it('uses the remaining reconciled .3 ETH after a partial close, rather than the original .5', async () => {
+    const input = await withSlices(await inputs({ qty: '0.3' }), [twoLeg('F', '0.3', '0.3')]);
+    const adapted = riskMeasurements(scope, input, now);
+    expect(adapted.fundingApplicability?.map(g => g.qty)).toEqual(['0.3', '0.3']);
+    expect(adapted.metrics['rollover.uncovered_funding_eth'].value).toBe(0);
+    expect(adapted.metrics['hedge.residual_usd'].value).toBe(0);
+  });
   it('exempts only what both legs actually hold — a one-legged remainder still needs coverage', async () => {
     const input = await withSlices(await inputs(), [twoLeg('F', '3', '1')]);
     const metrics = measure(input);
@@ -97,10 +112,13 @@ describe('funding coverage applicability', () => {
   it.each([
     ['a contract that is not reconciled', { status: 'external-change' as const }],
     ['slice evidence older than 12 seconds', { age: 13 }],
+    ['slice evidence from the future', { age: -1 }],
+    ['slice evidence from another credential', { credentialId: 'another-account' }],
     ['a reconciliation on a different reading than this report', { actual: '2.5' }],
   ])('grants nothing for %s', async (_name, opts) => {
     const input = await withSlices(await inputs(), [twoLeg('F', '3', '3')], opts);
-    expect(measure(input)['hedge.funding_unmatched'].value).toBe(true);
+    expect(measure(input)['hedge.funding_unmatched'].value).toBeNull();
+    expect(status(input, 'hedge.hl_size_gap_eth')).toBe('UNKNOWN');
   });
 
   it('grants nothing to a Boros-hedge slice — it is meant to be covered', async () => {
@@ -111,13 +129,13 @@ describe('funding coverage applicability', () => {
   it('refuses slice evidence that claims more than the position holds', async () => {
     const input = await withSlices(await inputs(), [twoLeg('F', '4', '4')]);
     const metrics = measure(input);
-    expect(metrics['hedge.funding_unmatched'].value).toBe(true);
-    expect(JSON.stringify(metrics['hedge.funding_gap_ratio'].details)).toMatch(/exceeds the held position; no exemption/);
+    expect(metrics['hedge.funding_unmatched'].value).toBeNull();
+    expect(riskMeasurements(scope, input, now).fundingEvidence?.reasons.join('; ')).toMatch(/exceeds held position/);
   });
 
   it('checks the 0.36 a strategy hedges with Boros and explains the 3.67 that floats', async () => {
     const boros = [{ venue: 'OKX', side: 'LONG' as const, size: '0.36' }, { venue: 'HYPERLIQUID', side: 'SHORT' as const, size: '0.36' }];
-    const unclaimed = await inputs({ qty: '4.03', boros });
+    const unclaimed = await withSlices(await inputs({ qty: '4.03', boros }), []);
     expect(status(unclaimed, 'hedge.hl_size_gap_eth')).toBe('CRITICAL');
     const claimed = await withSlices(await inputs({ qty: '4.03', boros }), [twoLeg('F', '3.67', '3.67')]);
     const metrics = measure(claimed);
@@ -165,6 +183,16 @@ describe('funding coverage applicability', () => {
     expect(riskMeasurements(scope, await withSlices(await inputs(), []), now).fundingApplicability).toEqual([]);
   });
 
+  it('keeps independently proven BTC funding danger while ETH applicability is unknown', async () => {
+    const input = await withSlices(await inputs(), [twoLeg('F', '3', '3')], { status: 'external-change' });
+    input.positions.data!.positions.push({ symbol: 'BYBIT_FUTURE_BTC_USDT', positionQty: '1', markPrice: '60000', upnl: '0' } as never);
+    input.positions.data!.exposure.push({ base: 'BTC', legs: [{ symbol: 'BYBIT_FUTURE_BTC_USDT', exchange: 'BYBIT', side: 'LONG', qty: 1, quote: 'USDT', value: 60000 }] } as never);
+    const adapted = riskMeasurements(scope, input, now);
+    expect(adapted.fundingApplicability).toBeNull();
+    expect(adapted.metrics['hedge.funding_unmatched'].value).toBe(true);
+    expect(status(input, 'hedge.hl_size_gap_eth')).toBe('CRITICAL');
+    expect(adapted.metrics['hedge.funding_material_gap_ratio'].lowerBound).toBe(true);
+  });
   it('versions the continuous-gap identity with the exemption, unchanged when there is none', async () => {
     const input = await inputs();
     const legs = input.positions.data!.exposure[0].legs;

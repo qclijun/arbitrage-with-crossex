@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { useAccount, useAccountInterest, useActiveDeals, useAlerts, useAssetView, useBorosCollateral, useCredentials, useOpenOrders, useOpportunities, usePositions, useRiskEvidence, useTerminalHealth } from '../api/queries';
 import { useTabActive } from '../components/TabBar';
 import { contracts, evaluateRisk, formatRiskTime, formatRiskValue, scopeKey, validateEvidence, visibleRiskChecks, type MetricEvidence, type RiskScope, type RiskState, type RiskStatus } from '../lib/risk';
@@ -35,6 +35,16 @@ export function RiskPanel() {
   const now = Date.now() / 1000;
   const inputs = { account, positions, interest, collateral, asset, supplement, deals, orders, alerts, health, slices };
   const preliminary = riskMeasurements(scope, inputs, now);
+  const lastFundingRefresh = useRef({ scope: '', at: -Infinity });
+  const fundingScope = scopeKey(scope);
+  useEffect(() => {
+    if (!shown || !scope.credentialId || positions.isPending || slices.isPending || positions.isFetching || slices.isFetching
+      || preliminary.fundingEvidence?.known !== false) return;
+    if (lastFundingRefresh.current.scope === fundingScope && now - lastFundingRefresh.current.at < 12) return;
+    lastFundingRefresh.current = { scope: fundingScope, at: now };
+    // One pair per 12 seconds at most; pending or refused evidence stays UNKNOWN.
+    void Promise.all([positions.refetch(), slices.refetch()]);
+  }, [shown, fundingScope, now, positions, slices, preliminary.fundingEvidence?.known]);
   const token = collateral.data?.tokens.find(t => t.tokenId === 2);
   const actualSize = preliminary.boros.length === 2 && preliminary.boros[0].sizeToken === preliminary.boros[1].sizeToken && token?.priceUsd
     ? preliminary.boros[0].sizeToken * token.priceUsd : 0;
@@ -66,6 +76,11 @@ export function RiskPanel() {
       <p className="num mt-1 break-all text-xs text-ink-500">Boros wallet · {scope.address ?? 'UNKNOWN — select a wallet in Settings'} · Subaccount {scope.accountId ?? 'UNKNOWN'}</p>
       <p className="mt-3 text-xs text-ink-500">Management thresholds and conditional models. UNKNOWN is not safe. Terminal HTTP, independent collection and confirmed notification delivery are separate.</p>
       <p role="status" className="mt-3 text-sm text-ink-400">{loading ? 'Loading verified evidence — unavailable checks are UNKNOWN.' : failed ? 'Read failed — last successful values are historical. Known CRITICAL remains until verified recovery.' : 'Shared terminal refresh; source observation times and coverage appear in each check.'}</p>
+      <div aria-label="Funding applicability evidence" className="mt-3 text-xs text-ink-400">
+        <p>{adapted.fundingEvidence?.known ? 'Verified floating quantity' : 'UNKNOWN floating applicability'} · {adapted.fundingApplicability?.map(g => `${g.symbol} ${g.side} ${g.qty}`).join('; ') || 'No proven floating exemption'}</p>
+        <p>Position evidence age: {adapted.fundingEvidence?.positions.ageSeconds?.toFixed(3) ?? 'UNKNOWN'}s · Slice evidence age: {adapted.fundingEvidence?.slices.ageSeconds?.toFixed(3) ?? 'UNKNOWN'}s · Maximum 12s</p>
+        {adapted.fundingEvidence?.reasons.map(reason => <p key={reason}>{reason}</p>)}
+      </div>
       <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-5" aria-label="Risk severity counts">
         {counts.map(({ status, count }) => <div key={status} className="rounded border border-ink-700 p-3"><span className={`text-xs font-medium ${tones[status]}`}>{status}</span><p className="num mt-1 text-2xl text-ink-50">{count}</p></div>)}
       </div>
