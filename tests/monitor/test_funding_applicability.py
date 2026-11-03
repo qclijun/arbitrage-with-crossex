@@ -77,14 +77,58 @@ class FundingApplicabilityTest(unittest.TestCase):
         data = collection()
         data['fundingApplicability'] = None
         record_funding_gap(data, CONFIG, state, NOW)
-        self.assertEqual(state, before)
+        self.assertEqual(state['funding_gap'], before['funding_gap'])
 
-    def test_malformed_or_oversized_evidence_records_no_history(self):
+    def test_unknown_keeps_original_history_but_cannot_prove_continuous_time_after_resume(self):
+        state = {}
+        record_funding_gap(collection(), CONFIG, state, NOW)
+        record_funding_gap(collection(), CONFIG, state, NOW + 60)
+        original = copy.deepcopy(state['funding_gap'])
+        unknown = collection()
+        unknown['fundingApplicability'] = None
+        record_funding_gap(unknown, CONFIG, state, NOW + 300)
+        self.assertEqual(state['funding_gap'], original)
+        record_funding_gap(collection(), CONFIG, state, NOW + 600)
+        gap = state['funding_gap']
+        self.assertEqual(gap['started_at'], NOW)
+        self.assertEqual(gap['fingerprint'], original['fingerprint'])
+        self.assertEqual(gap['confirmed_seconds'], 60)
+        record_funding_gap(collection(), CONFIG, state, NOW + 660)
+        self.assertEqual(state['funding_gap']['confirmed_seconds'], 120)
+
+    def test_long_unknown_then_narrower_same_book_preserves_only_proved_time(self):
+        state = {}
+        record_funding_gap(collection(), CONFIG, state, NOW)
+        record_funding_gap(collection(), CONFIG, state, NOW + 60)
+        unknown = collection(); unknown['fundingApplicability'] = None
+        record_funding_gap(unknown, CONFIG, state, NOW + 300)
+        record_funding_gap(collection([(LONG, 'LONG', '1'), (SHORT, 'SHORT', '1')]), CONFIG, state, NOW + 5000)
+        self.assertEqual(state['funding_gap']['started_at'], NOW)
+        self.assertEqual(state['funding_gap']['confirmed_seconds'], 60)
+        self.assertEqual(state['funding_gap']['uncovered_eth'], 4)
+        record_funding_gap(collection(), CONFIG, state, NOW + 5060)
+        self.assertEqual(state['funding_gap']['started_at'], NOW + 5060)
+        self.assertEqual(state['funding_gap']['confirmed_seconds'], 0)
+
+    def test_legacy_frozen_history_initializes_only_previously_proved_seconds(self):
+        state = {}
+        record_funding_gap(collection(), CONFIG, state, NOW)
+        record_funding_gap(collection(), CONFIG, state, NOW + 60)
+        state['funding_gap'].pop('confirmed_seconds')
+        state['observed_at'] = NOW + 300  # old monitor saw UNKNOWN but froze the gap
+        record_funding_gap(collection(), CONFIG, state, NOW + 600)
+        self.assertEqual(state['funding_gap']['started_at'], NOW)
+        self.assertEqual(state['funding_gap']['confirmed_seconds'], 60)
+        self.assertTrue(state['funding_gap']['interruption_excluded'])
+
+    def test_malformed_or_oversized_evidence_preserves_prior_history(self):
         for floating in ([(LONG, 'LONG', '4')], [(LONG, 'UP', '1')], [(LONG, 'LONG', '1e-3')], [(SHORT, 'LONG', '1')]):
             with self.subTest(floating=floating):
                 state = {'funding_gap': {'started_at': NOW - 1}}
+                before = copy.deepcopy(state['funding_gap'])
                 record_funding_gap(collection(floating), CONFIG, state, NOW)
-                self.assertNotIn('funding_gap', state)
+                self.assertEqual(state['funding_gap'], before)
+                self.assertEqual(state['funding_gap_interrupted_at'], NOW)
 
     def test_collector_accepts_version_two_only_with_its_exemption_list(self):
         with tempfile.TemporaryDirectory() as folder:

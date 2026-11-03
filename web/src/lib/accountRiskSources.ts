@@ -1,3 +1,4 @@
+import { fundingGapSeconds, fundingGapHistoryDetail } from './fundingGapHistory';
 import { readEvidence, type ReadEvidence } from '../api/client';
 import { contracts, FUNDING_GAP_MIN_USD, fundingGapFingerprint, fundingQuantityVerified, materialBorosLeg, MIN_ORDER_VALUE_USD, scopeKey, type MetricEvidence, type RiskScope } from './risk';
 import { gateNumber } from './liquidation';
@@ -345,9 +346,10 @@ export function accountRiskMeasurements(scope: RiskScope, input: RiskInputs, now
     && finite(supplement.fundingGapStartedAt) && supplement.fundingGapStartedAt > 0
     && supplement.fundingGapStartedAt <= supplement.fundingGapObservedAt ? supplement.fundingGapStartedAt : null;
   put('rollover.uncovered_funding_eth', uncovered, seenAt, uncovered !== null, 'Incomplete account funding coverage', gaps);
-  put('rollover.uncovered_funding_seconds', uncovered === 0 ? 0 : uncovered !== null && trustedStart !== null ? now - trustedStart : null,
+  put('rollover.uncovered_funding_seconds', uncovered === 0 ? 0 : uncovered !== null && trustedStart !== null ? fundingGapSeconds(supplement, now) : null,
     seenAt, uncovered === 0 || uncovered !== null && trustedStart !== null,
-    'Missing verified continuous collector history; page visits never start the clock');
+    'Missing verified collector duration lower bound; UNKNOWN intervals excluded', fundingGapHistoryDetail);
+  if (uncovered !== null && uncovered > 0 && finite(supplement?.fundingGapConfirmedSeconds)) metrics['rollover.uncovered_funding_seconds'].lowerBound = true;
   for (const [venue, id] of [['HYPERLIQUID', 'hl'], ['BINANCE', 'binance']] as const) {
     const entries = [...exactGaps.entries()].filter(([key]) => key.startsWith(`ETH:${venue}:`));
     const verified = matchComplete && entries.every(([key, gap]) => gap !== null && !floating.uncertainKeys.has(key));

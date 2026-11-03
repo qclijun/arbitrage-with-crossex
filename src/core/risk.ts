@@ -47,6 +47,8 @@ export interface RiskSupplement {
   fundingGapStartedAt: number | null; reason: string;
   fundingGapFingerprint?: string | null;
   fundingGapObservedAt?: number | null;
+  fundingGapConfirmedSeconds?: number | null;
+  fundingGapInterruptionExcluded?: boolean;
   fundingGapEth?: number | null;
   settings?: { thresholds: Record<string, Condition[]>; recoveryMarginFraction: number };
   configuration?: { configId: string; stateDir: string; observationsFile: string };
