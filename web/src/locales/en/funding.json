@@ -1,0 +1,20 @@
+{
+  "failedLabel": "{{venue}} · {{keyword}}",
+  "recoveredLabel": "{{venue}} · {{keyword}} (recovered)",
+  "rateLimit": "Rate limit",
+  "timeout": "Timeout",
+  "dns": "DNS",
+  "accessDenied": "Access denied",
+  "noFeed": "No feed",
+  "invalidData": "Invalid data",
+  "upstream": "Upstream",
+  "network": "Network",
+  "httpStatus": "HTTP {{status}}",
+  "failed": "Failed",
+  "reason": "Reason: {{reason}}",
+  "endpoint": "Endpoint: {{endpoint}}",
+  "code": "Error code: {{code}}",
+  "failedAt": "Failed: {{time}}",
+  "successAt": "Last successful read: {{time}}",
+  "unknownReason": "unknown reason"
+}

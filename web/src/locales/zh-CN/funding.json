@@ -1,0 +1,20 @@
+{
+  "failedLabel": "{{venue}} · {{keyword}}",
+  "recoveredLabel": "{{venue}} · {{keyword}}（已恢复）",
+  "rateLimit": "限频",
+  "timeout": "超时",
+  "dns": "DNS",
+  "accessDenied": "访问受限",
+  "noFeed": "未配置",
+  "invalidData": "数据异常",
+  "upstream": "上游异常",
+  "network": "网络异常",
+  "httpStatus": "HTTP {{status}}",
+  "failed": "失败",
+  "reason": "原因：{{reason}}",
+  "endpoint": "端点：{{endpoint}}",
+  "code": "错误码：{{code}}",
+  "failedAt": "失败时间：{{time}}",
+  "successAt": "最近成功读取：{{time}}",
+  "unknownReason": "原因未知"
+}

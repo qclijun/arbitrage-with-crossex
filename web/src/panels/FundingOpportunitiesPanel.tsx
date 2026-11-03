@@ -11,6 +11,7 @@ import { fmtTime, toDate } from '../lib/fmt';
 import { CandidateDetail } from './funding/CandidateDetail';
 import { CandidateTable } from './funding/CandidateTable';
 import { HistoryDiagnostics } from './funding/HistoryDiagnostics';
+import { FundingFeedNotices } from './funding/FundingFeedNotices';
 import { dealSummary } from './funding/FundingReceiptView';
 import { FundingSubmissionsProvider, useFundingSubmissions } from './funding/FundingSubmissions';
 import { micro, RANKING_TIP, UNPAIRED } from './funding/labels';
@@ -20,7 +21,6 @@ import { VenueSettlementHistory } from './funding/VenueSettlementHistory';
 /** Why the page shows less than a full market, in the server's own terms. */
 function Notices({ board }: { board: FundingBoard }) {
   const { history, contracts } = board;
-  const failedFeeds = board.feeds.filter((f) => !f.ok);
   return (
     <div className="mb-3 flex flex-wrap gap-2 empty:hidden">
       {!board.admission?.open && <Chip sm tone="amber">Manual opening is not enabled — previews can only be observed.</Chip>}
@@ -55,12 +55,7 @@ function Notices({ board }: { board: FundingBoard }) {
         </Chip>
       )}
       <HistoryDiagnostics board={board} />
-      {failedFeeds.map((f) => (
-        <Chip key={f.venue} sm tone="amber" title={`Feed status: ${f.error ?? 'unknown'}`}>
-          {f.venue} current rate {f.error === 'no-feed' ? 'has no public feed' : 'unavailable'}
-          {f.at !== null ? ` — last read ${fmtTime(toDate(f.at))}` : ''}
-        </Chip>
-      ))}
+      <FundingFeedNotices feeds={board.feeds} />
     </div>
   );
 }

@@ -20,9 +20,10 @@ it('keeps mapped candidates UNKNOWN when cadence samples are insufficient and ma
   nock('https://api.bybit.com').get('/v5/market/instruments-info').query(true).reply(200, { retCode: 0, result: { list: [
     { symbol: 'BTCUSDT', baseCoin: 'BTC', quoteCoin: 'USDT', settleCoin: 'USDT', status: 'Trading', contractType: 'LinearPerpetual', launchTime: '1600000000000' },
   ], nextPageCursor: '' } });
-  nock('https://fapi.binance.com').get('/fapi/v1/premiumIndex').reply(200, [
-    { symbol: 'BTCUSDT', lastFundingRate: '0.0001' },
-  ]).get('/fapi/v1/fundingInfo').reply(200, []);
+  nock('https://fapi.binance.com')
+    .get('/fapi/v1/premiumIndex').query({ symbol: 'BTCUSDT' }).reply(200, { symbol: 'BTCUSDT', lastFundingRate: '0.0001' })
+    .get('/fapi/v1/premiumIndex').query({ symbol: 'ETHUSDT' }).reply(200, { symbol: 'ETHUSDT', lastFundingRate: '0.0001' })
+    .get('/fapi/v1/fundingInfo').reply(200, []);
   nock('https://api.bybit.com').get('/v5/market/tickers').query({ category: 'linear' }).reply(200, { result: { list: [
     { symbol: 'BTCUSDT', fundingRate: '0.0002', fundingIntervalHour: '8' },
   ] } });

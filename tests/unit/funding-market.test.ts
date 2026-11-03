@@ -88,7 +88,8 @@ describe('funding market poller', () => {
     expect(view.contracts).toMatchObject({ state: 'ready', at: 1_000_000, lastAttempt: { at: 1_060_000, ok: false } });
     expect(view.current.get(legKey({ venue: 'BINANCE', contractId: 'BTCUSDT' }))).toEqual({ rate: '0.0005', intervalHours: 8, at: 1_060_000 });
     expect(view.current.get(legKey({ venue: 'OKX', contractId: 'BTC-USDT-SWAP' }))).toEqual({ rate: '-0.0002', intervalHours: 4, at: 1_000_000 });
-    expect(view.feeds.find((f) => f.venue === 'OKX')).toEqual({ venue: 'OKX', ok: false, at: 1_000_000, count: 1, error: 'network' });
+    expect(view.feeds.find((f) => f.venue === 'OKX')).toMatchObject({ venue: 'OKX', ok: false, at: 1_000_000, count: 1, error: 'network',
+      lastFailure: { at: 1_060_000, reason: 'connection reset', code: 'ECONNRESET' } });
   });
 
   it('a venue with no feed is named, and a venue no longer listed is dropped', async () => {
@@ -100,7 +101,8 @@ describe('funding market poller', () => {
     const view = market.view();
     expect(view.feeds).toEqual([
       { venue: 'BINANCE', ok: true, at: 1_000_000, count: 2, error: null },
-      { venue: 'DERIBIT', ok: false, at: null, count: 0, error: 'no-feed' },
+      { venue: 'DERIBIT', ok: false, at: null, count: 0, error: 'no-feed',
+        lastFailure: { at: 1_000_000, category: 'no-feed', reason: 'no public funding source is configured' } },
     ]);
     expect(view.current.has(legKey({ venue: 'OKX', contractId: 'BTC-USDT-SWAP' }))).toBe(false);
   });
@@ -115,7 +117,8 @@ describe('funding market poller', () => {
     empty = true;
     await market.runOnce();
     const view = market.view();
-    expect(view.feeds.find((f) => f.venue === 'BINANCE')).toEqual({ venue: 'BINANCE', ok: false, at: 1_000_000, count: 1, error: 'empty' });
+    expect(view.feeds.find((f) => f.venue === 'BINANCE')).toMatchObject({ venue: 'BINANCE', ok: false, at: 1_000_000, count: 1, error: 'empty',
+      lastFailure: { at: 1_060_000, reason: 'no valid funding quotes returned' } });
     expect(view.current.get(legKey({ venue: 'BINANCE', contractId: 'BTCUSDT' }))).toEqual({ rate: '0.0001', intervalHours: 8, at: 1_000_000 });
   });
 });

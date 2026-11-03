@@ -1,0 +1,96 @@
+import nock from 'nock';
+import { afterEach, beforeEach, expect, it } from 'vitest';
+import { FUNDING_FEEDS } from '../../src/core/funding/feeds';
+import { createFundingMarket } from '../../src/core/funding/market';
+
+const host = 'https://fapi.binance.com';
+const premium = (symbol: string) => ({ symbol, lastFundingRate: '0.0001', markPrice: '2000' });
+const contract = { venue: 'BINANCE', contractId: 'BTCUSDT', symbol: null,
+  underlying: { id: 'BTC', evidence: 'proof' }, rateBasis: { id: 'per-settlement', evidence: 'proof' } };
+
+beforeEach(() => nock.disableNetConnect());
+afterEach(() => { nock.cleanAll(); nock.enableNetConnect(); });
+
+function success() {
+  return nock(host)
+    .get('/fapi/v1/premiumIndex').query({ symbol: 'BTCUSDT' }).reply(200, premium('BTCUSDT'))
+    .get('/fapi/v1/premiumIndex').query({ symbol: 'ETHUSDT' }).reply(200, premium('ETHUSDT'))
+    .get('/fapi/v1/fundingInfo').reply(200, [{ symbol: 'ETHUSDT', fundingIntervalHours: 4 }, { symbol: 'SOLUSDT', fundingIntervalHours: 1 }]);
+}
+
+it('requests only BTC/ETH rates and applies their actual interval metadata', async () => {
+  const scope = success();
+  const rates = await FUNDING_FEEDS.BINANCE();
+  expect(rates.map(({ contractId, intervalHours }) => ({ contractId, intervalHours }))).toEqual([
+    { contractId: 'ETHUSDT', intervalHours: 4 }, { contractId: 'BTCUSDT', intervalHours: 8 },
+  ]);
+  expect(scope.isDone()).toBe(true);
+});
+
+it('keeps safe endpoint/status failure evidence after recovery and never exposes upstream secrets', async () => {
+  let now = 1_000_000;
+  const market = createFundingMarket({ contracts: async () => [contract], feeds: { BINANCE: FUNDING_FEEDS.BINANCE }, now: () => now });
+  success();
+  await market.runOnce();
+  const prior = market.view().current;
+  now += 60_000;
+  nock(host)
+    .get('/fapi/v1/premiumIndex').query({ symbol: 'ETHUSDT' }).reply(200, premium('ETHUSDT'))
+    .get('/fapi/v1/premiumIndex').query({ symbol: 'BTCUSDT' }).reply(503, { message: 'api-token=SECRET' })
+    .get('/fapi/v1/fundingInfo').reply(200, []);
+  await market.runOnce();
+  const failed = market.view().feeds[0];
+  expect(failed).toMatchObject({ ok: false, at: 1_000_000, lastFailure: {
+    at: now, endpoint: `${host}/fapi/v1/premiumIndex?symbol=BTCUSDT`, httpStatus: 503,
+    reason: 'HTTP 503 (upstream server error)',
+  } });
+  expect(market.view().current).toEqual(prior);
+  expect(JSON.stringify(failed)).not.toContain('SECRET');
+  now += 60_000;
+  success();
+  await market.runOnce();
+  expect(market.view().feeds[0]).toMatchObject({ ok: true, error: null, at: now, lastFailure: failed.lastFailure });
+});
+
+it('identifies the interval endpoint when metadata is rate limited', async () => {
+  nock(host)
+    .get('/fapi/v1/premiumIndex').query({ symbol: 'ETHUSDT' }).reply(200, premium('ETHUSDT'))
+    .get('/fapi/v1/premiumIndex').query({ symbol: 'BTCUSDT' }).reply(200, premium('BTCUSDT'))
+    .get('/fapi/v1/fundingInfo').reply(429, { msg: 'sensitive upstream text' });
+  const market = createFundingMarket({ contracts: async () => [contract], feeds: { BINANCE: FUNDING_FEEDS.BINANCE } });
+  await market.runOnce();
+  expect(market.view().feeds[0]).toMatchObject({ ok: false, error: 'rate-limited', lastFailure: {
+    endpoint: `${host}/fapi/v1/fundingInfo`, httpStatus: 429, reason: 'HTTP 429 (rate limited)',
+  } });
+  expect(market.view().current.size).toBe(0);
+});
+
+it('does not apply an 8-hour default when interval metadata is malformed', async () => {
+  nock(host)
+    .get('/fapi/v1/premiumIndex').query({ symbol: 'ETHUSDT' }).reply(200, premium('ETHUSDT'))
+    .get('/fapi/v1/premiumIndex').query({ symbol: 'BTCUSDT' }).reply(200, premium('BTCUSDT'))
+    .get('/fapi/v1/fundingInfo').reply(200, { error: 'bad metadata' });
+  await expect(FUNDING_FEEDS.BINANCE()).rejects.toMatchObject({ details: {
+    endpoint: `${host}/fapi/v1/fundingInfo`, code: 'INVALID_RESPONSE',
+  } });
+});
+
+it('rejects a missing requested contract instead of publishing a partially refreshed pair', async () => {
+  nock(host)
+    .get('/fapi/v1/premiumIndex').query({ symbol: 'ETHUSDT' }).reply(200, premium('SOLUSDT'))
+    .get('/fapi/v1/premiumIndex').query({ symbol: 'BTCUSDT' }).reply(200, premium('BTCUSDT'))
+    .get('/fapi/v1/fundingInfo').reply(200, []);
+  await expect(FUNDING_FEEDS.BINANCE()).rejects.toMatchObject({ details: {
+    endpoint: `${host}/fapi/v1/premiumIndex?symbol=ETHUSDT`, code: 'INVALID_RESPONSE',
+  } });
+});
+
+it('rejects an invalid interval adjustment for a watched contract instead of guessing 8 hours', async () => {
+  nock(host)
+    .get('/fapi/v1/premiumIndex').query({ symbol: 'ETHUSDT' }).reply(200, premium('ETHUSDT'))
+    .get('/fapi/v1/premiumIndex').query({ symbol: 'BTCUSDT' }).reply(200, premium('BTCUSDT'))
+    .get('/fapi/v1/fundingInfo').reply(200, [{ symbol: 'ETHUSDT', fundingIntervalHours: 'bad' }]);
+  await expect(FUNDING_FEEDS.BINANCE()).rejects.toMatchObject({ details: {
+    endpoint: `${host}/fapi/v1/fundingInfo`, code: 'INVALID_RESPONSE',
+  } });
+});

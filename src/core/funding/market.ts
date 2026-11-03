@@ -6,7 +6,7 @@
  * original time; quotes outlive no more than their own funding interval
  * (ranking.ts drops them past it).
  */
-import { classifyGateError } from '../errors';
+import { fundingFeedFailure, type FundingFeedFailure } from './feed-errors';
 import type { VenueFundingRate } from './feeds';
 import { legKey } from './history-cache';
 import type { FundingContractDiscovery, FundingMappingRejection } from './contract-identity';
@@ -32,6 +32,8 @@ export interface MarketFeedStatus {
   count: number;
   /** An error category, or `no-feed` when no public funding source is wired for the venue. */
   error: string | null;
+  /** Latest failed attempt, retained after recovery until this process stops. */
+  lastFailure?: FundingFeedFailure;
 }
 
 export interface FundingMarketView {
@@ -63,6 +65,7 @@ export function createFundingMarket(deps: FundingMarketDeps) {
   let contracts: FundingContractsView = deps.contracts ? { state: 'cold', lastAttempt: null } : { state: 'unwired' };
   const quotes = new Map<string, VenueQuotes>();
   let feeds: MarketFeedStatus[] = [];
+  const failures = new Map<string, FundingFeedFailure>();
   let inflight: Promise<void> | null = null;
 
   async function readContracts(read: NonNullable<FundingMarketDeps['contracts']>): Promise<void> {
@@ -81,20 +84,25 @@ export function createFundingMarket(deps: FundingMarketDeps) {
   async function readVenue(venue: string): Promise<MarketFeedStatus> {
     const prior = quotes.get(venue);
     const kept = { at: prior?.at ?? null, count: prior?.quotes.size ?? 0 };
+    const failed = (failure: FundingFeedFailure): MarketFeedStatus => {
+      failures.set(venue, failure);
+      return { venue, ok: false, ...kept, error: failure.category, lastFailure: failure };
+    };
     const feed = deps.feeds[venue];
-    if (!feed) return { venue, ok: false, ...kept, error: 'no-feed' };
+    if (!feed) return failed({ at: now(), category: 'no-feed', reason: 'no public funding source is configured' });
     let rows: VenueFundingRate[];
     try {
       rows = await feed();
     } catch (err) {
-      return { venue, ok: false, ...kept, error: classifyGateError(err).category };
+      return failed(fundingFeedFailure(err, now()));
     }
     // A feed that parses to nothing is a broken feed, not a venue with no contracts.
-    if (!rows.length) return { venue, ok: false, ...kept, error: 'empty' };
+    if (!rows.length) return failed({ at: now(), category: 'empty', reason: 'no valid funding quotes returned' });
     const at = now();
     quotes.set(venue, { at, quotes: new Map(rows.map((r) => [legKey({ venue, contractId: r.contractId }),
       { rate: r.rateText, intervalHours: r.intervalHours, at, ...(r.nextFundingTime !== null ? { nextAt: r.nextFundingTime } : {}) }])) });
-    return { venue, ok: true, at, count: rows.length, error: null };
+    const lastFailure = failures.get(venue);
+    return { venue, ok: true, at, count: rows.length, error: null, ...(lastFailure ? { lastFailure } : {}) };
   }
 
   async function round(): Promise<void> {
@@ -103,6 +111,7 @@ export function createFundingMarket(deps: FundingMarketDeps) {
     if (contracts.state !== 'ready') return;
     const venues = [...new Set(contracts.listings.map((l) => l.venue))].sort();
     for (const venue of quotes.keys()) if (!venues.includes(venue)) quotes.delete(venue);
+    for (const venue of failures.keys()) if (!venues.includes(venue)) failures.delete(venue);
     feeds = await Promise.all(venues.map(readVenue));
   }
 

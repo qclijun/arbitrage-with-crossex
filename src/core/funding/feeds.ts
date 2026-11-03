@@ -1,13 +1,15 @@
 /**
  * Per-venue PUBLIC funding-rate feeds for the perp-vs-perp funding view. CrossEx
  * exposes no funding data, so — like the order books in `estimate/books.ts` —
- * each venue's own bulk endpoint is read directly: one request (two for the
- * Binance-style venues) returns the current rate of every contract it lists.
+ * each venue's public endpoint is read directly. Binance requests only the
+ * configured funding assets; other venues use their bulk endpoints.
  * Parsers are pure and drop rows they can't read; a venue whose feed fails is
  * reported by the caller, never guessed.
  */
 import axios from 'axios';
 import { bookRequestOptions } from '../estimate/books';
+import { FUNDING_ASSETS } from '../coins';
+import { FundingFeedError } from './feed-errors';
 
 export interface VenueFundingRate {
   /** The venue-native base exactly as CrossEx lists it (kPEPE, 1000PEPE, SHIB1000). */
@@ -160,11 +162,43 @@ export function parseLighter(json: unknown): VenueFundingRate[] {
 }
 
 async function getJson(url: string): Promise<unknown> {
-  return (await axios.get(url, { ...bookRequestOptions(), timeout: FEED_TIMEOUT_MS })).data;
+  try {
+    return (await axios.get(url, { ...bookRequestOptions(), timeout: FEED_TIMEOUT_MS })).data;
+  } catch (err) {
+    throw new FundingFeedError(url, err, FEED_TIMEOUT_MS);
+  }
 }
 
 async function postJson(url: string, body: unknown): Promise<unknown> {
-  return (await axios.post(url, body, { ...bookRequestOptions(), timeout: FEED_TIMEOUT_MS })).data;
+  try {
+    return (await axios.post(url, body, { ...bookRequestOptions(), timeout: FEED_TIMEOUT_MS })).data;
+  } catch (err) {
+    throw new FundingFeedError(url, err, FEED_TIMEOUT_MS);
+  }
+}
+
+async function binanceFunding(): Promise<VenueFundingRate[]> {
+  const host = 'https://fapi.binance.com';
+  const infoUrl = `${host}/fapi/v1/fundingInfo`;
+  const symbols = FUNDING_ASSETS.map((asset) => `${asset}USDT`);
+  // fundingInfo has no symbol filter. A successful read is required before applying the documented 8 h default.
+  const [premium, info] = await Promise.all([
+    Promise.all(symbols.map(async (symbol) => {
+      const url = `${host}/fapi/v1/premiumIndex?symbol=${encodeURIComponent(symbol)}`;
+      return { symbol, url, data: await getJson(url) };
+    })),
+    getJson(infoUrl),
+  ]);
+  if (!Array.isArray(info)) throw new FundingFeedError(infoUrl, { code: 'INVALID_RESPONSE' });
+  const relevantInfo = rows(info).filter((r) => typeof r.symbol === 'string' && symbols.includes(r.symbol));
+  if (relevantInfo.some((r) => !Number.isSafeInteger(Number(r.fundingIntervalHours)) || Number(r.fundingIntervalHours) <= 0)) {
+    throw new FundingFeedError(infoUrl, { code: 'INVALID_RESPONSE' });
+  }
+  return premium.map(({ symbol, url, data }) => {
+    const rates = parseBinanceStyle([data], relevantInfo);
+    if (rates.length !== 1 || rates[0].contractId !== symbol) throw new FundingFeedError(url, { code: 'INVALID_RESPONSE' });
+    return rates[0];
+  });
 }
 
 async function binanceStyle(host: string): Promise<VenueFundingRate[]> {
@@ -172,9 +206,9 @@ async function binanceStyle(host: string): Promise<VenueFundingRate[]> {
   return parseBinanceStyle(premium, info);
 }
 
-/** Venue → bulk funding read. Deribit (continuous funding, per-instrument reads) is not covered. */
+/** Venue → public funding read. Deribit (continuous funding, per-instrument reads) is not covered. */
 export const FUNDING_FEEDS: Record<string, () => Promise<VenueFundingRate[]>> = {
-  BINANCE: () => binanceStyle('https://fapi.binance.com'),
+  BINANCE: binanceFunding,
   ASTER: () => binanceStyle('https://fapi.asterdex.com'),
   OKX: async () => parseOkx(await getJson('https://www.okx.com/api/v5/public/funding-rate?instId=ANY')),
   BYBIT: async () => parseBybit(await getJson('https://api.bybit.com/v5/market/tickers?category=linear')),
