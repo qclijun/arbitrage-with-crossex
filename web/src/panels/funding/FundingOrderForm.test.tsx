@@ -238,13 +238,13 @@ describe('FundingOrderForm', () => {
     servePreviews(fundingPreview());
     const next = fundingPreview({ previewId: 'p-2', contentHash: 'n'.repeat(64) }, { makerPrice: '60001.5' });
     server.use(http.post('/api/funding/intents', () => HttpResponse.json({ ok: false, error: { category: 'validation', label: 'preview-changed',
-      message: 'what you confirmed has changed', retryable: true }, preview: next }, { status: 409 })));
+      message: 'what you confirmed has changed; confirm the new preview', retryable: true }, preview: next }, { status: 409 })));
     renderForm();
     fill();
     fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
     await screen.findByRole('region', { name: 'Preview' });
     fireEvent.pointerDown(screen.getByRole('button', { name: 'Hold to open' }));
-    expect(await screen.findByText(/what you confirmed has changed — confirm the new preview/)).toBeInTheDocument();
+    expect(await screen.findByText('what you confirmed has changed; confirm the new preview')).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Preview' })).toHaveTextContent('Maker price 60001.5');
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Hold to open' })).toBeEnabled();

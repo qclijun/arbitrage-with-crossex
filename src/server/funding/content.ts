@@ -1,8 +1,7 @@
 /**
- * What the user confirms, at the precision they see it (ticket 12): amounts
- * in the common currency to 2 decimals, payback to 1; parameters, fee rates,
- * the borrow/FX status and warnings exactly. Rates and amounts behind a
- * status ride in the scenario for display, not in what must stay equal.
+ * Displayed order terms and estimates (ticket 12): common-currency amounts
+ * to 2 decimals, payback to 1. Estimates may move on fresh evidence; order
+ * parameters, fee rates, borrow/FX status and warnings must stay equal.
  */
 import { exact, sign } from '../../core/funding/exact';
 import { divideRounded } from '../../core/funding/history';

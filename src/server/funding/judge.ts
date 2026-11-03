@@ -3,7 +3,7 @@
  * Pure. Produces what the user would confirm (content.ts), every reason it
  * cannot be accepted now, and — only when there is none — the exact deal the
  * engine would run. The same function judges the preview and, on fresh
- * evidence, the acceptance; their contents must match.
+ * evidence, the acceptance; their order terms must match.
  */
 import { SUPPORTED_COINS } from '../../core/coins';
 import { cmp, exact, mul } from '../../core/funding/exact';

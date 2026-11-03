@@ -91,9 +91,9 @@ export function parsePreviewRequest(body: unknown): PreviewRequest {
 export const candidateIdOf = (r: PreviewRequest): string =>
   JSON.stringify([r.underlying, r.short.venue, r.short.contractId, r.long.venue, r.long.contractId]);
 
-/** What the user confirms, at the precision they see it: common-currency
- * amounts to 2 decimals, payback to 1; parameters, fee rates, borrow/FX and
- * warnings exactly. Any difference is a new preview. */
+/** The displayed preview: order terms plus live estimates. The full hash binds
+ * the user's confirmation to this display; fresh evidence must preserve the
+ * order terms, fee rates, borrow/FX status and warnings, not the estimates. */
 export interface PreviewContent {
   candidateId: string;
   underlying: string;
@@ -120,3 +120,15 @@ export interface PreviewContent {
 
 export const contentHash = (content: PreviewContent): string =>
   createHash('sha256').update(JSON.stringify(content)).digest('hex');
+
+/** Market-dependent estimates are not execution limits. Fresh admission still
+ * checks their availability, margin and risk; all other content stays bound. */
+function orderTerms(content: PreviewContent) {
+  const { amounts: _amounts, payback: _payback, legs, ...terms } = content;
+  const { margin: _shortMargin, ...short } = legs.short;
+  const { margin: _longMargin, ...long } = legs.long;
+  return { ...terms, legs: { short, long } };
+}
+
+export const sameOrderTerms = (a: PreviewContent, b: PreviewContent): boolean =>
+  JSON.stringify(orderTerms(a)) === JSON.stringify(orderTerms(b));

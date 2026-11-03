@@ -130,7 +130,7 @@ export function FundingOrderForm({ row, days, snapshotId, admissionOpen, holdMs,
         )}
         {preview && (
           <>
-            {stage.kind === 'preview' && stage.notice && <p role="alert" className="text-warning">{stage.notice} — confirm the new preview.</p>}
+            {stage.kind === 'preview' && stage.notice && <p role="alert" className="text-warning">{stage.notice}</p>}
             {stage.kind === 'preview' && stage.error && <p role="alert" className="text-guava">{stage.error}</p>}
             <PreviewSummary preview={preview} />
             {(negativeHistory || preview.content.warnings.includes('scenario-not-positive')) && (

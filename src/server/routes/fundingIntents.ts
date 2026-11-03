@@ -8,7 +8,7 @@
  *   GET  /api/funding/intents?candidateId=  that candidate's receipts (ticket 14)
  *
  * Nothing here touches a venue but to read. Acceptance re-reads every piece
- * of evidence, must find the same content the user confirmed, and lands
+ * of evidence, must preserve the order terms the user confirmed, and lands
  * before preview expiry and within 10 s of its own evidence round; otherwise
  * it answers with a new preview to confirm. It writes the intent, slice and deal
  * in one admission transaction and wakes the engine, which alone sets
@@ -28,7 +28,7 @@ import type { LedgerView } from '../funding/gates';
 import { judge } from '../funding/judge';
 import { EVIDENCE_TTL_MS, PreviewRegistry, previewView, type LateAcceptance, type Preview } from '../funding/previews';
 import { gateFundingReads } from '../funding/reads';
-import { parsePreviewRequest, type PreviewRequest } from '../funding/request';
+import { parsePreviewRequest, sameOrderTerms, type PreviewRequest } from '../funding/request';
 import { activeDealsOn } from '../manualConflicts';
 
 const ledgerView = (store: Store): LedgerView => ({
@@ -92,8 +92,9 @@ export function fundingIntentRoutes(deps: AppDeps) {
         return refuseWithNewPreview(reply, 'preview-expired', 'the preview expired; confirm the new one', confirmed.request);
       }
 
-      // Every piece of evidence again, judged the same way.
-      const fresh = await preview(confirmed.request);
+      // Bind a default best price once, at preview, rather than silently
+      // repricing it on every confirmation. All evidence is still read anew.
+      const fresh = await preview({ ...confirmed.request, makerPrice: confirmed.judgement.content.makerPrice });
       const at = now();
       if (at >= confirmed.expiresAt || at >= fresh.readAt + EVIDENCE_TTL_MS) {
         return refuseWithNewPreview(reply, 'preview-expired', 'the preview expired while its evidence was re-read; confirm the new one',
@@ -103,7 +104,7 @@ export function fundingIntentRoutes(deps: AppDeps) {
         const why = fresh.judgement.blockers.map((b) => b.message).join('; ');
         return refuseWithNewPreview(reply, 'admission-refused', why, confirmed.request, fresh);
       }
-      if (fresh.contentHash !== confirmed.contentHash) {
+      if (!sameOrderTerms(fresh.judgement.content, confirmed.judgement.content)) {
         const why = 'what you confirmed has changed; confirm the new preview';
         return refuseWithNewPreview(reply, 'preview-changed', why, confirmed.request, fresh);
       }
