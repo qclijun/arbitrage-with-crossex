@@ -152,8 +152,6 @@ describe('durable funding submissions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
     await screen.findByRole('region', { name: 'Preview' });
     seedSubmission('intent-other-tab', 'other-pair'); // no storage event has reached this page yet
-    fireEvent.click(screen.getByLabelText(/I authorize converting/));
-    fireEvent.click(screen.getByLabelText('I accept the risks listed above.'));
     fireEvent.pointerDown(screen.getByRole('button', { name: 'Hold to open' }));
     expect(await screen.findByText(/Not sent: intent intent-other-tab has no known result yet/)).toBeInTheDocument();
     expect(posts).toEqual([]);

@@ -1,9 +1,10 @@
 /**
  * POST /api/funding/intents (ticket 12): acceptance re-reads every piece of
- * evidence, must find exactly what the user confirmed, and lands within 10 s
- * of both evidence rounds — else a new preview. It writes intent, slice and
- * deal together and wakes the engine, which alone sets leverage (one leg per
- * tick) and then places the maker. A refused acceptance mutates nothing.
+ * evidence, must find exactly what the user confirmed, and lands before preview
+ * expiry and within 10 s of the new evidence round — else a new preview. It
+ * writes intent, slice and deal together and wakes the engine, which alone
+ * sets leverage (one leg per tick) and then places the maker. A refused
+ * acceptance mutates nothing.
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { reconcileContract } from '../../src/engine/slice-reconcile';
@@ -63,10 +64,10 @@ describe('funding acceptance', () => {
     expect(w.store.listPairs()).toHaveLength(1);
   });
 
-  it('expires at exactly 10 s after the preview read began, answering with a new preview', async () => {
+  it('expires at exactly 60 s after minting, answering with a new preview', async () => {
     w = fundingWorld();
     const preview = await w.preview();
-    w.clock.advance(10_000);
+    w.clock.advance(60_000);
     const res = await w.accept(confirm(preview));
     expect(res.status).toBe(409);
     expect(res.body.error.label).toBe('preview-expired');
@@ -74,7 +75,7 @@ describe('funding acceptance', () => {
     nothingHappened(w);
 
     const again = await w.preview();
-    w.clock.advance(9_999);
+    w.clock.advance(59_999);
     expect((await w.accept(confirm(again))).status).toBe(202);
   });
 
@@ -82,13 +83,23 @@ describe('funding acceptance', () => {
     w = fundingWorld();
     const preview = await w.preview();
     w.state.readMs = 6_000;
-    w.clock.advance(5_000);
+    w.clock.advance(55_000);
     const res = await w.accept(confirm(preview));
     expect(res.body.error.label).toBe('preview-expired');
     nothingHappened(w);
   });
 
-  it('refuses a cutoff that moved across the UTC hour within the 10 s', async () => {
+  it('still refuses a fresh evidence round taking 10 s inside the longer preview window', async () => {
+    w = fundingWorld();
+    const preview = await w.preview();
+    w.state.readMs = 10_000;
+    const res = await w.accept(confirm(preview));
+    expect(res.status).toBe(409);
+    expect(res.body.error.label).toBe('preview-expired');
+    nothingHappened(w);
+  });
+
+  it('refuses a cutoff that moved across the UTC hour within the preview window', async () => {
     w = fundingWorld({ at: Date.UTC(2026, 9, 29, 10, 59, 55) });
     const preview = await w.preview();
     expect(preview.body.data.blockers).toEqual([]);

@@ -61,7 +61,7 @@ it('expires a board preview during its current-evidence reread and keeps the old
   const row = board.rows[0];
   const preview = await w.post('/api/funding/preview', request({ quantity: '0.15', snapshotId: board.snapshotId, short: row.short, long: row.long }));
   expect(preview.body.data.blockers).toEqual([]);
-  w.clock.advance(5_000);
+  w.clock.advance(55_000);
   w.state.readMs = 6_000;
   const refused = await w.post('/api/funding/intents', confirm(preview, 'expired-integrated'));
   expect(refused.status).toBe(409);

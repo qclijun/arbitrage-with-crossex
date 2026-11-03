@@ -9,8 +9,8 @@
  *
  * Nothing here touches a venue but to read. Acceptance re-reads every piece
  * of evidence, must find the same content the user confirmed, and lands
- * within 10 s of both the preview's and its own evidence round; otherwise it
- * answers with a new preview to confirm. It writes the intent, slice and deal
+ * before preview expiry and within 10 s of its own evidence round; otherwise
+ * it answers with a new preview to confirm. It writes the intent, slice and deal
  * in one admission transaction and wakes the engine, which alone sets
  * leverage and places orders.
  */
@@ -26,7 +26,7 @@ import { fingerprintOf, parseAcceptBody, receipt, writeIntent, type AcceptBody }
 import { gatherEvidence, type FundingPorts } from '../funding/evidence';
 import type { LedgerView } from '../funding/gates';
 import { judge } from '../funding/judge';
-import { PREVIEW_TTL_MS, PreviewRegistry, previewView, type LateAcceptance, type Preview } from '../funding/previews';
+import { EVIDENCE_TTL_MS, PreviewRegistry, previewView, type LateAcceptance, type Preview } from '../funding/previews';
 import { gateFundingReads } from '../funding/reads';
 import { parsePreviewRequest, type PreviewRequest } from '../funding/request';
 import { activeDealsOn } from '../manualConflicts';
@@ -95,7 +95,7 @@ export function fundingIntentRoutes(deps: AppDeps) {
       // Every piece of evidence again, judged the same way.
       const fresh = await preview(confirmed.request);
       const at = now();
-      if (at >= confirmed.expiresAt || at >= fresh.readAt + PREVIEW_TTL_MS) {
+      if (at >= confirmed.expiresAt || at >= fresh.readAt + EVIDENCE_TTL_MS) {
         return refuseWithNewPreview(reply, 'preview-expired', 'the preview expired while its evidence was re-read; confirm the new one',
           confirmed.request, fresh);
       }

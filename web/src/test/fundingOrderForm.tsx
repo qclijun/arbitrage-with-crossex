@@ -61,12 +61,10 @@ export function fill() {
   type('Hold days', '14');
 }
 
-/** Preview, tick both acknowledgements, and start the hold. */
+/** Preview and start the hold. */
 export async function previewAndHold() {
   fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
   await screen.findByRole('region', { name: 'Preview' });
-  fireEvent.click(screen.getByLabelText(/I authorize converting/));
-  fireEvent.click(screen.getByLabelText('I accept the risks listed above.'));
   fireEvent.pointerDown(screen.getByRole('button', { name: 'Hold to open' }));
 }
 

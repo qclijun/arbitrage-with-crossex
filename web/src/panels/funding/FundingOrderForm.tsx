@@ -89,8 +89,7 @@ export function FundingOrderForm({ row, days, snapshotId, admissionOpen, holdMs,
   const preview = stage.kind === 'preview' || stage.kind === 'sending' ? stage.preview : null;
   const historySign = decimalSign(row.windows.find((w) => w.days === days)?.netTotal);
   const negativeHistory = historySign === 0 || historySign === -1;
-  const canHold = stage.kind === 'preview' && !!stage.preview.previewId && !order.expired && admissionOpen && !blocked
-    && order.acks.conversion && order.acks.risks;
+  const canHold = stage.kind === 'preview' && !!stage.preview.previewId && !order.expired && admissionOpen && !blocked;
 
   // Two columns, as in Open this strategy: the draft on the left, and on the right everything the
   // hold confirms, so the bound preview and its confirm button are read together without scrolling.
@@ -139,20 +138,9 @@ export function FundingOrderForm({ row, days, snapshotId, admissionOpen, holdMs,
                 {negativeHistory ? `The ${days}d historical spread is zero or negative. ` : ''}You may still confirm, at your own risk.
               </p>
             )}
-            {/* The conversion is stated by its own checkbox. */}
             <ul className="list-disc space-y-0.5 pl-4 text-ink-300">
-              {preview.content.warnings.filter((w) => w !== 'maker-expiry-converts-remainder-to-taker').map((w) => <li key={w}>{warningText(w)}</li>)}
+              {preview.content.warnings.map((w) => <li key={w}>{warningText(w)}</li>)}
             </ul>
-            <div className="flex flex-col gap-1.5">
-              <label className="flex items-center gap-1.5">
-                <input type="checkbox" className="chk" checked={order.acks.conversion} disabled={frozen} onChange={(e) => order.setAcks((a) => ({ ...a, conversion: e.target.checked }))} />
-                I authorize converting the unfilled maker remainder to taker after {preview.content.timeoutSec} s.
-              </label>
-              <label className="flex items-center gap-1.5">
-                <input type="checkbox" className="chk" checked={order.acks.risks} disabled={frozen} onChange={(e) => order.setAcks((a) => ({ ...a, risks: e.target.checked }))} />
-                I accept the risks listed above.
-              </label>
-            </div>
             <div className="flex items-center gap-3">
               <HoldToConfirmButton onConfirm={() => void order.confirm()} disabled={!canHold} holdMs={holdMs}>
                 Hold to open

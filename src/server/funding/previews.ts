@@ -1,15 +1,17 @@
 /**
  * Minted previews (ticket 12), in memory only: a restart forgets them, and a
  * forgotten preview can only be replaced by a new one, never accepted. A
- * preview expires 10 s after its evidence round BEGAN — not after it was
- * shown — and nothing extends it. It is kept a little longer only so an
+ * preview expires 60 s after it is minted, so evidence reads do not consume
+ * the user's review time. It is kept a little longer only so an
  * expired acceptance can be answered with a fresh preview of the same request.
  */
 import { randomUUID } from 'node:crypto';
 import type { Judgement } from './judge';
 import { contentHash, type PreviewRequest } from './request';
 
-export const PREVIEW_TTL_MS = 10_000;
+export const PREVIEW_TTL_MS = 60_000;
+/** Acceptance must still finish within 10 s of starting its fresh evidence round. */
+export const EVIDENCE_TTL_MS = 10_000;
 const RETAIN_MS = 120_000;
 
 export interface Preview {
@@ -29,7 +31,7 @@ export class PreviewRegistry {
   mint(request: PreviewRequest, judgement: Judgement, readAt: number, generation: number, now: number): Preview {
     for (const [id, p] of this.previews) if (now - p.expiresAt > RETAIN_MS) this.previews.delete(id);
     const preview = { id: randomUUID(), request, judgement, contentHash: contentHash(judgement.content), readAt,
-      expiresAt: readAt + PREVIEW_TTL_MS, generation };
+      expiresAt: now + PREVIEW_TTL_MS, generation };
     this.previews.set(preview.id, preview);
     return preview;
   }

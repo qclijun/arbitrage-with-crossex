@@ -212,8 +212,6 @@ describe('FundingOpportunitiesPanel', () => {
     fireEvent.change(within(d()).getByLabelText('Hold days'), { target: { value: '7' } });
     fireEvent.click(within(d()).getByRole('button', { name: 'Preview' }));
     await within(d()).findByRole('region', { name: 'Preview' });
-    fireEvent.click(within(d()).getByLabelText(/I authorize converting/));
-    fireEvent.click(within(d()).getByLabelText('I accept the risks listed above.'));
     fireEvent.pointerDown(within(d()).getByRole('button', { name: 'Hold to open' }));
     expect(await within(d()).findByText(/no known result yet/, undefined, { timeout: 3_000 })).toBeInTheDocument();
     close();
@@ -243,8 +241,6 @@ describe('FundingOpportunitiesPanel', () => {
     fireEvent.change(within(d).getByLabelText('Long leverage'), { target: { value: '2' } });
     fireEvent.click(within(d).getByRole('button', { name: 'Preview' }));
     await within(d).findByRole('region', { name: 'Preview' });
-    fireEvent.click(within(d).getByLabelText(/I authorize converting/));
-    fireEvent.click(within(d).getByLabelText('I accept the risks listed above.'));
     fireEvent.pointerDown(within(d).getByRole('button', { name: 'Hold to open' }));
     await within(d).findByText(/Sending intent/, undefined, { timeout: 3_000 });
     fireEvent.keyDown(window, { key: 'Escape' });

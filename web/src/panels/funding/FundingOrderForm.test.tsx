@@ -127,7 +127,7 @@ describe('FundingOrderForm', () => {
     expect(bodies[0].timeoutSec).toBe(3600);
   });
 
-  it('shows both cost scenarios and requires the conversion authorization and the risks before the hold', async () => {
+  it('shows both cost scenarios and confirms conversion and risks with the hold alone', async () => {
     servePreviews(fundingPreview());
     const accepted: any[] = [];
     server.use(
@@ -147,10 +147,8 @@ describe('FundingOrderForm', () => {
     expect(scenarios).toHaveTextContent('Maker remainder converts to taker-0.63 USDT0.35 USDT9.0 d');
     expect(screen.getByText(/no price or total-cost cap/)).toBeInTheDocument();
     const hold = screen.getByRole('button', { name: 'Hold to open' });
-    expect(hold).toBeDisabled();
-    fireEvent.click(screen.getByLabelText(/I authorize converting the unfilled maker remainder to taker after 300 s/));
-    expect(hold).toBeDisabled();
-    fireEvent.click(screen.getByLabelText('I accept the risks listed above.'));
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+    expect(screen.getByText(/At the maker deadline, the unfilled maker remainder converts to taker/)).toBeInTheDocument();
     expect(hold).toBeEnabled();
     fireEvent.pointerDown(hold);
     await screen.findByRole('status');
@@ -168,7 +166,7 @@ describe('FundingOrderForm', () => {
     expect(screen.getByText(/DONE is not proof of a full fill/)).toBeInTheDocument();
   });
 
-  it('any edit drops the preview and its acknowledgements, and aborts a hold in progress', async () => {
+  it('any edit drops the preview and aborts a hold in progress', async () => {
     const bodies = servePreviews(fundingPreview());
     let accepted = 0;
     server.use(http.post('/api/funding/intents', () => {
@@ -179,8 +177,6 @@ describe('FundingOrderForm', () => {
     fill();
     fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
     await screen.findByRole('region', { name: 'Preview' });
-    fireEvent.click(screen.getByLabelText(/I authorize converting/));
-    fireEvent.click(screen.getByLabelText('I accept the risks listed above.'));
     fireEvent.pointerDown(screen.getByRole('button', { name: 'Hold to open' }));
     type('Long leverage', '6');
     expect(screen.queryByRole('region', { name: 'Preview' })).not.toBeInTheDocument();
@@ -189,23 +185,33 @@ describe('FundingOrderForm', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
     await screen.findByRole('region', { name: 'Preview' });
     expect(bodies.at(-1).leverage).toEqual({ short: '3', long: '6' });
-    expect(screen.getByLabelText(/I authorize converting/)).not.toBeChecked();
-    expect(screen.getByLabelText('I accept the risks listed above.')).not.toBeChecked();
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+  });
+
+  it('starts with 60 s after a slow preview read, even before the countdown ticks', async () => {
+    let clock = 5_000_000;
+    server.use(http.post('/api/funding/preview', () => {
+      clock += 6_000;
+      return HttpResponse.json(env(fundingPreview({ readAt: 100_000, expiresAt: 166_000 }), { ts: 106_000 }));
+    }));
+    renderForm({ now: () => clock });
+    fill();
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    expect(await screen.findByText(/Valid for 60 s/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Hold to open' })).toBeEnabled();
   });
 
   it('expires on the server\'s clock and cannot be held after', async () => {
     let clock = 5_000_000;
-    // The server says 2 s have already passed since the read: 8 s remain.
-    servePreviews(fundingPreview({ readAt: 100_000, expiresAt: 110_000 }));
-    server.use(http.post('/api/funding/preview', () => HttpResponse.json(env(fundingPreview({ readAt: 100_000, expiresAt: 110_000 }), { ts: 102_000 }))));
+    // The server says 2 s have already passed since the read: 58 s remain.
+    servePreviews(fundingPreview({ readAt: 100_000, expiresAt: 160_000 }));
+    server.use(http.post('/api/funding/preview', () => HttpResponse.json(env(fundingPreview({ readAt: 100_000, expiresAt: 160_000 }), { ts: 102_000 }))));
     renderForm({ now: () => clock });
     fill();
     fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
     await screen.findByRole('region', { name: 'Preview' });
-    fireEvent.click(screen.getByLabelText(/I authorize converting/));
-    fireEvent.click(screen.getByLabelText('I accept the risks listed above.'));
-    expect(await screen.findByText(/Valid for 8 s/)).toBeInTheDocument();
-    clock += 8_000;
+    expect(await screen.findByText(/Valid for 58 s/)).toBeInTheDocument();
+    clock += 58_000;
     expect(await screen.findByText(/Preview expired/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Hold to open' })).toBeDisabled();
   });
@@ -222,15 +228,13 @@ describe('FundingOrderForm', () => {
     fill();
     fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
     await screen.findByRole('region', { name: 'Preview' });
-    fireEvent.click(screen.getByLabelText(/I authorize converting/));
-    fireEvent.click(screen.getByLabelText('I accept the risks listed above.'));
-    clock += 10_000;
+    clock += 60_000;
     fireEvent.pointerDown(screen.getByRole('button', { name: 'Hold to open' }));
     expect(await screen.findByText(/Preview expired/)).toBeInTheDocument();
     expect(posts).toBe(0);
   });
 
-  it('a refusal with a new preview replaces it and clears the confirmation', async () => {
+  it('a refusal displays the new preview and requires another hold', async () => {
     servePreviews(fundingPreview());
     const next = fundingPreview({ previewId: 'p-2', contentHash: 'n'.repeat(64) }, { makerPrice: '60001.5' });
     server.use(http.post('/api/funding/intents', () => HttpResponse.json({ ok: false, error: { category: 'validation', label: 'preview-changed',
@@ -239,23 +243,19 @@ describe('FundingOrderForm', () => {
     fill();
     fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
     await screen.findByRole('region', { name: 'Preview' });
-    fireEvent.click(screen.getByLabelText(/I authorize converting/));
-    fireEvent.click(screen.getByLabelText('I accept the risks listed above.'));
     fireEvent.pointerDown(screen.getByRole('button', { name: 'Hold to open' }));
     expect(await screen.findByText(/what you confirmed has changed — confirm the new preview/)).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Preview' })).toHaveTextContent('Maker price 60001.5');
-    expect(screen.getByLabelText(/I authorize converting/)).not.toBeChecked();
-    expect(screen.getByRole('button', { name: 'Hold to open' })).toBeDisabled();
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Hold to open' })).toBeEnabled();
   });
 
-  it('blockers and a closed admission cannot be ticked away', async () => {
+  it('blockers and a closed admission prevent holding to open', async () => {
     servePreviews(fundingPreview({ previewId: null, blockers: [{ code: 'fees-unknown', message: 'BYBIT_FUTURE_BTC_USDT account fee rate is unknown' }] }));
     renderForm({ admissionOpen: false });
     fill();
     fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
     expect(await screen.findByText('BYBIT_FUTURE_BTC_USDT account fee rate is unknown')).toBeInTheDocument();
-    fireEvent.click(screen.getByLabelText(/I authorize converting/));
-    fireEvent.click(screen.getByLabelText('I accept the risks listed above.'));
     expect(screen.getByRole('button', { name: 'Hold to open' })).toBeDisabled();
     expect(screen.getByText(/Manual opening is not enabled/)).toBeInTheDocument();
   });
@@ -266,8 +266,6 @@ describe('FundingOrderForm', () => {
     fill();
     fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
     await screen.findByRole('region', { name: 'Preview' });
-    fireEvent.click(screen.getByLabelText(/I authorize converting/));
-    fireEvent.click(screen.getByLabelText('I accept the risks listed above.'));
     expect(screen.getByRole('button', { name: 'Hold to open' })).toBeDisabled();
   });
 
@@ -279,8 +277,6 @@ describe('FundingOrderForm', () => {
     expect(await screen.findByText(/The 30d historical spread is zero or negative/)).toBeInTheDocument();
     expect(screen.getByText(/This scenario is not positive/)).toBeInTheDocument();
     expect(screen.getByText('Leverage on BYBIT_FUTURE_BTC_USDT changes from 10x to 5x before any order.')).toBeInTheDocument();
-    fireEvent.click(screen.getByLabelText(/I authorize converting/));
-    fireEvent.click(screen.getByLabelText('I accept the risks listed above.'));
     expect(screen.getByRole('button', { name: 'Hold to open' })).toBeEnabled();
   });
 
@@ -300,8 +296,6 @@ describe('FundingOrderForm', () => {
     fill();
     fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
     await screen.findByRole('region', { name: 'Preview' });
-    fireEvent.click(screen.getByLabelText(/I authorize converting/));
-    fireEvent.click(screen.getByLabelText('I accept the risks listed above.'));
     fireEvent.pointerDown(screen.getByRole('button', { name: 'Hold to open' }));
     expect(await screen.findByText(/no known result yet/)).toBeInTheDocument();
     await new Promise((r) => setTimeout(r, 300));

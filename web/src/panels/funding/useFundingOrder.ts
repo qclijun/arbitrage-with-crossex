@@ -1,8 +1,8 @@
 /**
  * The opportunity order flow (ticket 13) over ticket 12's protocol: draft →
  * preview (valid until the server's expiresAt) → confirm → accept. Any edit
- * drops the preview and both acknowledgements; a refusal that carries a new
- * preview replaces it and must be confirmed again. The acceptance is recorded
+ * drops the preview; a refusal that carries a new preview replaces it and
+ * must be confirmed again. The acceptance is recorded
  * durably before its one send (ticket 14); a lost or 5xx answer is handed to
  * the page's submissions, which look it up by id. Nothing is retried or
  * re-created from here, and nothing here decides admission; the server does.
@@ -23,14 +23,11 @@ export type OrderStage =
   | { kind: 'preview'; preview: FundingPreview; deadline: number; notice?: string; error?: string }
   | { kind: 'sending'; preview: FundingPreview; deadline: number; intentId: string };
 
-export interface Acks { conversion: boolean; risks: boolean }
-const NO_ACKS: Acks = { conversion: false, risks: false };
-
 /**
  * The server's expiry on this browser's clock, never later than it can be.
- * The evidence read began after our request was sent, so the preview's life
- * runs out no later than `sentAt` plus that life; when the envelope carries the
- * server's clock (a refusal's preview does not), its count can only be earlier.
+ * `expiresAt - readAt` includes the evidence round and review window. Using
+ * `sentAt` as a lower bound for `readAt` gives a conservative deadline, capped
+ * by the server clock when the envelope carries it (a refusal's does not).
  */
 function deadlineOf(preview: FundingPreview, sentAt: number, now: number): number {
   const bound = sentAt + (preview.expiresAt - preview.readAt);
@@ -65,7 +62,6 @@ export function useFundingOrder(opts: {
   // A field the user has typed in is theirs: a suggestion never lands there, even after they clear it.
   const touched = useRef(new Set<keyof OrderDraft>());
   const [stage, setStage] = useState<OrderStage>({ kind: 'draft' });
-  const [acks, setAcks] = useState<Acks>(NO_ACKS);
   const [clock, setClock] = useState(now());
   // A preview answer for an older draft is dropped, never shown.
   const seq = useRef(0);
@@ -79,7 +75,6 @@ export function useFundingOrder(opts: {
   // A preview names its snapshot: a new snapshot makes it stale, though the draft stays.
   useEffect(() => {
     seq.current += 1;
-    setAcks(NO_ACKS);
     setStage((s) => (s.kind === 'preview' || s.kind === 'previewing' ? { kind: 'draft' } : s));
   }, [snapshotId]);
 
@@ -104,19 +99,18 @@ export function useFundingOrder(opts: {
     seq.current += 1;
     touched.current.add(field);
     setDraft((d) => ({ ...d, [field]: value }));
-    setAcks(NO_ACKS);
     setStage((s) => (s.kind === 'preview' || s.kind === 'previewing' || s.kind === 'draft' ? { kind: 'draft' } : s));
   }, []);
 
   const show = (preview: FundingPreview, sentAt: number, notice?: string) => {
-    setAcks(NO_ACKS);
-    setStage({ kind: 'preview', preview, deadline: deadlineOf(preview, sentAt, now()), notice });
+    const at = now();
+    setClock(at);
+    setStage({ kind: 'preview', preview, deadline: deadlineOf(preview, sentAt, at), notice });
   };
 
   const requestPreview = async () => {
     if (Object.keys(errors).length || locked) return;
     const request = ++seq.current;
-    setAcks(NO_ACKS);
     setStage({ kind: 'previewing' });
     const sentAt = now();
     try {
@@ -139,8 +133,9 @@ export function useFundingOrder(opts: {
       setClock(now());
       return;
     }
+    // Holding to open confirms the displayed conversion policy and risks.
     const body = { intentId: uuid(), previewId, contentHash: preview.contentHash,
-      authorizeConversion: acks.conversion, acknowledgeRisks: acks.risks };
+      authorizeConversion: true, acknowledgeRisks: true };
     const notRecorded = submissions.record(row.id, body);
     if (notRecorded !== null) {
       setStage({ ...stage, error: `Not sent: ${notRecorded}.` });
@@ -170,5 +165,5 @@ export function useFundingOrder(opts: {
   };
 
   const expired = (stage.kind === 'preview' || stage.kind === 'sending') && clock >= stage.deadline;
-  return { draft, errors, edit, stage, acks, setAcks, locked, expired, clock, requestPreview, confirm };
+  return { draft, errors, edit, stage, locked, expired, clock, requestPreview, confirm };
 }

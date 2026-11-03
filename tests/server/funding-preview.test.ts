@@ -16,14 +16,16 @@ afterEach(async () => {
 const codes = (res: { body: any }) => res.body.data.blockers.map((b: { code: string }) => b.code);
 
 describe('funding preview', () => {
-  it('binds the exact candidate and final parameters, valid 10 s from its read, with no side effects', async () => {
+  it('binds the exact candidate and final parameters, valid 60 s after reading, with no side effects', async () => {
     w = fundingWorld();
+    w.state.readMs = 6_000;
     const res = await w.preview();
     expect(res.status).toBe(200);
     const { data } = res.body;
     expect(data.blockers).toEqual([]);
     expect(data.previewId).toEqual(expect.any(String));
-    expect(data.expiresAt).toBe(data.readAt + 10_000);
+    expect(data.expiresAt).toBe(data.readAt + 6_000 + 60_000);
+    expect(data.expiresAt - w.clock.now()).toBe(60_000);
     expect(data.content).toMatchObject({
       candidateId: JSON.stringify(['ETH', 'OKX', 'ETH-USDT-SWAP', 'BINANCE', 'ETHUSDT']),
       quantityInput: '0.1505', quantity: '0.15', rounding: expect.stringContaining('0.001'),
