@@ -115,6 +115,8 @@ export function riskEvidenceRoutes(deps: AppDeps) {
       let fundingGapIdentity: string | null = null;
       let fundingGapObservedAt: number | null = null;
       let fundingGapEth: number | null = null;
+      let fundingGapConfirmedSeconds: number | null = null;
+      let fundingGapInterruptionExcluded = false;
       if (matches(state.producer_scope) && finite(state.observed_at) && state.observed_at <= now) {
         const observed = state.observed_at;
         put('service.consecutive_failures', state.service_failures, observed, 'Independent collector', 'scoped persistent collector state');
@@ -132,9 +134,12 @@ export function riskEvidenceRoutes(deps: AppDeps) {
         put('notify.last_success_at', confirmed ? state.notify_last_success : null, confirmed ? observed : null,
           'Persisted Telegram confirmed delivery history (not a current channel probe)', 'producer message_id and original send time');
         const gap = record(state.funding_gap);
-        if (now - observed <= 3600 && finite(gap.observed_at) && gap.observed_at === observed
+        if (state.funding_gap_interrupted_at === undefined && now - observed <= 3600 && finite(gap.observed_at) && gap.observed_at === observed
           && finite(gap.started_at) && gap.started_at > 0 && gap.started_at <= observed && typeof gap.fingerprint === 'string'
           && finite(gap.uncovered_eth) && gap.uncovered_eth > 0) {
+          const duration = gap.confirmed_seconds === undefined ? gap.observed_at - gap.started_at : gap.confirmed_seconds;
+          fundingGapConfirmedSeconds = finite(duration) && duration >= 0 && duration <= gap.observed_at - gap.started_at ? duration : null;
+          fundingGapInterruptionExcluded = gap.interruption_excluded === true;
           fundingGapStartedAt = gap.started_at;
           fundingGapIdentity = gap.fingerprint;
           fundingGapObservedAt = gap.observed_at;
@@ -144,7 +149,7 @@ export function riskEvidenceRoutes(deps: AppDeps) {
       if (matches(heartbeat.producer_scope) && finite(heartbeat.observedAt) && heartbeat.observedAt <= now) {
         put('monitor.heartbeat_age_s', now - heartbeat.observedAt, heartbeat.observedAt, 'Independent monitor producer', 'scoped producer heartbeat');
       }
-      const result: RiskSupplement = { scope, metrics, baseline, fundingGapStartedAt, fundingGapFingerprint: fundingGapIdentity, fundingGapObservedAt, fundingGapEth,
+      const result: RiskSupplement = { scope, metrics, baseline, fundingGapStartedAt, fundingGapFingerprint: fundingGapIdentity, fundingGapObservedAt, fundingGapEth, fundingGapConfirmedSeconds, fundingGapInterruptionExcluded,
         reason: 'Legacy/unscoped evidence is UNKNOWN. Collector completion and confirmed delivery are separate from terminal HTTP.' };
       // Management settings are local configuration, not collector liveness.
       // Apply them on the first run too, while keeping runtime evidence scoped.
