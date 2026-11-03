@@ -1,0 +1,212 @@
+[
+  {
+    "cycle": 1,
+    "capturedAt": 1793749123.261303,
+    "sourceCommit": "232f728534b8618c8f47654298c5f1f73d889ff0",
+    "heartbeat": {
+      "observedAt": 1793748966.7990608,
+      "complete": true,
+      "lastCompleteAt": 1793748966.779
+    },
+    "monitor": {
+      "observedAt": 1793748966.779,
+      "complete": true,
+      "counts": {
+        "OK": 21,
+        "PAUSED": 3
+      },
+      "coverageChecks": [
+        {
+          "id": "hedge.perp_net_eth",
+          "status": "OK",
+          "reason": ""
+        },
+        {
+          "id": "hedge.hl_size_gap_eth",
+          "status": "OK",
+          "reason": ""
+        },
+        {
+          "id": "hedge.maturity_match",
+          "status": "OK",
+          "reason": ""
+        }
+      ]
+    },
+    "state": {
+      "pendingCount": 0,
+      "notifyFailures": 0,
+      "notifyLastSuccess": 1793726757.8602412,
+      "lastCompleteRunAt": 1793748966.779,
+      "hasFundingGapHistory": false
+    },
+    "readOnlyReport": {
+      "status": "OK",
+      "observedAt": 1793749123.249,
+      "complete": true,
+      "counts": {
+        "CRITICAL": 0,
+        "WARNING": 0,
+        "UNKNOWN": 0,
+        "OK": 21,
+        "PAUSED": 3
+      },
+      "errors": {}
+    },
+    "readOnlyCoverageChecks": [
+      {
+        "id": "hedge.perp_net_eth",
+        "status": "OK",
+        "reason": ""
+      },
+      {
+        "id": "hedge.hl_size_gap_eth",
+        "status": "OK",
+        "reason": ""
+      },
+      {
+        "id": "hedge.maturity_match",
+        "status": "OK",
+        "reason": ""
+      }
+    ],
+    "floatingEvidence": [
+      {
+        "symbol": "BYBIT_FUTURE_ETH_USDT",
+        "side": "LONG",
+        "qty": "0.5"
+      },
+      {
+        "symbol": "HYPERLIQUID_FUTURE_ETH_USDC",
+        "side": "SHORT",
+        "qty": "0.5"
+      }
+    ],
+    "fundingEvidence": {
+      "known": true,
+      "evaluatedAt": 1793749123.249,
+      "maxAgeSeconds": 12,
+      "positions": {
+        "observedAt": 1793749115.854,
+        "ageSeconds": 7.394999980926514
+      },
+      "slices": {
+        "observedAt": 1793749114.108,
+        "ageSeconds": 9.141000032424927
+      },
+      "reasons": []
+    },
+    "diagnostics": {
+      "completedAt": 1793749123.249,
+      "sources": {
+        "account": [
+          {
+            "startedAt": 1793749114.223,
+            "observedAt": 1793749115.028,
+            "result": "ok",
+            "completedAt": 1793749115.028,
+            "durationMs": 805,
+            "ageSeconds": 8.220999956130981
+          }
+        ],
+        "positions": [
+          {
+            "startedAt": 1793749115.028,
+            "observedAt": 1793749115.854,
+            "result": "ok",
+            "completedAt": 1793749116.802,
+            "durationMs": 1774,
+            "ageSeconds": 7.394999980926514
+          }
+        ],
+        "interest": [
+          {
+            "startedAt": 1793749115.028,
+            "observedAt": 1793749115.86,
+            "result": "ok",
+            "completedAt": 1793749115.879,
+            "durationMs": 851,
+            "ageSeconds": 7.389000177383423
+          }
+        ],
+        "collateral": [
+          {
+            "startedAt": 1793749115.028,
+            "result": "ok",
+            "completedAt": 1793749115.467,
+            "durationMs": 439,
+            "ageSeconds": null
+          }
+        ],
+        "asset": [
+          {
+            "startedAt": 1793749115.028,
+            "result": "ok",
+            "completedAt": 1793749123.232,
+            "durationMs": 8204,
+            "ageSeconds": null
+          }
+        ],
+        "deals": [
+          {
+            "startedAt": 1793749115.028,
+            "observedAt": 1793749115.031,
+            "result": "ok",
+            "completedAt": 1793749115.039,
+            "durationMs": 11,
+            "ageSeconds": 8.218000173568726
+          }
+        ],
+        "orders": [
+          {
+            "startedAt": 1793749115.028,
+            "observedAt": 1793749115.854,
+            "result": "ok",
+            "completedAt": 1793749115.854,
+            "durationMs": 826,
+            "ageSeconds": 7.394999980926514
+          }
+        ],
+        "alerts": [
+          {
+            "startedAt": 1793749115.028,
+            "result": "ok",
+            "completedAt": 1793749115.039,
+            "durationMs": 11,
+            "ageSeconds": null
+          }
+        ],
+        "health": [
+          {
+            "startedAt": 1793749115.028,
+            "observedAt": 1793749115.031,
+            "result": "ok",
+            "completedAt": 1793749115.039,
+            "durationMs": 11,
+            "ageSeconds": 8.218000173568726
+          }
+        ],
+        "slices": [
+          {
+            "startedAt": 1793749115.028,
+            "observedAt": 1793749114.108,
+            "result": "ok",
+            "completedAt": 1793749115.039,
+            "durationMs": 11,
+            "ageSeconds": 9.141000032424927
+          }
+        ],
+        "supplement": [
+          {
+            "startedAt": 1793749123.232,
+            "result": "ok",
+            "completedAt": 1793749123.239,
+            "durationMs": 7,
+            "ageSeconds": null
+          }
+        ]
+      }
+    },
+    "collectionDiagnosticKeys": []
+  }
+]
