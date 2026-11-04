@@ -67,3 +67,36 @@ print(json.dumps({'statuses':statuses,'histories':histories}))`],
     expect(consumed.histories[4]).toMatchObject({ started_at: now, observed_at: now + 660, confirmed_seconds: 120 });
   }
 });
+it('shares a mixed ETH/BTC ledger with spread markets with the Python history producer', async () => {
+  const f = await buildRiskReportApp(); app = f.app;
+  const s = f.snapshots, eth = s.positions.exposure[0].legs, boros = s.asset.risk.positions;
+  eth[0].qty = 4;
+  boros[0].sizeBase = '3.000130000000000047'; // exact base differs from the float sizeToken
+  const leg = (exchange: string, base: string, quote: string, side: string, qty: number) => ({ exchange,
+    symbol: `${exchange}_FUTURE_${base}_${quote}`, quote, side, qty, value: qty * 3000 });
+  eth.push(leg('GATE', 'ETH', 'USDT', 'LONG', 1));
+  const btc = [leg('HYPERLIQUID', 'BTC', 'USDC', 'SHORT', .2), leg('GATE', 'BTC', 'USDT', 'LONG', .2)];
+  s.positions.exposure.push({ base: 'BTC', legs: btc });
+  s.positions.positions = [...eth, ...btc].map(p => ({ symbol: p.symbol, positionQty: String(p.side === 'SHORT' ? -p.qty : p.qty),
+    markPrice: '3000', upnl: '0', updateTime: String(now * 1000) }));
+  const spread = (marketId: number, base: string, tokenId: number, size: string) => ({ ...boros[0], marketId, base, tokenId,
+    marketAcc: address + '00' + tokenId.toString(16).padStart(4, '0') + 'ffffff', venue: 'HL-GATE', spreadVenues: ['HYPERLIQUID', 'GATE'],
+    side: 'SHORT', sizeBase: size, sizeToken: Number(size) });
+  const ethSpread = spread(232, 'ETH', 2, '0.4');
+  boros.push(ethSpread, spread(233, 'BTC', 1, '0.2'));
+  const report = (await app.inject({ url: f.url, headers: HOST })).json().data;
+  const uncovered = report.checks.flatMap((c: any) => Object.entries(c.metrics))
+    .find(([id]: any) => id === 'rollover.uncovered_funding_eth')?.[1] as any;
+  expect(uncovered.value).toBe(1.199869999999999953);
+  const result = spawnSync('python3', ['-c', `import json,sys
+sys.path.insert(0,'scripts')
+from risk_monitor import record_funding_gap
+payload=json.load(sys.stdin); state={}
+record_funding_gap(payload['report']['collection'], {'root':payload['root'],'account_id':0}, state, payload['report']['observedAt'])
+print(json.dumps(state.get('funding_gap')))`], { input: JSON.stringify({ root: address, report }), encoding: 'utf8', timeout: 10000 });
+  expect(result.status, result.stderr).toBe(0);
+  const history = JSON.parse(result.stdout);
+  expect(history?.uncovered_eth).toBe(uncovered.value);
+  expect(history.fingerprint).toBe(fundingGapFingerprint(eth, [boros[0], boros[1], { ...ethSpread, venue: 'HYPERLIQUID' },
+    { ...ethSpread, venue: 'GATE', side: 'LONG' }], f.scope));
+});
