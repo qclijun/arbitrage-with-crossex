@@ -583,4 +583,12 @@ export class Store {
   ackAlert(id: number): void {
     this.db.prepare('UPDATE alert_log SET ack = 1 WHERE id = ?').run(id);
   }
+
+  /** Ack unacked global alerts starting with `prefix` that are not in `current`: a boot-time condition that has cleared. */
+  ackClearedAlerts(prefix: string, current: string[]): void {
+    const rows = this.db
+      .prepare('SELECT id, message FROM alert_log WHERE ack = 0 AND pair_id IS NULL AND substr(message, 1, length(?)) = ?')
+      .all(prefix, prefix) as { id: number; message: string }[];
+    for (const r of rows) if (!current.includes(r.message)) this.ackAlert(r.id);
+  }
 }

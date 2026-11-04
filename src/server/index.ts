@@ -163,6 +163,8 @@ let loopDeps: LoopDeps | undefined;
 
   // Read once at boot; no env, HTTP or runtime override.
   const { config: engineConfig, warnings: engineConfigWarnings } = readEngineConfig(envPath);
+  // Warnings from an earlier boot persist in alert_log; drop the ones this boot no longer raises.
+  store.ackClearedAlerts(path.join(path.dirname(envPath), 'engine-config.json'), engineConfigWarnings);
   for (const msg of engineConfigWarnings) {
     console.error(`⚠️  ${msg}`);
     store.alert('warn', null, msg, Date.now(), { once: true });
