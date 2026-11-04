@@ -74,7 +74,9 @@ function snapshotOf(o: {
   reason?: unknown;
   executedQty?: unknown;
   executedAvgPrice?: unknown;
+  updateTime?: unknown;
 }): OrderSnapshot {
+  const updateTime = Number(o.updateTime);
   return {
     venueOrderId: String(o.orderId ?? ''),
     rawStatus: String(o.state ?? ''),
@@ -83,6 +85,7 @@ function snapshotOf(o: {
     // fx-safe plain decimal (no exponent, ≤12 dp) or null → '0'.
     avgFillPrice: numToDec(o.executedAvgPrice) ?? '0',
     reason: String(o.reason ?? ''),
+    ...(updateTime > 0 ? { updateTime } : {}),
   };
 }
 

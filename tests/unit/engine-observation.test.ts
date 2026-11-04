@@ -336,3 +336,26 @@ it('bounds identifier reuse and pending evidence together over repeated distinct
     expect(stats).toMatchObject({ bufferedBytes: 0, evidence: 'COMPLETE', dropped: 0 });
   } finally { w.store.close(); await observation.close(); }
 });
+
+it('stamps a receipt with the venue clock of the order it read, labelled as the last order update', async () => {
+  const { dir, observation, w } = await setup();
+  const venue = gateVenue(() => ({ crossEx: {
+    createCrossexOrder: async () => ({ body: { orderId: '7' } }),
+    getCrossexOrder: async () => ({ body: { orderId: '7', state: 'FILLED', executedQty: '1', executedAvgPrice: '101',
+      createTime: '1762000000001', updateTime: '1762000000123' } }),
+  } }) as unknown as Clients);
+  try {
+    await observation.tickPair('deal', async scope => {
+      const req = { contract: 'BINANCE_FUTURE_ETH_USDT', side: 'BUY', qty: '1', tif: 'ioc', clientText: 'c' } as const;
+      await observeCall(scope, 'create', { leg: 'B', client: 'c' }, () => venue.create(req, scope));
+    });
+    await observation.flush();
+    const rows = (await events(dir)).filter(e => e.stage === 'receipt');
+    const time = (op: string) => {
+      const row = rows.find(e => e.operation === op);
+      return [row.sourceTime, row.sourceTimeUnit, row.sourceTimeStatus, row.clockErrorMs];
+    };
+    expect(time('create')).toEqual([1762000000123, 'ms', 'last-order-update', null]);
+    expect(time('sdk-create')).toEqual([null, null, 'UNKNOWN', null]);
+  } finally { w.store.close(); await observation.close(); }
+});
