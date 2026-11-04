@@ -19,3 +19,6 @@ Notes: /tmp/hedge-exposure-latency/notes.md
 - 统计作为 `previewView` 的同级字段 `executionTime` 返回，不在 `content`/`contentHash` 内，也不在接受判定的时间窗内读取；路由测试验证读失败时 contentHash 与 blockers 不变。
 - `PreviewSummary` 每条腿显示 "中位 / 最大 ms · N fills"，对冲腿中位数高出 ≥300ms 且两侧都有记录时显示非阻塞 `role="status"` 提示。四腿 UI 未改（可选项，跳过）。
 
+
+## Comments
+- Review fix (ticket/hel-review-fixes): 去掉 "Spec A" 注释；`executedQty` 改用 `fx` 判定（异常行跳过不报错）；300ms 阈值命名为 `SLOW_HEDGE_MS`。
