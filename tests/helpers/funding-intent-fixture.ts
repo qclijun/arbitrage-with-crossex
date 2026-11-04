@@ -38,6 +38,7 @@ export function readState() {
     interest: [] as unknown[],
     positions: [] as Array<{ symbol: string; positionQty: string }>,
     openOrders: [] as Array<{ symbol: string }>,
+    historyOrders: [] as Array<Record<string, string>>,
     fail: new Set<string>(),
     /** Virtual ms each read round takes (advanced on the clock before it answers). */
     readMs: 0,
@@ -66,6 +67,7 @@ export function fakeReads(s: ReadState, clock: VirtualClock): FundingReads & { c
     interestRates: r('interest', () => s.interest as never),
     positions: r('positions', () => s.positions),
     openOrders: r('openOrders', () => s.openOrders),
+    historyOrders: r('historyOrders', () => s.historyOrders as never),
   };
   return port;
 }

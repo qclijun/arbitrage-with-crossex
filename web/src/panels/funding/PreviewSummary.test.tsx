@@ -1,0 +1,32 @@
+import { render, screen } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { fundingPreview } from '../../test/fundingPreview';
+import { PreviewSummary } from './PreviewSummary';
+
+// Fixture legs: short BINANCE is the hedge, long BYBIT the maker.
+type Time = { samples: number; medianMs: number; maxMs: number } | null;
+const times = (short: Time, long: Time) => fundingPreview({ executionTime: { short, long } });
+const legRow = (side: string) => screen.getAllByRole('row').find((r) => r.firstChild?.textContent === side)!;
+
+describe('PreviewSummary execution time', () => {
+  it('shows each leg venue execution time with its sample count, UNKNOWN without records', () => {
+    render(<PreviewSummary preview={times({ samples: 5, medianMs: 793, maxMs: 1058 }, null)} />);
+    expect(legRow('short')).toHaveTextContent('793 / 1058 ms · 5 fills');
+    expect(legRow('long')).toHaveTextContent('UNKNOWN');
+  });
+
+  it('hints, without blocking, when the hedge venue is at least 300 ms slower than the maker venue', () => {
+    render(<PreviewSummary preview={times({ samples: 5, medianMs: 793, maxMs: 1058 }, { samples: 1, medianMs: 74, maxMs: 74 })} />);
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Hedge leg BINANCE fills slower than BYBIT (median 793 ms over 5 fills vs 74 ms over 1 fill); consider making BINANCE the maker leg.');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['under 300 ms slower', { samples: 5, medianMs: 373, maxMs: 400 }, { samples: 1, medianMs: 74, maxMs: 74 }],
+    ['the maker venue has no records', { samples: 5, medianMs: 793, maxMs: 1058 }, null],
+  ])('does not hint when %s', (_, short, long) => {
+    render(<PreviewSummary preview={times(short, long)} />);
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+});

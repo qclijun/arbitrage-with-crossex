@@ -19,11 +19,25 @@ export function warningText(code: string): string {
 
 const money = (v: string | null, currency: string) => (v === null ? 'UNKNOWN' : `${v} ${currency}`);
 const paybackText = (v: string) => (/^-?\d/.test(v) ? `${v} d` : v === 'unknown' ? 'UNKNOWN' : v);
+const fills = (n: number) => `${n} fill${n === 1 ? '' : 's'}`;
+const execText = (t: FundingPreview['executionTime']['short']) => (t ? `${t.medianMs} / ${t.maxMs} ms · ${fills(t.samples)}` : 'UNKNOWN');
+
+/** Spec A: a non-blocking nudge when the hedge venue fills ≥300 ms slower (median) than the maker venue. */
+function slowHedgeHint(preview: FundingPreview): string | null {
+  const { legs } = preview.content;
+  const [h, m] = legs.short.role === 'hedge' ? (['short', 'long'] as const) : (['long', 'short'] as const);
+  const hedge = preview.executionTime[h];
+  const maker = preview.executionTime[m];
+  if (!hedge || !maker || hedge.medianMs - maker.medianMs < 300) return null;
+  return `Hedge leg ${legs[h].venue} fills slower than ${legs[m].venue} (median ${hedge.medianMs} ms over ${fills(hedge.samples)}`
+    + ` vs ${maker.medianMs} ms over ${fills(maker.samples)}); consider making ${legs[h].venue} the maker leg.`;
+}
 
 /** Everything the user confirms, exactly as the server bound it. The scenarios' fixed assumptions
  * sit in the Scenario header's tip, not as small print under every preview. */
 export function PreviewSummary({ preview }: { preview: FundingPreview }) {
   const c = preview.content;
+  const slowHedge = slowHedgeHint(preview);
   const assumptions = `Scenarios use the current book and fees; they are not a cost cap or a promise. The conversion row assumes the whole maker leg converts.\nFX ${c.fx} · borrow ${c.borrow} · amounts in ${c.currency}`;
   return (
     <section aria-label="Preview" className="flex flex-col gap-4 rounded border border-ink-700 p-4 [&_td]:py-1 [&_th]:pb-1 [&_th]:font-normal">
@@ -36,7 +50,8 @@ export function PreviewSummary({ preview }: { preview: FundingPreview }) {
         <span>Daily net funding <span className="num font-semibold text-ink-50">{money(c.amounts.daily, c.currency)}</span></span>
       </p>
       <table aria-label="Legs" className="w-full">
-        <thead className={`text-left ${micro}`}><tr><th>Leg</th><th>Role</th><th>Leverage</th><th>Margin</th><th>Fees maker / taker</th></tr></thead>
+        <thead className={`text-left ${micro}`}><tr><th>Leg</th><th>Role</th><th>Leverage</th><th>Margin</th><th>Fees maker / taker</th>
+          <th><TipLabel title="This venue's past CrossEx market IOC orders, exchange create to fill">Taker fill median / max</TipLabel></th></tr></thead>
         <tbody>
           {(['short', 'long'] as const).map((side) => {
             const leg = c.legs[side];
@@ -45,11 +60,13 @@ export function PreviewSummary({ preview }: { preview: FundingPreview }) {
               <tr key={side} className="border-t border-ink-800">
                 <td>{side}</td><td>{leg.role}</td><td>{leg.leverage}x</td><td className="num">{money(leg.margin ?? null, c.currency)}</td>
                 <td className="num">{fee ? `${fee.maker} / ${fee.taker}` : 'UNKNOWN'}</td>
+                <td className="num">{execText(preview.executionTime[side])}</td>
               </tr>
             );
           })}
         </tbody>
       </table>
+      {slowHedge && <p role="status" className="text-amber-300">{slowHedge}</p>}
       <table aria-label="Cost scenarios" className="w-full">
         <thead className={`text-left ${micro}`}>
           <tr><th><TipLabel title={assumptions}>Scenario</TipLabel></th><th>One-time costs</th><th>Hold {c.holdDays} d result</th><th>Payback</th></tr>

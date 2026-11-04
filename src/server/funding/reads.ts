@@ -3,7 +3,7 @@
  * (ticket 12). Every method is one fresh read — no cache, no write — and
  * throws on failure; the caller turns a throw into UNKNOWN, never a pass.
  */
-import type { CrossexAccount, CrossexInterestRate, Symbol as RuleSymbol } from 'gate-api';
+import type { CrossexAccount, CrossexInterestRate, CrossexOrder, Symbol as RuleSymbol } from 'gate-api';
 import type { Clients } from '../../core/clients';
 import { fetchVenueBookWithDiagnostics, type VenueBookResult } from '../../core/estimate/books';
 import type { VenueFeeRow } from '../../core/estimate/fees';
@@ -21,6 +21,8 @@ export interface FundingReads {
   interestRates(): Promise<CrossexInterestRate[]>;
   positions(): Promise<unknown>;
   openOrders(): Promise<unknown>;
+  /** Most recent order history, newest first. */
+  historyOrders(): Promise<CrossexOrder[]>;
 }
 
 export function gateFundingReads(getClients: () => Clients): FundingReads {
@@ -40,5 +42,15 @@ export function gateFundingReads(getClients: () => Clients): FundingReads {
     interestRates: async () => (await crossEx().getCrossexInterestRate()).body ?? [],
     positions: async () => (await crossEx().listCrossexPositions()).body,
     openOrders: async () => (await crossEx().listCrossexOpenOrders({})).body,
+    // shortcut: only the latest 1000 orders, raise the page cap if older fills matter.
+    historyOrders: async () => {
+      const out: CrossexOrder[] = [];
+      for (let page = 1; page <= 10; page++) {
+        const rows = (await crossEx().listCrossexHistoryOrders({ page, limit: 100 })).body ?? [];
+        out.push(...rows);
+        if (rows.length < 100) break;
+      }
+      return out;
+    },
   };
 }

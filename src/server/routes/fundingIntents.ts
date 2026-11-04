@@ -16,14 +16,18 @@
  */
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { CoreError } from '../../core/errors';
+import type { Side } from '../../core/funding/scenario';
+import { parseSymbol } from '../../core/numbers';
 import type { Store } from '../../engine/db';
 import type { FundingIntentRow } from '../../engine/funding-intents';
 import { reconcileContract } from '../../engine/slice-reconcile';
 import { SliceRefusal } from '../../engine/slices';
 import type { AppDeps } from '../app';
+import { TTL } from '../cache';
 import { refuse } from '../errorReply';
 import { fingerprintOf, parseAcceptBody, receipt, writeIntent, type AcceptBody } from '../funding/accept';
 import { gatherEvidence, type FundingPorts } from '../funding/evidence';
+import { executionTimes, type ExecutionTime } from '../funding/execution-time';
 import type { LedgerView } from '../funding/gates';
 import { judge } from '../funding/judge';
 import { EVIDENCE_TTL_MS, PreviewRegistry, previewView, type LateAcceptance, type Preview } from '../funding/previews';
@@ -58,15 +62,24 @@ export function fundingIntentRoutes(deps: AppDeps) {
       return previews.mint(request, judgement, evidence.readAt, generation, now());
     };
 
+    /** The wire preview with each leg venue's cached execution time; a failed read is UNKNOWN. */
+    const view = async (p: Preview) => {
+      const times = await deps.cache.get('funding:executionTimes', TTL.historyOrders,
+        async () => executionTimes(await ready().ports.reads.historyOrders()))
+        .then((r) => r.value, () => new Map<string, ExecutionTime>());
+      const of = (side: Side) => times.get(parseSymbol(p.request[side].symbol).exchange) ?? null;
+      return previewView(p, { short: of('short'), long: of('long') });
+    };
+
     /** 409, nothing written: a request the current state refuses. */
     const no = (reply: FastifyReply, label: string, message: string, extra?: Record<string, unknown>) =>
       refuse(reply, { code: 409, category: 'validation', label, message, retryable: extra !== undefined }, extra);
 
     /** 409 with a fresh preview of the same request, to confirm instead. */
     const refuseWithNewPreview = async (reply: FastifyReply, label: string, message: string, request: PreviewRequest, next?: Preview) =>
-      no(reply, label, message, { preview: previewView(next ?? await preview(request)) });
+      no(reply, label, message, { preview: await view(next ?? await preview(request)) });
 
-    app.post('/funding/preview', async (req, reply) => reply.ok(previewView(await preview(parsePreviewRequest(req.body)))));
+    app.post('/funding/preview', async (req, reply) => reply.ok(await view(await preview(parsePreviewRequest(req.body)))));
 
     app.post('/funding/intents', async (req, reply) => {
       const body: AcceptBody = parseAcceptBody(req.body);
