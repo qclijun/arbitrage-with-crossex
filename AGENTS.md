@@ -26,7 +26,7 @@ Why: in 1.7.5 a held Boros single that covered only part of a perp unit turned t
 - Match surrounding strict TypeScript style: two spaces, single quotes, semicolons. Add offline unit/server tests for behavior changes.
 - Run `yarn verify` for TypeScript/offline checks and `yarn --cwd web build` for the production UI bundle.
 - Keep committed text files under 5,000 estimated tokens; the `.githooks/pre-commit` guard enforces it on staged files and `yarn verify` on the whole tree. Split oversized files rather than raising `.token-budget.json` — see [development](docs/agents/development.md#file-size-budget).
-- Python tools under `scripts/` are standard-library-only and read-only; `yarn verify` does not cover them. Run the relevant `tests/monitor` or `tests/screening` unittest suite.
+- Python tools under `scripts/` are standard-library-only and read-only; `yarn verify` does not cover them. Run the relevant `tests/monitor`, `tests/screening` or `tests/latency` unittest suite.
 - Server tests use `app.inject()` with real HTTP blocked; never `listen()`.
 
 ## Read when relevant

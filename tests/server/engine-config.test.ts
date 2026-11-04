@@ -1,6 +1,6 @@
 /**
  * Startup engine config: engine-config.json beside the .env, read once at boot.
- * Missing file -> defaults silently; any invalid item -> that item's default + a warning.
+ * Missing file -> defaults + one warning; any invalid item -> that item's default + a warning.
  */
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -23,8 +23,11 @@ function envWith(content?: string): string {
 }
 
 describe('readEngineConfig', () => {
-  it('missing file -> all defaults, no warnings', () => {
-    expect(readEngineConfig(envWith())).toEqual({ config: DEFAULTS, warnings: [] });
+  it('missing file -> all defaults (signed pool off) and one warning', () => {
+    const { config, warnings } = readEngineConfig(envWith());
+    expect(config).toEqual(DEFAULTS);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toMatch(/engine-config\.json not found.*signed pool off/);
   });
 
   it('valid file -> every key honored, no warnings', () => {

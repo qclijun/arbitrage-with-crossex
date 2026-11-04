@@ -7,11 +7,11 @@ import * as path from 'node:path';
 import type { EnginePoolOptions } from '../core/engine-transport';
 
 export interface EngineConfig {
-  /** C: engine signed connection pool. Off unless explicitly and validly enabled. */
+  /** Engine signed connection pool. Off unless explicitly and validly enabled: its acceptance gates are still open. */
   signedPool: { enabled: boolean; maxConnections: number };
-  /** D: shorter tick while a maker is OPEN. */
+  /** Shorter tick while a maker is OPEN, so a fill is seen sooner. */
   makerFastPoll: boolean;
-  /** B: maker-average lower bound for the hedge minNotional check. */
+  /** Maker-average lower bound for the hedge minNotional check, skipping the hedge book read. */
   hedgeNotionalLowerBound: boolean;
 }
 
@@ -27,7 +27,7 @@ export function readEngineConfig(envPath: string): { config: EngineConfig; warni
   try {
     raw = JSON.parse(fs.readFileSync(file, 'utf8'));
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { config, warnings };
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { config, warnings: [`${file} not found; using defaults (signed pool off).`] };
     return { config, warnings: [`${file} is unreadable or not JSON; using defaults (signed pool off).`] };
   }
   if (!isObject(raw)) return { config, warnings: [`${file} must be a JSON object; using defaults (signed pool off).`] };
@@ -52,7 +52,7 @@ export function readEngineConfig(envPath: string): { config: EngineConfig; warni
   return { config, warnings };
 }
 
-/** C: argument for EngineTransport.configure() at boot; null keeps the shared CrossEx client. */
+/** Argument for EngineTransport.configure() at boot; null keeps the shared CrossEx client. */
 export function signedPoolOptions(config: EngineConfig): EnginePoolOptions | null {
   return config.signedPool.enabled ? { maxSockets: config.signedPool.maxConnections } : null;
 }

@@ -23,6 +23,7 @@ function encode(entry, stats) {
   };
   if (Number.isFinite(fields.sourceTime)) {
     row.sourceTime = fields.sourceTime; row.sourceTimeUnit = 'ms'; row.sourceTimeStatus = 'last-order-update';
+    if (typeof fields.sourceState === 'string' && /^[A-Za-z_-]{1,48}$/.test(fields.sourceState)) row.sourceState = fields.sourceState;
   }
   if (fields.reasonCode) row.reasonCode = fields.reasonCode;
   for (const key of ['client', 'order', 'fill', 'cacheKey', 'reason']) {
@@ -38,7 +39,7 @@ function encode(entry, stats) {
   if (fields.contract && /^[A-Z0-9_]{1,120}$/.test(fields.contract)) {
     row.market = fields.contract; row.venue = fields.contract.split('_')[0];
   }
-  for (const key of ['cacheHit', 'cacheWrittenUtcMs', 'receivedUtcMs', 'cacheResidenceMs', 'startedMonoMs', 'httpStatus', 'waitMs']) {
+  for (const key of ['cacheHit', 'cacheWrittenUtcMs', 'receivedUtcMs', 'cacheResidenceMs', 'startedMonoMs', 'httpStatus', 'waitMs', 'makerFastPoll']) {
     if (key === 'waitMs' && fields[key] === null) row[key] = null;
     else if (typeof fields[key] === 'boolean' || typeof fields[key] === 'number' && Number.isFinite(fields[key])) row[key] = fields[key];
   }

@@ -56,7 +56,12 @@ jumping local anchors are not interpreted as precise source age.
 The one exception is a receipt for a call that returned an order snapshot
 (`create`, `order-read`, `history-sweep`): it carries the venue `updateTime` as
 `sourceTime` (ms) with status `last-order-update`, i.e. the order's latest venue
-event, not a per-trade fill time. `clockErrorMs` stays null.
+event, not a per-trade fill time, plus that read's venue state as `sourceState`
+(a cancelled order's `updateTime` is the cancel, not a fill). `clockErrorMs` stays null.
+
+Each `tick-start` carries `makerFastPoll` (the `engine-config.json` switch as the
+engine ran it), so a rise in 429s or errors can be attributed to the shorter tick.
+Like every field here it exists only with `ENGINE_OBSERVATION=1`.
 
 Quantities are decimal strings in normalized base units. `aFilled`/`bFilled` are
 ledger-confirmed cumulative quantities; `aReserved`/`bReserved` include outstanding

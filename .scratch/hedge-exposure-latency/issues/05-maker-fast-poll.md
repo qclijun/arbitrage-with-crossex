@@ -17,3 +17,6 @@ Notes: /tmp/hedge-exposure-latency/notes.md
 - `src/engine/maker-fast-poll.ts` + one line in `startLoop`: an OPEN maker counts as "acted", so the next pass uses FAST_TICK_MS; `LoopDeps.makerFastPoll` is off when unset, and `index.ts` sets it from `engine-config.json` (default true).
 - `tests/unit/engine-maker-fast-poll.test.ts`: fast only while the maker is OPEN, back to 1s after Stop, 1s when the switch is off.
 - `tests/server/engine-maker-fast-poll-reads.test.ts`: real gateVenue + nock + fake timers, signed pool on and off. Signed reads go up 3x, public book reads stay within off+1 (fails with PRICE_TTL_MS=0). Rate limits and errors use the existing handling. No code added for them.
+
+## Comments
+- Review fix (ticket/hel-review-fixes): 每个 `tick-start` 观测记录带 `makerFastPoll`，`latency_report.py` 汇总为 on/off/mixed/UNKNOWN，用于归因限流/错误上升（需 `ENGINE_OBSERVATION=1`，已写入文档）；`LoopDeps.makerFastPoll` 注释说明未设置即关闭、配置默认 true。

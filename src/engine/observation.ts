@@ -37,6 +37,10 @@ export interface ObservationFields {
   errorCategory?: 'rate-limit' | 'http' | 'transport';
   /** Venue-clock ms of the read order's last update (OrderSnapshot.updateTime). */
   sourceTime?: number;
+  /** Venue state of that same read: a cancelled order's updateTime is the cancel, not a fill. */
+  sourceState?: string;
+  /** tick-start: engine-config.json makerFastPoll was on, so request-rate effects can be attributed. */
+  makerFastPoll?: boolean;
 }
 export interface ObservationContext { observer: EngineObservation; tick: number; deal: string; dealTag?: string }
 interface PendingRecord {
@@ -52,7 +56,7 @@ const stages = new Set(['tick-start', 'tick-end', 'fill-confirmed', 'registered'
 const fieldKeys = ['client', 'order', 'fill', 'cacheKey', 'reason', 'contract',
   'quantity', 'cumulative', 'aFilled', 'bFilled', 'aReserved', 'bReserved', 'unreserved', 'price', 'actualUnhedged', 'waitState', 'waitMs',
   'leg', 'outcome', 'operation', 'mode', 'policy', 'action', 'errorCategory',
-  'cacheHit', 'cacheWrittenUtcMs', 'receivedUtcMs', 'cacheResidenceMs', 'startedMonoMs', 'httpStatus', 'sourceTime'] as const;
+  'cacheHit', 'cacheWrittenUtcMs', 'receivedUtcMs', 'cacheResidenceMs', 'startedMonoMs', 'httpStatus', 'sourceTime', 'sourceState', 'makerFastPoll'] as const;
 
 const reasonCodes: ReadonlyArray<readonly [string, string]> = [
   ['frozen: order in doubt', 'order-in-doubt'], ['frozen: unclassifiable venue status', 'quarantined-status'],
@@ -147,9 +151,9 @@ export class EngineObservation {
 
   stats() { return { ...this.counts, bufferedBytes: this.buffered, idCacheBytes: this.idBytes, evidence: this.counts.dropped || this.counts.writeFailures || this.counts.rotationFailures ? 'UNKNOWN' : 'COMPLETE' }; }
 
-  async tickPair<T>(deal: string, fn: (ctx: ObservationContext) => Promise<T>): Promise<T> {
+  async tickPair<T>(deal: string, fn: (ctx: ObservationContext) => Promise<T>, start: ObservationFields = {}): Promise<T> {
     const ctx = { observer: this, tick: ++this.tick, deal };
-    this.record(ctx, 'tick-start');
+    this.record(ctx, 'tick-start', start);
     let outcome: 'ok' | 'unknown' = 'unknown';
     try { const result = await fn(ctx); outcome = 'ok'; return result; }
     finally { this.record(ctx, 'tick-end', { outcome }); }
@@ -290,8 +294,9 @@ export function observeCall<T>(ctx: ObservationContext | undefined, operation: s
     const read = result as { snapshot?: OrderSnapshot; found?: OrderSnapshot } | null;
     const outcome = kind === 'reject' ? 'reject' : kind === 'unknown' || kind === 'error' || result === null || (result as { covered?: boolean } | null)?.covered === false
       ? 'unknown' : kind === 'notFound' ? 'notFound' : 'ok';
-    const sourceTime = (read?.snapshot ?? read?.found)?.updateTime;
-    recordObservation(ctx, 'receipt', { ...fields, operation, startedMonoMs, outcome, ...(sourceTime ? { sourceTime } : {}) });
+    const snapshot = read?.snapshot ?? read?.found;
+    const sourceTime = snapshot?.updateTime;
+    recordObservation(ctx, 'receipt', { ...fields, operation, startedMonoMs, outcome, ...(sourceTime ? { sourceTime, sourceState: snapshot!.rawStatus } : {}) });
     return result;
   }, err => {
     recordObservation(ctx, 'receipt', { ...fields, operation, startedMonoMs, outcome: 'unknown', ...errorFields(err) });

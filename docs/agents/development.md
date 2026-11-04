@@ -17,6 +17,7 @@ yarn vitest run --project unit -t "never over-hedges"
 yarn test:web -- -t "unhedged banner"
 python3 -m unittest discover -s tests/monitor -v      # risk monitor
 python3 -m unittest discover -s tests/screening -v    # opportunity screening
+python3 -m unittest discover -s tests/latency -v      # engine latency/exposure report
 ```
 
 There is no formatter or linter script. Match the surrounding style.

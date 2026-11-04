@@ -120,6 +120,13 @@ v1 没有原生成交身份、跨 venue 校准时钟、POC 拒绝标签、确定
 venue `updateTime`（口径 `last-order-update`，部分成交不伪造逐笔时刻；A 按 FIFO
 取最早一份），发现/登记/发送取本地 UTC。只有"Maker 成交→对冲成交"同属交易所时钟，
 其余跨时钟分段固定 UNKNOWN；缺时间、负值、证据有缺口时整条 UNKNOWN。
+Maker 读单的 `sourceState` 须为未终结（NEW/OPEN/部分成交）或 FILLED 才计时：已取消或
+含义不明（FINISHED/CLOSED）订单的最后更新可能是撤单时刻，缺状态则无从判断，均为 UNKNOWN。
+一次读单若含多笔成交，时间为其中最晚一笔，该段可能偏短。
+
+`makerFastPoll` 汇总各 `tick-start` 记录的 Maker 快速轮询开关：`on`/`off`/`mixed`，
+缺字段为 UNKNOWN。限流或错误率上升时据此归因；`mixed` 须按 run 拆开比较。
+该字段与全部观测一样，只在 `ENGINE_OBSERVATION=1` 启动时才有。
 后续自然交易需要另行授权，不能为本票制造真实写操作来补样本。
 
 ## 容量与保留

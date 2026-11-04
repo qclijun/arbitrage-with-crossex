@@ -18,3 +18,6 @@ Notes: /tmp/hedge-exposure-latency/notes.md
 - 纯判定在 `src/engine/hedge-lower-bound.ts`（`hedgeLowerBound`：非冻结、Maker VWAP 为正、同 base、向下取整数量 × VWAP ≥ 2× minNotional 才返回 VWAP）；`loop.ts` 只加 `LoopDeps.hedgeNotionalLowerBound`、早读与主读两处跳过、`reportHedgeWait` 传 `undefined`、决策 operation `hedge-min-notional-lower-bound`。
 - `src/server/index.ts` 把 `engineConfig.hedgeNotionalLowerBound` 接入 loopDeps（默认关）。
 - 测试 `tests/unit/engine-hedge-lower-bound.test.ts` 覆盖全部 B 反例（含 skipUnrelatedMakerWait 早读路径、开关关闭），两处接线均做过变异检查。
+
+## Comments
+- Review fix (ticket/hel-review-fixes): `loop.ts` 每 tick 只算一次下界（`boundB`），去掉主读处重复计算；`reportHedgeWait` 注释改为说明下界不是盘口读取、不能把等待记为恢复；注释去掉 "Spec B"。护栏保留：下界为 null 不能推出早读的前置条件。

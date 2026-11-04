@@ -33,7 +33,7 @@ export interface LoopDeps {
   skipUnrelatedMakerWait?: boolean;
   /** engine-config.json hedgeNotionalLowerBound (hedge-lower-bound.ts); default off. */
   hedgeNotionalLowerBound?: boolean;
-  /** engine-config.json makerFastPoll (maker-fast-poll.ts); off when unset. */
+  /** engine-config.json makerFastPoll (maker-fast-poll.ts; config default true); off when unset, e.g. in tests. */
   makerFastPoll?: boolean;
   /** Diagnostic clock only; production defaults to performance.now(). */
   waitMonotonicNow?: () => number;
@@ -601,7 +601,7 @@ async function perform(deps: LoopDeps, pair: PairRow, action: Action): Promise<v
  * strategy slice ledger afterwards: database only, no wire (engine/slices.ts). */
 export async function tickPair(deps: LoopDeps, pairId: string): Promise<Action> {
   try {
-    return await (deps.observation ? deps.observation.tickPair(pairId, evidence => tickPairCore({ ...deps, evidence }, pairId)) : tickPairCore(deps, pairId));
+    return await (deps.observation ? deps.observation.tickPair(pairId, evidence => tickPairCore({ ...deps, evidence }, pairId), { makerFastPoll: !!deps.makerFastPoll }) : tickPairCore(deps, pairId));
   } finally {
     try {
       deps.store.slices.bookFills(pairId, deps.clock.now());
@@ -651,9 +651,9 @@ async function tickPairCore(deps: LoopDeps, pairId: string): Promise<Action> {
   const optimized = deps.skipUnrelatedMakerWait === true;
   const readRefB = () => observeCall(deps.evidence, 'refPrice', { leg: 'B', contract: pair.b!.contract },
     () => deps.venue.refPrice(pair.b!.contract, pair.autoPricePolicy === 'best', deps.evidence));
-  const lowerB = () => deps.hedgeNotionalLowerBound ? hedgeLowerBound(pair, proj, deps.store.avgFillPrice(pairId, 'A')) : null;
+  const boundB = deps.hedgeNotionalLowerBound ? hedgeLowerBound(pair, proj, deps.store.avgFillPrice(pairId, 'A')) : null; // non-null => skip the hedge book read
   let earlyRefB: string | null | undefined;
-  if (optimized && lowerB() === null && !proj.anyPending && !proj.anyQuarantined && pair.b &&
+  if (optimized && boundB === null && !proj.anyPending && !proj.anyQuarantined && pair.b &&
       fx(proj.unhedged) > 0n && fx(pair.b.minNotional) > 0n) {
     earlyRefB = await readRefB();
     const changed = changedPriceIntent(deps, pair);
@@ -699,7 +699,6 @@ async function tickPairCore(deps: LoopDeps, pairId: string): Promise<Action> {
   // min-notional is actually about to submit.
   const hedgeOwed = !frozen && pair.b !== null && fx(proj.unhedged) > 0n;
   const needRefB = hedgeOwed && fx(pair.b!.minNotional) > 0n;
-  const boundB = earlyRefB === undefined ? lowerB() : null; // non-null => skip the hedge book read
   // refA prices the min-notional check AND — when the deal carries a slippage
   // band (every close does) — the marketable-limit clip itself, so it must be
   // fetched in that case too or decide() can only defer.
@@ -763,7 +762,7 @@ async function tickPairCore(deps: LoopDeps, pairId: string): Promise<Action> {
   if (bookRecovered && outageStart !== 0) {
     deps.store.updatePair(pairId, { bookOutageStartedAt: 0 });
   }
-  reportHedgeWait(deps, pair, proj, orders, needRefB && boundB === null ? ctx.refB : undefined); // bound != recovery
+  reportHedgeWait(deps, pair, proj, orders, needRefB && boundB === null ? ctx.refB : undefined); // a bound is no book read: never report the wait recovered
   // A hedge that cannot be SIZED is a hedge wall like any other. refPrice()
   // returns null on any failure — unsupported venue, a wrong native symbol, a
   // venue outage, a book slower than the 2.5s timeout — and with a positive

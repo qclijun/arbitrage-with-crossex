@@ -17,3 +17,6 @@ Notes: /tmp/hedge-exposure-latency/notes.md
 新增 `signedPoolOptions(config)`（`src/server/engineConfig.ts`），`src/server/index.ts` 在读取配置并告警后调用一次 `engineTransport.configure(...)`；关闭/无效时传 `null`，引擎仍用原客户端。
 `tests/server/engine-config.test.ts` 经真实 `EngineTransport` 验证：缺文件/关闭/无效/不可解析 → 原客户端，启用 → 专用池客户端。启用后的 UNKNOWN/不重发/凭据切换沿用既有池生命周期、连接与回退测试（未改传输，全部通过）。
 ROLLOUT 文档新增"签名连接池启用入口"一节：入口、回退（关配置+重启），并写明门禁未满足、不可启用。
+
+## Comments
+- Review fix (ticket/hel-review-fixes): 缺少 `engine-config.json` 现经启动告警渠道提示一次（连接池保持关闭），测试已更新；ENGINE-OPTIMIZATION-ROLLOUT.md、ENGINE-SIGNED-POOL.md 改为 06 RSS 已于 2026-10-23 复测通过，与 LATENCY-REPORT.md 一致；其余门禁未降低。
