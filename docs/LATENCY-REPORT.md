@@ -115,6 +115,11 @@ B 预留不会减少 E；`unreservedBase` 单列。按 run/deal 输出，绝不�
 v1 没有原生成交身份、跨 venue 校准时钟、POC 拒绝标签、确定的 Maker/Taker 身份，
 因此真实经济暴露峰值/持续/积分、精确源年龄、POC 拒绝率和成交身份保持 UNKNOWN。
 超额对冲只在完整数量证据下检查；dust 未有 sizing 证据则 UNKNOWN。
+
+`exchangeTime` 按每次 B 成交确认输出：Maker 成交与对冲成交取确认该成交那次读单的
+venue `updateTime`（口径 `last-order-update`，部分成交不伪造逐笔时刻；A 按 FIFO
+取最早一份），发现/登记/发送取本地 UTC。只有"Maker 成交→对冲成交"同属交易所时钟，
+其余跨时钟分段固定 UNKNOWN；缺时间、负值、证据有缺口时整条 UNKNOWN。
 后续自然交易需要另行授权，不能为本票制造真实写操作来补样本。
 
 ## 容量与保留

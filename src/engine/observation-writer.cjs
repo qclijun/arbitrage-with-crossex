@@ -21,6 +21,9 @@ function encode(entry, stats) {
     quantityUnit: 'base', conversion: 'venue-normalized-base', fillIdentity: 'UNKNOWN',
     actualExposureStatus: 'UNKNOWN', ...stats,
   };
+  if (Number.isFinite(fields.sourceTime)) {
+    row.sourceTime = fields.sourceTime; row.sourceTimeUnit = 'ms'; row.sourceTimeStatus = 'last-order-update';
+  }
   if (fields.reasonCode) row.reasonCode = fields.reasonCode;
   for (const key of ['client', 'order', 'fill', 'cacheKey', 'reason']) {
     if (fields[key] != null) row[key] = fields[key];
