@@ -6,7 +6,9 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { readEngineConfig } from '../../src/server/engineConfig';
+import { makeClients } from '../../src/core/clients';
+import { EngineTransport } from '../../src/core/engine-transport';
+import { readEngineConfig, signedPoolOptions } from '../../src/server/engineConfig';
 
 const DEFAULTS = {
   signedPool: { enabled: false, maxConnections: 4 },
@@ -64,5 +66,30 @@ describe('readEngineConfig', () => {
     const { config, warnings } = readEngineConfig(envWith(content));
     expect(config).toEqual(DEFAULTS);
     expect(warnings).toHaveLength(1);
+  });
+});
+
+describe('signedPoolOptions -> EngineTransport (boot wiring)', () => {
+  const clients = makeClients({ key: 'k', secret: 's' });
+  const engineClient = async (content?: string) => {
+    const owner = new EngineTransport(() => clients);
+    owner.configure(signedPoolOptions(readEngineConfig(envWith(content)).config));
+    const client = await owner.use(async c => c);
+    await owner.close();
+    return client;
+  };
+
+  it.each([
+    ['missing file', undefined],
+    ['enabled:false', '{"signedPool":{"enabled":false,"maxConnections":8}}'],
+    ['invalid maxConnections', '{"signedPool":{"enabled":true,"maxConnections":0}}'],
+    ['unparseable file', '{not json'],
+  ])('%s -> pool off: engine uses the shared CrossEx client', async (_name, content) => {
+    expect(await engineClient(content)).toBe(clients.crossEx);
+  });
+
+  it('enabled with a valid limit -> dedicated pooled client with that socket limit', async () => {
+    expect(await engineClient('{"signedPool":{"enabled":true,"maxConnections":3}}')).not.toBe(clients.crossEx);
+    expect(signedPoolOptions({ ...DEFAULTS, signedPool: { enabled: true, maxConnections: 3 } })).toEqual({ maxSockets: 3 });
   });
 });

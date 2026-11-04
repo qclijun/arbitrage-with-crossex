@@ -53,6 +53,10 @@ The current normalized books expose local assembly time, not a verified venue
 source timestamp. Therefore `sourceTime`, `sourceTimeUnit` and `clockErrorMs` are
 null with UNKNOWN status. No missing source time becomes zero age. Future or
 jumping local anchors are not interpreted as precise source age.
+The one exception is a receipt for a call that returned an order snapshot
+(`create`, `order-read`, `history-sweep`): it carries the venue `updateTime` as
+`sourceTime` (ms) with status `last-order-update`, i.e. the order's latest venue
+event, not a per-trade fill time. `clockErrorMs` stays null.
 
 Quantities are decimal strings in normalized base units. `aFilled`/`bFilled` are
 ledger-confirmed cumulative quantities; `aReserved`/`bReserved` include outstanding

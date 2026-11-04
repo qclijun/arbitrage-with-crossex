@@ -2,6 +2,7 @@
 import { hash, randomBytes } from 'node:crypto';
 import { Worker } from 'node:worker_threads';
 import { performance } from 'node:perf_hooks';
+import type { OrderSnapshot } from './types';
 
 export interface ObservationFields {
   leg?: 'A' | 'B';
@@ -34,6 +35,8 @@ export interface ObservationFields {
   startedMonoMs?: number;
   httpStatus?: number;
   errorCategory?: 'rate-limit' | 'http' | 'transport';
+  /** Venue-clock ms of the read order's last update (OrderSnapshot.updateTime). */
+  sourceTime?: number;
 }
 export interface ObservationContext { observer: EngineObservation; tick: number; deal: string; dealTag?: string }
 interface PendingRecord {
@@ -49,7 +52,7 @@ const stages = new Set(['tick-start', 'tick-end', 'fill-confirmed', 'registered'
 const fieldKeys = ['client', 'order', 'fill', 'cacheKey', 'reason', 'contract',
   'quantity', 'cumulative', 'aFilled', 'bFilled', 'aReserved', 'bReserved', 'unreserved', 'price', 'actualUnhedged', 'waitState', 'waitMs',
   'leg', 'outcome', 'operation', 'mode', 'policy', 'action', 'errorCategory',
-  'cacheHit', 'cacheWrittenUtcMs', 'receivedUtcMs', 'cacheResidenceMs', 'startedMonoMs', 'httpStatus'] as const;
+  'cacheHit', 'cacheWrittenUtcMs', 'receivedUtcMs', 'cacheResidenceMs', 'startedMonoMs', 'httpStatus', 'sourceTime'] as const;
 
 const reasonCodes: ReadonlyArray<readonly [string, string]> = [
   ['frozen: order in doubt', 'order-in-doubt'], ['frozen: unclassifiable venue status', 'quarantined-status'],
@@ -284,9 +287,11 @@ export function observeCall<T>(ctx: ObservationContext | undefined, operation: s
   catch (err) { recordObservation(ctx, 'receipt', { ...fields, operation, startedMonoMs, outcome: 'unknown', ...errorFields(err) }); throw err; }
   return request.then(result => {
     const kind = (result as { kind?: string } | null)?.kind;
+    const read = result as { snapshot?: OrderSnapshot; found?: OrderSnapshot } | null;
     const outcome = kind === 'reject' ? 'reject' : kind === 'unknown' || kind === 'error' || result === null || (result as { covered?: boolean } | null)?.covered === false
       ? 'unknown' : kind === 'notFound' ? 'notFound' : 'ok';
-    recordObservation(ctx, 'receipt', { ...fields, operation, startedMonoMs, outcome });
+    const sourceTime = (read?.snapshot ?? read?.found)?.updateTime;
+    recordObservation(ctx, 'receipt', { ...fields, operation, startedMonoMs, outcome, ...(sourceTime ? { sourceTime } : {}) });
     return result;
   }, err => {
     recordObservation(ctx, 'receipt', { ...fields, operation, startedMonoMs, outcome: 'unknown', ...errorFields(err) });

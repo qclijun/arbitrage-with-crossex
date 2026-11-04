@@ -5,7 +5,7 @@ const AT = Date.UTC(2026, 9, 1, 8, 2);
 
 export function fundingPreview(over: Partial<FundingPreview> = {}, content: Partial<FundingPreview['content']> = {}): FundingPreview {
   return {
-    previewId: 'p-1', readAt: AT, expiresAt: AT + 60_000, contentHash: 'h'.repeat(64), blockers: [], scenario: null,
+    previewId: 'p-1', readAt: AT, expiresAt: AT + 60_000, contentHash: 'h'.repeat(64), blockers: [], scenario: null, executionTime: { short: null, long: null },
     content: {
       candidateId: JSON.stringify(['BTC', 'BINANCE', 'BTCUSDT', 'BYBIT', 'BTCUSDT']), underlying: 'BTC', snapshotId: 'snap-1', cutoff: AT - 120_000,
       windowDays: 30,
