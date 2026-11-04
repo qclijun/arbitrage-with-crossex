@@ -9,6 +9,7 @@
  */
 import { hedgeLowerBound } from './hedge-lower-bound';
 import { forgetHedgeWait, reportHedgeWait } from './hedge-wait';
+import { makerFastPoll } from './maker-fast-poll';
 import { leverageAction, performSetLeverage } from './leverage';
 import { fx, fxStr } from './fx';
 import { type EngineObservation, type ObservationContext, observeCall, recordObservation } from './observation';
@@ -32,6 +33,8 @@ export interface LoopDeps {
   skipUnrelatedMakerWait?: boolean;
   /** engine-config.json hedgeNotionalLowerBound (hedge-lower-bound.ts); default off. */
   hedgeNotionalLowerBound?: boolean;
+  /** engine-config.json makerFastPoll (maker-fast-poll.ts); off when unset. */
+  makerFastPoll?: boolean;
   /** Diagnostic clock only; production defaults to performance.now(). */
   waitMonotonicNow?: () => number;
   observation?: EngineObservation;
@@ -874,7 +877,7 @@ export function startLoop(deps: LoopDeps, opts?: { signal?: AbortSignal }): { wa
       for (const pair of deps.store.listPairs({ activeOnly: true })) {
         try {
           const action = await tickPair(deps, pair.id);
-          if (action.type !== 'idle') acted = true;
+          if (action.type !== 'idle' || makerFastPoll(deps.makerFastPoll, deps.store, pair.id)) acted = true;
         } catch (err) {
           // A handler throw is a code bug: surface loudly, keep other pairs alive.
           try {

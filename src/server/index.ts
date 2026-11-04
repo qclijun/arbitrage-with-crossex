@@ -161,7 +161,7 @@ let loopDeps: LoopDeps | undefined;
     /* best-effort */
   }
 
-  // Read once at boot; ticket 05 wires engineConfig into D.
+  // Read once at boot; no env, HTTP or runtime override.
   const { config: engineConfig, warnings: engineConfigWarnings } = readEngineConfig(envPath);
   for (const msg of engineConfigWarnings) {
     console.error(`⚠️  ${msg}`);
@@ -176,6 +176,7 @@ let loopDeps: LoopDeps | undefined;
       : undefined,
     store,
     hedgeNotionalLowerBound: engineConfig.hedgeNotionalLowerBound,
+    makerFastPoll: engineConfig.makerFastPoll,
     venue: gateVenue(getClients, fn => engineTransport.use(fn)),
     clock: { now: () => Date.now() },
     onFinish: () => telegramSync.requestSync('deal'),
