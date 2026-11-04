@@ -161,21 +161,21 @@ export function parseLighter(json: unknown): VenueFundingRate[] {
   return out;
 }
 
-async function getJson(url: string): Promise<unknown> {
-  try {
-    return (await axios.get(url, { ...bookRequestOptions(), timeout: FEED_TIMEOUT_MS })).data;
-  } catch (err) {
-    throw new FundingFeedError(url, err, FEED_TIMEOUT_MS);
+async function read(url: string, call: () => Promise<{ data: unknown }>): Promise<unknown> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return (await call()).data;
+    } catch (err) {
+      // A pooled keep-alive tunnel (GATE_PROXY) can be closed upstream while idle; these reads are idempotent, so retry once.
+      if (attempt === 1 && (err as { code?: unknown } | null)?.code === 'ECONNRESET') continue;
+      throw new FundingFeedError(url, err, FEED_TIMEOUT_MS);
+    }
   }
 }
 
-async function postJson(url: string, body: unknown): Promise<unknown> {
-  try {
-    return (await axios.post(url, body, { ...bookRequestOptions(), timeout: FEED_TIMEOUT_MS })).data;
-  } catch (err) {
-    throw new FundingFeedError(url, err, FEED_TIMEOUT_MS);
-  }
-}
+const getJson = (url: string) => read(url, () => axios.get(url, { ...bookRequestOptions(), timeout: FEED_TIMEOUT_MS }));
+const postJson = (url: string, body: unknown) =>
+  read(url, () => axios.post(url, body, { ...bookRequestOptions(), timeout: FEED_TIMEOUT_MS }));
 
 async function binanceFunding(): Promise<VenueFundingRate[]> {
   const host = 'https://fapi.binance.com';

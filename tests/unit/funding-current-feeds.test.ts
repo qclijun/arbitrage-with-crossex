@@ -94,3 +94,22 @@ it('rejects an invalid interval adjustment for a watched contract instead of gue
     endpoint: `${host}/fapi/v1/fundingInfo`, code: 'INVALID_RESPONSE',
   } });
 });
+
+const reset = () => Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' });
+
+it('retries a reset fundingInfo read once, and reports a second reset', async () => {
+  const scope = nock(host)
+    .get('/fapi/v1/premiumIndex').query({ symbol: 'ETHUSDT' }).reply(200, premium('ETHUSDT'))
+    .get('/fapi/v1/premiumIndex').query({ symbol: 'BTCUSDT' }).reply(200, premium('BTCUSDT'))
+    .get('/fapi/v1/fundingInfo').replyWithError(reset())
+    .get('/fapi/v1/fundingInfo').reply(200, []);
+  expect(await FUNDING_FEEDS.BINANCE()).toHaveLength(2);
+  expect(scope.isDone()).toBe(true);
+
+  nock(host)
+    .get('/fapi/v1/premiumIndex').query({ symbol: 'ETHUSDT' }).reply(200, premium('ETHUSDT'))
+    .get('/fapi/v1/premiumIndex').query({ symbol: 'BTCUSDT' }).reply(200, premium('BTCUSDT'))
+    .get('/fapi/v1/fundingInfo').replyWithError(reset())
+    .get('/fapi/v1/fundingInfo').replyWithError(reset());
+  await expect(FUNDING_FEEDS.BINANCE()).rejects.toMatchObject({ code: 'ECONNRESET', details: { endpoint: `${host}/fapi/v1/fundingInfo` } });
+});
