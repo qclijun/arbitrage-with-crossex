@@ -10,6 +10,8 @@ data/
 # checkout IS the repo root. Committing it would ship a pre-accepted disclaimer:
 # every clone would satisfy the gate without ever being shown docs/DISCLAIMER.md.
 disclaimer.json
+# per-machine engine switches, also next to the .env (read once at boot)
+/engine-config.json
 # design scratch (not part of the shipped app)
 web/design/
 # recorded fixtures from live runs — contain REAL account data, never commit
