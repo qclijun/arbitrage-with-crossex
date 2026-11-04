@@ -22,13 +22,15 @@ const paybackText = (v: string) => (/^-?\d/.test(v) ? `${v} d` : v === 'unknown'
 const fills = (n: number) => `${n} fill${n === 1 ? '' : 's'}`;
 const execText = (t: FundingPreview['executionTime']['short']) => (t ? `${t.medianMs} / ${t.maxMs} ms · ${fills(t.samples)}` : 'UNKNOWN');
 
-/** Spec A: a non-blocking nudge when the hedge venue fills ≥300 ms slower (median) than the maker venue. */
+const SLOW_HEDGE_MS = 300;
+
+/** A non-blocking nudge when the hedge venue fills ≥SLOW_HEDGE_MS slower (median) than the maker venue; it never changes the legs. */
 function slowHedgeHint(preview: FundingPreview): string | null {
   const { legs } = preview.content;
   const [h, m] = legs.short.role === 'hedge' ? (['short', 'long'] as const) : (['long', 'short'] as const);
   const hedge = preview.executionTime[h];
   const maker = preview.executionTime[m];
-  if (!hedge || !maker || hedge.medianMs - maker.medianMs < 300) return null;
+  if (!hedge || !maker || hedge.medianMs - maker.medianMs < SLOW_HEDGE_MS) return null;
   return `Hedge leg ${legs[h].venue} fills slower than ${legs[m].venue} (median ${hedge.medianMs} ms over ${fills(hedge.samples)}`
     + ` vs ${maker.medianMs} ms over ${fills(maker.samples)}); consider making ${legs[h].venue} the maker leg.`;
 }

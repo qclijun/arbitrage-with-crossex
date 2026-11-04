@@ -23,6 +23,7 @@ describe('funding preview execution time', () => {
       order('BINANCE_FUTURE_ETH_USDT', 400), order('BINANCE_FUTURE_BTC_USDT', 500), order('BINANCE_FUTURE_ETH_USDT', 900),
       order('OKX_FUTURE_ETH_USDT', 5000, { type: 'LIMIT', timeInForce: 'GTC' }),
       order('OKX_FUTURE_ETH_USDT', 5000, { executedQty: '0' }),
+      order('OKX_FUTURE_ETH_USDT', 5000, { executedQty: 'n/a' }),
       order('OKX_SPOT_ETH_USDT', 5000),
     ];
     const { body } = await w.preview();

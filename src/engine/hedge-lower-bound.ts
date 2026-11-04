@@ -1,6 +1,6 @@
 /**
- * Spec B (hedge-exposure-latency): the Maker leg's confirmed fill VWAP as a
- * lower-bound reference for the hedge leg's minNotional check ONLY — never a
+ * Skips the hedge book read before a hedge: the Maker leg's confirmed fill VWAP
+ * is a lower-bound reference for the hedge leg's minNotional check ONLY — never a
  * price, limit or band. Same base on both legs (engine quantities are
  * venue-normalized base; LegSpec has no contract size), so cross-venue /
  * cross-quote drift is far below the 2x margin. Changing the multiple needs review.

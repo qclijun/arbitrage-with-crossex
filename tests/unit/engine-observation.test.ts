@@ -356,6 +356,18 @@ it('stamps a receipt with the venue clock of the order it read, labelled as the 
       return [row.sourceTime, row.sourceTimeUnit, row.sourceTimeStatus, row.clockErrorMs];
     };
     expect(time('create')).toEqual([1762000000123, 'ms', 'last-order-update', null]);
+    expect(rows.find(e => e.operation === 'create').sourceState).toBe('FILLED'); // a cancel's updateTime is no fill time
     expect(time('sdk-create')).toEqual([null, null, 'UNKNOWN', null]);
+  } finally { w.store.close(); await observation.close(); }
+});
+
+it('marks each tick with whether the maker fast poll is on, so a rate-limit or error rise can be attributed', async () => {
+  const { dir, observation, w } = await setup();
+  try {
+    await w.step();
+    w.deps.makerFastPoll = true;
+    await w.step();
+    await observation.flush();
+    expect((await events(dir)).filter(e => e.stage === 'tick-start').map(e => e.makerFastPoll)).toEqual([false, true]);
   } finally { w.store.close(); await observation.close(); }
 });

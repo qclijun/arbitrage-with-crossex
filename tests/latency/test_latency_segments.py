@@ -14,14 +14,15 @@ def event(seq, stage, at, **fields):
                 dropped=0, writeFailures=0, rotationFailures=0, **fields)
 
 
-def deal(maker_venue=(5000,), hedge_venue=5700, anchored=True):
+def deal(maker_venue=(5000,), hedge_venue=5700, anchored=True, maker_state=('OPEN',)):
     rows = [event(1, 'projection', 0, aFilled='0', bFilled='0', bReserved='0', unreserved='0', outcome='ok')] if anchored else []
     seq, at, cum = 2, 10, 0
-    for venue in maker_venue:  # each read of the maker reports a partial fill and the order's last update time
+    for venue, state in zip(maker_venue, maker_state * len(maker_venue) if len(maker_state) == 1 else maker_state):
+        # each read of the maker reports a partial fill, the order's last update time and its venue state
         cum += 1
         read = dict(operation='order-read', leg='A', client='a', startedMonoMs=at - 5)
         rows += [event(seq, 'send-entry', at - 5, **read),
-                 event(seq + 1, 'receipt', at, **read, outcome='ok', sourceTime=venue),
+                 event(seq + 1, 'receipt', at, **read, outcome='ok', sourceTime=venue, **({'sourceState': state} if state else {})),
                  event(seq + 2, 'fill-confirmed', at, leg='A', client='a', cumulative=f'0.{cum}', quantity='0.1')]
         seq, at = seq + 3, at + 10
     hedge = f'0.{cum}'
@@ -49,6 +50,17 @@ class ExchangeTimeTest(unittest.TestCase):
     def test_missing_or_inconsistent_venue_time_is_unknown_not_guessed(self):
         for rows in (deal(hedge_venue=None), deal(hedge_venue=4999), deal(anchored=False)):
             self.assertEqual((rows[0]['status'], rows[0]['makerFillToHedgeFillMs']), ('UNKNOWN', None))
+
+    def test_a_maker_read_showing_a_fully_filled_order_times_the_fill(self):
+        self.assertEqual(deal(maker_state=('FILLED',))[0]['status'], 'PASS')
+
+    def test_maker_time_from_a_cancelled_or_unknown_state_read_is_unknown_not_the_cancel_time(self):
+        # A cancelled (or ambiguous FINISHED) order's last update may be the cancel; no state = the data can't tell.
+        for state in ('CANCELLED', 'FINISHED', None):
+            [hedge] = deal(maker_state=(state,))
+            self.assertEqual((hedge['status'], hedge['makerFillToHedgeFillMs']), ('UNKNOWN', None), state)
+        [hedge] = deal(maker_venue=(5000, 5400), maker_state=('OPEN', 'CANCELLED'))
+        self.assertEqual((hedge['status'], hedge['makerFillVenueMs']), ('UNKNOWN', 5000))
 
 
 if __name__ == '__main__':

@@ -49,7 +49,7 @@ export type LateAcceptance =
   | { possible: false; reason: 'preview-unknown' | 'preview-consumed' | 'preview-expired' };
 
 /** The wire form of a preview: acceptable only without blockers. Execution
- * time is shown beside, never inside, the confirmed content (spec A). */
+ * time is shown beside, never inside, the confirmed content, so it cannot change the hash or verdict. */
 export function previewView(p: Preview, executionTime: Record<Side, ExecutionTime | null>) {
   const acceptable = p.judgement.blockers.length === 0;
   return {
