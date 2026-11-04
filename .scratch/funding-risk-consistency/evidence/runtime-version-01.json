@@ -1,0 +1,22 @@
+{
+  "previousPid": 746436,
+  "pid": 885057,
+  "startedAt": 1793749100.473106,
+  "readyAt": 1793749101.7911525,
+  "commit": "232f728534b8618c8f47654298c5f1f73d889ff0",
+  "cwdConfirmed": true,
+  "sourceSha256": {
+    "src/server/routes/riskReport.ts": "ec4de5461c0d534d7ad3708f8f3218eada6b5fec6cc31c0fa8ca1f931021beb4",
+    "src/server/routes/slices.ts": "a6ab6eeae9e5bf11d51c11ec7a190b7f78b2d68c11add702d51098d606b0dc19",
+    "web/src/lib/accountRiskSources.ts": "82af2f358304d6e96fcc7013b216f7d5fbc000a8947f8eb14c87b54ceeb74ab2",
+    "web/src/lib/fundingApplicability.test.ts": "285ae666792e3731cc91d0c286e4a936656432872e1f719ad1d4d92ee6324ecb",
+    "web/src/lib/fundingApplicability.ts": "7f69c351a5c6c0c242d7eb27719ba6c9d86d67d698d5631db387f878e79a5ec1",
+    "web/src/lib/fundingEvidence.ts": "f344d8307b2983f1651583c7b82ee0e58ef287fedb6b6b341e459e96f6766182",
+    "web/src/lib/riskSources.test.ts": "6ff8cae5bab01ababae3c37511f72cf33ddebaaba903cae30b4be82b17b62548",
+    "web/src/lib/riskSources.ts": "0bf0af29a047b51c11a7ebb0b0d6c17f232dd9f65d383f8baf835d779de57095",
+    "web/src/panels/RiskPanel.funding.test.tsx": "2c6b352402ff52a98532a3e9d04074be6d1314c6e7061d659e8dfd917b0f098d",
+    "web/src/panels/RiskPanel.tsx": "8837def9a094fa329351e8d7f4f334cfd0c0b85190ef20a4c952a69db49d219f"
+  },
+  "sameEnvironmentPreserved": true,
+  "log": "/tmp/funding-risk-server.log"
+}

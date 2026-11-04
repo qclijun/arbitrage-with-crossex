@@ -28,6 +28,15 @@ class ReportTest(unittest.TestCase):
         self.assertIsNone(groups['warm']['latencyMs']['p95'])
         self.assertEqual(result['queueMs']['status'], 'UNKNOWN')
 
+    def test_reports_whether_maker_fast_poll_was_on_so_a_request_rate_change_can_be_attributed(self):
+        def tick(run, **fields):
+            return dict(version=1, run=run, seq=1, tick=1, deal='d', stage='tick-start', monoMs=1, utcMs=1,
+                        dropped=0, writeFailures=0, rotationFailures=0, **fields)
+        for rows, expected in (([tick('r', makerFastPoll=True)], 'on'), ([tick('r', makerFastPoll=False)], 'off'),
+                               ([tick('r', makerFastPoll=True), tick('s', makerFastPoll=False)], 'mixed'),
+                               ([tick('r')], 'UNKNOWN'), ([], 'UNKNOWN')):
+            self.assertEqual(reporter.summarize(rows)['makerFastPoll'], expected)
+
     def test_pool_budgets_include_each_window_and_merged_percentiles(self):
         passed = reporter.pool_budget([[100] * 100] * 3, [[90] * 100] * 3)
         self.assertEqual(passed['status'], 'PASS')

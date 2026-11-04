@@ -52,6 +52,22 @@ class ReadOnlyRiskReportTest(unittest.TestCase):
             code = main(['--config', str(self.config_path)] + (['--json'] if json_output else []))
         return code, out.getvalue(), request
 
+    def test_shared_evidence_diagnostics_remain_visible_read_only(self):
+        self.report['version'] = 2
+        evidence = {'known': False, 'evaluatedAt': self.report['observedAt'], 'maxAgeSeconds': 12,
+                    'positions': {'observedAt': 1, 'ageSeconds': 20},
+                    'slices': {'observedAt': 2, 'ageSeconds': 19}, 'reasons': ['positions: older than 12 seconds']}
+        diagnostics = {'completedAt': self.report['observedAt'], 'sources': {'positions': [
+            {'startedAt': 1, 'completedAt': 2, 'durationMs': 1000, 'result': 'error', 'observedAt': None, 'ageSeconds': None, 'stages': {'boros': 800}}]}}
+        self.report['collection'].update({'fundingApplicability': None, 'fundingEvidence': evidence})
+        self.report['diagnostics'] = diagnostics
+        before = {p.name: p.read_bytes() for p in self.folder.iterdir()}
+        _, output, _ = self.invoke(True)
+        result = json.loads(output)
+        self.assertEqual(result['fundingEvidence'], evidence)
+        self.assertEqual(result['diagnostics'], diagnostics)
+        self.assertEqual({p.name: p.read_bytes() for p in self.folder.iterdir()}, before)
+
     def test_expired_positions_are_visible_without_an_alert(self):
         self.report['checks'].append({'id': 'hedge.maturity_match', 'label': 'Boros到期持仓', 'status': 'OK',
             'reason': '', 'recommendedAction': '核对结算', 'metrics': {'hedge.maturity_match': {

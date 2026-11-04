@@ -1,7 +1,8 @@
 # 独立及组合验收与回退
 
 10 号票交付四配置验收报告及离线回退证明。生产保持默认关闭；本票不部署、重启、
-启用、触发自然交易或额外下单。06 正常 GC 稳态 RSS 与 07 真实基线未通过，
+启用、触发自然交易或额外下单。06 的 RSS 门禁已于 2026-10-23 复测通过
+（[复测报告](validation/engine-observation-rss-2026-10-23.md)），07 真实基线仍未通过，
 因此最终连接数、性能收益及受控试用资格均为 UNKNOWN。
 
 ## 四配置重放
@@ -59,6 +60,21 @@ window 的 safety/resources/queue/noNewErrors/confoundsCleared 审计仍全部�
 参数审计还须关联基线、并发和真实只读比较，不能拿 08 的合成候选选值作为最终参数。
 缺文件/字段为 UNKNOWN，明确 false/FAIL、资源越界或配置不匹配为 FAIL。
 06 只有强制 GC 后结果或短时 RSS 高水位不能填写正常 GC 稳态通过。
+
+## 签名连接池启用入口
+
+唯一入口是 `.env` 同目录的 `engine-config.json`，启动时读取一次
+（`src/server/engineConfig.ts`），再调用一次 `EngineTransport.configure`：
+
+```json
+{ "signedPool": { "enabled": true, "maxConnections": 4 } }
+```
+
+缺文件、`enabled: false` 或配置无效（`maxConnections` 须为 1–16 的整数）均保持关闭，
+缺文件或无效时经启动告警提示；关闭时引擎直接使用原客户端，行为与未接线前一致。
+没有 HTTP、运行时或环境变量入口。回退：改为 `"enabled": false`（或删除该键）并重启。
+上述验收门禁（真实基线、四配置对照、最终连接数）仍未满足，入口存在不代表可以启用；
+连接数须以对照证据为准并写入验收记录后，才可另行授权启用。
 
 ## 独立回退
 

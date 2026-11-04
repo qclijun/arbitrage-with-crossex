@@ -93,7 +93,7 @@ def sanitize(report):
         for key, metric in check['metrics'].items():
             if not isinstance(metric, dict):
                 raise ValueError('Malformed shared Risk metric')
-            metrics[key] = {k: metric.get(k) for k in ('value', 'unit', 'observedAt', 'ttlSeconds', 'complete', 'reason', 'source', 'applicability', 'details')}
+            metrics[key] = {k: metric.get(k) for k in ('value', 'unit', 'observedAt', 'ttlSeconds', 'complete', 'reason', 'source', 'applicability', 'details', 'lowerBound', 'upperBound')}
         visible.append(clean({'id': check['id'], 'label': check.get('label', check['id']),
                               'status': check['status'], 'reason': check.get('reason', ''),
                               'recommendedAction': check.get('recommendedAction', ''), 'metrics': metrics}))
@@ -101,7 +101,21 @@ def sanitize(report):
     status = next((s for s in STATUSES[:3] if counts[s]), 'OK')
     if status == 'OK' and (not report['complete'] or report.get('errors')):
         status = 'UNKNOWN'
-    return {'status': status, 'observedAt': stamp, 'complete': report['complete'], 'counts': counts,
+    collection = report.get('collection') or {}
+    evidence = collection.get('fundingEvidence') or {}
+    diagnostics = report.get('diagnostics') or {}
+    safe_evidence = {k: evidence.get(k) for k in ('known', 'evaluatedAt', 'maxAgeSeconds', 'reasons')} if evidence else None
+    if safe_evidence is not None:
+        safe_evidence.update({key: {k: (evidence.get(key) or {}).get(k) for k in ('observedAt', 'ageSeconds')}
+                              for key in ('positions', 'slices')})
+    safe_diagnostics = {'completedAt': diagnostics.get('completedAt'), 'sources': {
+        name: [{k: attempt.get(k) for k in ('startedAt', 'completedAt', 'durationMs', 'result', 'observedAt', 'ageSeconds', 'stages')}
+               for attempt in attempts if isinstance(attempt, dict)]
+        for name, attempts in (diagnostics.get('sources') or {}).items() if isinstance(attempts, list)}} if diagnostics else None
+    floating = collection.get('fundingApplicability')
+    return {'fundingEvidence': clean(safe_evidence), 'diagnostics': clean(safe_diagnostics),
+            'fundingApplicability': clean([{k: row.get(k) for k in ('symbol', 'side', 'qty')} for row in floating]) if isinstance(floating, list) else None,
+            'status': status, 'observedAt': stamp, 'complete': report['complete'], 'counts': counts,
             'errors': {key: 'Read failed or stale' for key in (report.get('errors') or {})}, 'checks': visible}
 
 
@@ -113,6 +127,18 @@ def markdown(report):
         return '\n\n'.join(lines + [report['reason'], '数据不可验证，不能判断当前持仓安全。'])
     lines += [' · '.join(f'{s} {n}' for s, n in report['counts'].items()),
               f"数据覆盖：{'完整' if report['complete'] else '不完整'}。"]
+    if report.get('diagnostics'):
+        diagnostics = report['diagnostics']
+        lines += [f"采集完成时间：{diagnostics.get('completedAt')}（Unix秒）。"]
+        for name, attempts in diagnostics.get('sources', {}).items():
+            lines += [f"来源 {name}：{a.get('durationMs')}ms / {a.get('result')} / 最终年龄 {a.get('ageSeconds')}s"
+                      + (f"（分段 {', '.join(f'{k} {v}ms' for k, v in a['stages'].items())}）" if isinstance(a.get('stages'), dict) else '') + '。'
+                      for a in attempts]
+    if report.get('fundingEvidence'):
+        evidence = report['fundingEvidence']
+        lines += [f"资金归属证据：{'已核验' if evidence.get('known') else 'UNKNOWN'}；最终年龄 positions={evidence.get('positions', {}).get('ageSeconds')}s、slices={evidence.get('slices', {}).get('ageSeconds')}s。"]
+        if evidence.get('reasons'):
+            lines += ['归属拒绝原因：' + '；'.join(evidence['reasons'])]
     if report['errors']:
         lines += ['读取失败或过期的来源：' + '、'.join(report['errors'])]
     rows = ['| 指标 | 当前值 | 判定 |', '|---|---:|---|']

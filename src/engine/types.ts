@@ -195,6 +195,8 @@ export interface OrderSnapshot {
   avgFillPrice: string;
   /** Venue's cancellation/rejection cause ('' when none). */
   reason: string;
+  /** Venue-clock ms of the order's LAST update (not per fill); absent when the venue gave none. */
+  updateTime?: number;
 }
 
 /** Three-way, never two-way: 'unknown' is anything that is not a definitively

@@ -1,3 +1,4 @@
+import { fundingGapSeconds, fundingGapHistoryDetail } from './fundingGapHistory';
 import type { AccountInterest, AssetViewResponse, BorosCollateralResponse, CrossexAccount, DealAlert, DealView, OpenOrder, OpportunitiesResult, PositionsResponse } from '../api/types';
 import { readEvidence, type ReadEvidence } from '../api/client';
 import { gateNumber, liquidationLines } from './liquidation';
@@ -269,8 +270,10 @@ export function riskMeasurements(scope: RiskScope, input: RiskInputs, now: numbe
       && finite(supplemental.fundingGapObservedAt) && now >= supplemental.fundingGapObservedAt
       && now - supplemental.fundingGapObservedAt <= contracts['rollover.uncovered_funding_seconds'].max_age_seconds
       && finite(supplemental.fundingGapStartedAt) && supplemental.fundingGapStartedAt <= supplemental.fundingGapObservedAt ? supplemental.fundingGapStartedAt : null;
-    put('rollover.uncovered_funding_seconds', gap === 0 ? 0 : trustedStart !== null ? now - trustedStart : null,
-      'Verified existing collector funding-gap start (page visit never resets it)', Math.min(observed!, positions!.observedAt), true, 'Missing verified continuous funding-gap history');
+    put('rollover.uncovered_funding_seconds', gap === 0 ? 0 : trustedStart !== null ? fundingGapSeconds(supplemental, now) : null,
+      'Verified collector funding-gap duration lower bound (UNKNOWN intervals excluded)', Math.min(observed!, positions!.observedAt), true, 'Missing verified funding-gap history');
+    metrics['rollover.uncovered_funding_seconds'].details = fundingGapHistoryDetail;
+    if (gap > 0 && finite(supplemental?.fundingGapConfirmedSeconds)) metrics['rollover.uncovered_funding_seconds'].lowerBound = true;
   }
   if (!baseline) for (const id of ['hedge.market_identity_match', 'positions.unexpected_change_eth']) {
     put(id, null, 'Existing verified four-leg strategy baseline', observed, false, 'Missing explicit scope-matching baseline; page visit does not create one');
@@ -373,5 +376,5 @@ export function riskMeasurements(scope: RiskScope, input: RiskInputs, now: numbe
   }
   return { metrics, pauseRollover: accountAdapted?.pauseRollover ?? (borosComplete && days !== null && days >= 14),
     boros: accountAdapted?.boros ?? boros, days: accountAdapted?.days ?? days,
-    fundingApplicability: accountAdapted ? accountAdapted.fundingApplicability : [] };
+    fundingApplicability: accountAdapted ? accountAdapted.fundingApplicability : [], fundingEvidence: accountAdapted?.fundingEvidence };
 }

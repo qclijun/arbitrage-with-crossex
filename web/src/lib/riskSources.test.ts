@@ -26,6 +26,7 @@ async function fixture() {
     account: await snapshot({ marginBalance: '200', initialMargin: '100', maintenanceMargin: '60', assets }),
     interest: await snapshot({ buckets: [{ coin: 'USDT', venue: 'BINANCE', borrow: 10, ratePerYear: .1752, interestPerDayUsd: .0048 },
       { coin: 'USDC', venue: 'HYPERLIQUID', borrow: 0, ratePerYear: null, interestPerDayUsd: 0 }] }),
+    slices: await snapshot({ slices: [], contracts: [] }),
     positions: await snapshot({ positions: rows, exposure: [{ base: 'ETH', legs }] }),
     collateral: await snapshot({ address, accountId: 0, observedAt: now * 1000, stale: false, tokens: [{ symbol: 'ETH', tokenId: 2, priceUsd: 3000,
       cross: { marketAcc: pool, netBalance: .1, netBalanceExact: '0.1', initialMargin: .04, maintenanceMargin: .02, availableInitialMargin: .04, imCoverage: 2.5, mmCoverage: 5 }, isolated: [] }] }),

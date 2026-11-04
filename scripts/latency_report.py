@@ -14,6 +14,8 @@ from pathlib import Path
 import re
 import sys
 import time
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from latency_segments import exchange_segments  # noqa: E402
 
 getcontext().prec = 80
 UNKNOWN = 'UNKNOWN'
@@ -125,10 +127,19 @@ def summarize(rows, samples=False):
             'inputRecords': len(rows), 'invalidOrDuplicateRecords': len(rows) - len(clean),
             'requestDenominatorStatus': UNKNOWN if gaps else 'COMPLETE',
             'execution': execution_report(clean, gaps), 'hedgeWait': hedge_wait_report(clean),
+            'makerFastPoll': fast_poll(clean),
             'sampleUtcMs': [min((r['utcMs'] for r in clean), default=None),
                             max((r['utcMs'] for r in clean), default=None)],
             'queueMs': {'status': UNKNOWN, 'reason': 'not independently observed by v1 writer'},
             'resources': {'status': UNKNOWN, 'reason': 'no process RSS/FD/socket samples in v1 records'}}
+
+
+def fast_poll(rows):
+    """Whether the engine ran the maker fast poll (tick-start), so a 429/error rise can be attributed to it."""
+    seen = {row.get('makerFastPoll') for row in rows if row.get('stage') == 'tick-start'}
+    if not seen or not seen <= {True, False}:
+        return UNKNOWN
+    return 'mixed' if len(seen) > 1 else 'on' if True in seen else 'off'
 
 
 def hedge_wait_report(rows):
@@ -305,7 +316,8 @@ def execution_report(rows, inherited_gaps):
                            'integralBaseMs': str(integral) if valid else None,
                            'boundary': 'local cumulative confirmations; censored at last record'},
                        'actualEconomic': {'status': UNKNOWN, 'clockErrorMs': None,
-                           'reason': 'v1 has no verified native fill times/identities or cross-venue clock calibration'},
+                           'reason': 'no per-trade fill identities or cross-venue clock calibration'},
+                       'exchangeTime': exchange_segments(events, valid, quantity),
                        'makerIdentity': UNKNOWN, 'overhedge': overhedge if valid else UNKNOWN,
                        'dustBase': None})
     return result

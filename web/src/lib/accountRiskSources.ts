@@ -1,8 +1,9 @@
+import { fundingGapSeconds, fundingGapHistoryDetail } from './fundingGapHistory';
 import { readEvidence, type ReadEvidence } from '../api/client';
 import { contracts, FUNDING_GAP_MIN_USD, fundingGapFingerprint, fundingQuantityVerified, materialBorosLeg, MIN_ORDER_VALUE_USD, scopeKey, type MetricEvidence, type RiskScope } from './risk';
 import { gateNumber } from './liquidation';
 import type { RiskInputs } from './riskSources';
-import { floatingApplicability, SLICE_EVIDENCE_MAX_AGE_SECONDS } from './fundingApplicability';
+import { fundingEvidence } from './fundingEvidence';
 import { fx, fxStr, type Fx } from '../../../src/engine/fx';
 import { formatDecimal18, parseDecimal18 } from '../../../src/core/boros/decimal18';
 import { expiredBorosResiduals } from './expiredBorosResiduals';
@@ -263,8 +264,7 @@ export function accountRiskMeasurements(scope: RiskScope, input: RiskInputs, now
     : [b]);
   const matchComplete = borosComplete && perpsComplete && fundingSourcesComplete;
   // Proven floating two-leg quantity needs no Boros (fundingApplicability.ts).
-  const sliceRead = read(input.slices ?? {});
-  const floating = floatingApplicability(sliceRead && now - sliceRead.time <= SLICE_EVIDENCE_MAX_AGE_SECONDS ? sliceRead.data : null, exactLegs);
+  const { applicability: floating, evidence: floatingEvidence } = fundingEvidence(input, scope.credentialId, now, evidenceFor, exactLegs);
   const keys = new Set([...legs.map(p => `${p.base}:${p.exchange}:${p.side}`), ...fundingSources.map(b => `${b.base}:${b.venue}:${b.side}`)]);
   const gaps: Detail[] = [], ratios: Detail[] = [], dollars: Detail[] = [], exactGaps = new Map<string, bigint | null>();
   let maxRatio = 0, maxMaterialRatio = 0, maxGapUsd = 0n, pricesComplete = true, unmatched = false;
@@ -278,10 +278,11 @@ export function accountRiskMeasurements(scope: RiskScope, input: RiskInputs, now
       return n === null || size === null ? null : n + size;
     }, 0n);
     const required = actual - (floating.byKey.get(key) ?? 0n);
-    const gap = funding === null ? null : required - funding;
+    const uncertain = floating.uncertainKeys.has(key);
+    const gap = funding === null || uncertain && required >= funding && required > 0n ? null : required - funding;
     exactGaps.set(key, gap);
     gaps.push({ label: key, value: gap === null ? null : metricNumber18(gap), unit: base });
-    if (gap === null) continue;
+    if (gap === null) { ratios.push({ label: key, value: null, unit: 'ratio', reason: floatingEvidence.reasons.join('; ') }); continue; }
     const ratio = required > 0n ? Number(abs18(gap)) / Number(required) : funding! > 0n ? 1 : 0;
     if (ratio > maxRatio) maxRatio = ratio;
     // A missing side is an independent danger, including tiny orphan positions.
@@ -312,14 +313,19 @@ export function accountRiskMeasurements(scope: RiskScope, input: RiskInputs, now
       && fundingSources.some(b => b.base === base && b.venue === venue && b.side === opposite && b.maturity! > now)
       && !fundingSources.some(b => b.base === base && b.venue === venue && b.side === side && b.maturity! > now);
   });
-  const ratioComplete = matchComplete && ratios.every(d => finite(d.value));
+  const ratioComplete = matchComplete && floating.known && ratios.every(d => finite(d.value));
   const quantityComplete = ratioComplete && pricesComplete && finite(maxMaterialRatio) && metricNumber30(maxGapUsd) !== null
     && [...exactGaps.values()].every(gap => gap !== null);
-  put('hedge.funding_gap_ratio', ratioComplete ? maxRatio : null, seenAt, ratioComplete, 'Incomplete funding quantities / sources', ratios);
-  put('hedge.funding_gap_usd', quantityComplete ? metricNumber30(maxGapUsd) : null, seenAt, quantityComplete, 'Missing fresh funding gap USD marks / quantities', dollars);
-  put('hedge.funding_material_gap_ratio', quantityComplete ? maxMaterialRatio : null, seenAt, quantityComplete,
+  put('hedge.funding_gap_ratio', matchComplete ? maxRatio : null, seenAt, ratioComplete, 'Unverified funding applicability: ' + floatingEvidence.reasons.join('; '), ratios);
+  if (matchComplete && !ratioComplete) metrics['hedge.funding_gap_ratio'].lowerBound = true;
+  put('hedge.funding_gap_usd', matchComplete && pricesComplete ? metricNumber30(maxGapUsd) : null, seenAt, quantityComplete, 'Missing fresh funding gap USD marks / quantities', dollars);
+  put('hedge.funding_material_gap_ratio', matchComplete ? maxMaterialRatio : null, seenAt, quantityComplete,
     'Missing fresh funding gap USD marks / quantities', ratios);
-  put('hedge.funding_unmatched', matchComplete ? unmatched : null, seenAt, matchComplete, 'Incomplete current funding coverage', gaps);
+  if (matchComplete && !quantityComplete) {
+    metrics['hedge.funding_material_gap_ratio'].lowerBound = true;
+    metrics['hedge.funding_gap_usd'].lowerBound = true;
+  }
+  put('hedge.funding_unmatched', matchComplete && (floating.known || unmatched) ? unmatched : null, seenAt, matchComplete && (floating.known || unmatched), 'Incomplete current funding coverage', gaps);
   put('hedge.quantity_verified', quantityComplete ? fundingQuantityVerified(maxMaterialRatio, unmatched, !mismatchedDirection) : null,
     seenAt, quantityComplete, 'Missing fresh funding gap USD marks / quantities', gaps);
   put('hedge.direction_match', matchComplete ? !mismatchedDirection : null, seenAt, matchComplete, 'Incomplete funding direction / quantities');
@@ -340,13 +346,16 @@ export function accountRiskMeasurements(scope: RiskScope, input: RiskInputs, now
     && finite(supplement.fundingGapStartedAt) && supplement.fundingGapStartedAt > 0
     && supplement.fundingGapStartedAt <= supplement.fundingGapObservedAt ? supplement.fundingGapStartedAt : null;
   put('rollover.uncovered_funding_eth', uncovered, seenAt, uncovered !== null, 'Incomplete account funding coverage', gaps);
-  put('rollover.uncovered_funding_seconds', uncovered === 0 ? 0 : uncovered !== null && trustedStart !== null ? now - trustedStart : null,
+  put('rollover.uncovered_funding_seconds', uncovered === 0 ? 0 : uncovered !== null && trustedStart !== null ? fundingGapSeconds(supplement, now) : null,
     seenAt, uncovered === 0 || uncovered !== null && trustedStart !== null,
-    'Missing verified continuous collector history; page visits never start the clock');
-  for (const [venue, id] of [['HYPERLIQUID', 'hl'], ['BINANCE', 'binance']] as const) put(`hedge.${id}_size_gap_eth`,
-    matchComplete ? metricNumber18([...exactGaps.entries()].filter(([key]) => key.startsWith(`ETH:${venue}:`))
-      .reduce((max, [, gap]) => gap === null ? max : abs18(gap) > max ? abs18(gap) : max, 0n)) : null,
-    seenAt, matchComplete, 'Incomplete funding quantities', gaps);
+    'Missing verified collector duration lower bound; UNKNOWN intervals excluded', fundingGapHistoryDetail);
+  if (uncovered !== null && uncovered > 0 && finite(supplement?.fundingGapConfirmedSeconds)) metrics['rollover.uncovered_funding_seconds'].lowerBound = true;
+  for (const [venue, id] of [['HYPERLIQUID', 'hl'], ['BINANCE', 'binance']] as const) {
+    const entries = [...exactGaps.entries()].filter(([key]) => key.startsWith(`ETH:${venue}:`));
+    const verified = matchComplete && entries.every(([key, gap]) => gap !== null && !floating.uncertainKeys.has(key));
+    put(`hedge.${id}_size_gap_eth`, verified ? metricNumber18(entries.reduce((max, [, gap]) => abs18(gap!) > max ? abs18(gap!) : max, 0n)) : null,
+      seenAt, verified, 'Unverified funding applicability: ' + floatingEvidence.reasons.join('; '), gaps);
+  }
   const { maturityMatch, details: expiredDetails } = expiredBorosResiduals(boros, now, borosComplete);
   put('hedge.maturity_match', maturityMatch, asset?.time ?? null, borosComplete && maturityMatch !== null,
     'Incomplete funding maturities or expired position USD valuations', expiredDetails);
@@ -363,5 +372,5 @@ export function accountRiskMeasurements(scope: RiskScope, input: RiskInputs, now
   const complete = Boolean(account && perpsComplete && borosComplete && poolComplete && settlementComplete
     && settlementUsdComplete && borosPnl !== null && borosEquity !== null && gatePnl !== null && residual !== null);
   put('data.coverage_complete', complete, seenAt, true, 'Incomplete ETH/BTC account / collateral pool evidence');
-  return { metrics, boros, days, pauseRollover: borosComplete && days !== null && days >= 14, fundingApplicability: floating.known ? floating.granted : null };
+  return { metrics, boros, days, pauseRollover: borosComplete && days !== null && days >= 14, fundingApplicability: floating.known ? floating.granted : null, fundingEvidence: floatingEvidence };
 }

@@ -17,7 +17,7 @@ import urllib.parse
 import urllib.request
 
 from risk_monitor_evidence import CONTRACTS, evidence_error, valid_value
-from risk_monitor_funding_gap import canonical_identity, floating_exemptions, number, record_funding_gap  # noqa: F401 (re-exported)
+from risk_monitor_funding_gap import canonical_identity, floating_exemptions, number, record_funding_gap, interrupt_funding_gap  # noqa: F401 (re-exported)
 
 ROOT = Path(__file__).resolve().parents[1]
 RULES = ROOT / 'scripts/risk-monitor-rules.json'
@@ -329,7 +329,7 @@ class Collector:
                                          or old_user and current_user and old_user != current_user)
         if changed_subject:
             for key in ('pending', 'observed_status', 'notified_status', 'consecutive_status', 'notified_at',
-                        'risk_status', 'critical_metrics', 'funding_gap', 'producer_scope'):
+                        'risk_status', 'critical_metrics', 'funding_gap', 'funding_gap_interrupted_at', 'producer_scope'):
                 state.pop(key, None)
         state['shared_scope'] = scope
         state['shared_risk_state'] = report['state']
@@ -1000,7 +1000,7 @@ def main():
                 if report['complete']:
                     record_funding_gap(data, config, state, report['observedAt'])
                 else:
-                    state.pop('funding_gap', None)
+                    interrupt_funding_gap(state, report['observedAt'])
                 verified_scope = producer_scope(config, data)
                 if verified_scope:
                     state['producer_scope'] = verified_scope
@@ -1009,7 +1009,7 @@ def main():
                 print(str(exc), file=sys.stderr)
                 return 1
             except Exception as exc:
-                state.pop('funding_gap', None)
+                interrupt_funding_gap(state, started)
                 state['service_failures'] = state.get('service_failures', 0) + 1
                 state['observed_at'] = started
                 report = unavailable_report(state, rules, started, type(exc).__name__)

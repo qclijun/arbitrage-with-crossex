@@ -191,6 +191,7 @@ describe('read-only shared Risk report', () => {
     expect(f.borosCalls.some(call => call.includes('settlement-events?root=' + address + '&accountId=3'))).toBe(true);
     expect(r.scope.accountId).toBe(3);
     expect(r.collection.farm.risk).toMatchObject({ accountId: 3, positionsComplete: true });
+    expect(Object.keys(r.diagnostics.sources.asset[0].stages)).toEqual(['gate', 'boros', 'txns', 'rebates', 'markets', 'ledgers', 'assemble']);
     expect(metric(r, 'data.coverage_complete').value).toBe(true);
     expect(r.complete).toBe(true);
   });
@@ -511,7 +512,8 @@ describe('read-only shared Risk report', () => {
     expect(f.reads[0]).toBe('account');
     expect(f.reads.at(-1)).toBe('supplement');
     expect(f.assetUrls.every(url => !new URL(url, 'http://localhost').searchParams.has('legSince')
-      && !new URL(url, 'http://localhost').searchParams.has('since'))).toBe(true);
+      && !new URL(url, 'http://localhost').searchParams.has('since')
+      && new URL(url, 'http://localhost').searchParams.get('rebates') === '0')).toBe(true);
   });
 
   it('retains scoped prior CRITICAL when positions fail, and rejects another account history', async () => {

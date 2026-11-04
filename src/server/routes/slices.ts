@@ -18,11 +18,12 @@ import { refuse } from '../errorReply';
 import { readSignedPositions, signedPositions } from '../livePositions';
 import { TTL } from '../cache';
 
-async function readPositions(deps: AppDeps, cached = false): Promise<Map<string, string> | null> {
+async function readPositions(deps: AppDeps, cached = false, fresh = false, evidence?: (observedAt: number, stale: boolean) => void): Promise<Map<string, string> | null> {
   try {
     if (!cached) return await readSignedPositions(deps.getClients());
-    const { value } = await deps.cache.get('positions', TTL.live, async () => (await deps.getClients().crossEx.listCrossexPositions()).body);
-    return signedPositions(value);
+    const { value, observedAt, stale } = await deps.cache.get('positions', TTL.live, async () => (await deps.getClients().crossEx.listCrossexPositions()).body, { fresh });
+    evidence?.(observedAt, stale);
+    return stale ? null : signedPositions(value);
   } catch {
     return null;
   }
@@ -35,11 +36,14 @@ export function slicesRoutes(deps: AppDeps) {
       return deps.engine.store;
     };
 
-    app.get('/slices', async (_req, reply) => {
+    app.get('/slices', async (req, reply) => {
       const s = store();
       // At most TTL.live old: the Risk page polls this, and the reading it
       // reconciles against is carried in each contract's `actual`.
-      const positions = await readPositions(deps, true);
+      const observation: { observedAt?: number; stale: boolean } = { stale: true };
+      const positions = await readPositions(deps, true, (req.query as { fresh?: string }).fresh === '1', (observedAt, stale) => {
+        observation.observedAt = observedAt; observation.stale = stale;
+      });
       const actualOf = (contract: string): string | null => (positions ? (positions.get(contract) ?? '0') : null);
       const now = deps.engine!.clock.now();
       const contracts = s.slices.trackedContracts().map((contract) => {
@@ -50,7 +54,7 @@ export function slicesRoutes(deps: AppDeps) {
       return reply.ok({
         slices: s.slices.list().map((slice) => ({ ...slice, reducible: s.slices.reducible(slice.id), attribution: UNKNOWN_ATTRIBUTION })),
         contracts,
-      }, { observedAt: Date.now() });
+      }, observation);
     });
 
     app.post('/slices/recover', async (req, reply) => {

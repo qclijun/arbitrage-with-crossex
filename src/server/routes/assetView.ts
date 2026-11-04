@@ -423,6 +423,10 @@ export interface AssetViewParams {
   requestedSinceSec: number | null;
   legSince: Map<number, number>;
   fresh: boolean;
+  /** False skips the settlement-fee rebate read (the Risk report needs no PnL). */
+  rebates?: boolean;
+  /** Filled with each sequential stage's wall time (ms), for Server-Timing. */
+  timings?: Array<{ name: string; ms: number }>;
 }
 
 /**
@@ -596,10 +600,20 @@ export function createAssetViewBuilder(deps: AppDeps) {
     const nowSec = Math.floor(Date.now() / 1000);
 
     const warnings: string[] = [];
+    let lapStart = Date.now();
+    const lap = (name: string) => { const t = Date.now(); params.timings?.push({ name, ms: t - lapStart }); lapStart = t; };
 
     let perpPositions: PerpPositionLike[] = [];
     let perpAvailable = true;
     let sourceStale = false;
+    // Started beside the positions read; used only when that read succeeds.
+    const closedRead = deps.cache.get(
+      'crossex:closed-positions',
+      TTL.boros,
+      () => fetchClosedPositions(deps),
+      { fresh },
+    );
+    closedRead.catch(() => {}); // awaited below
     try {
       const { value, stale } = await deps.cache.get(
         'positions',
@@ -625,12 +639,7 @@ export function createAssetViewBuilder(deps: AppDeps) {
     let perpClosedFromSec = 0;
     if (perpAvailable) {
       try {
-        const { value } = await deps.cache.get(
-          'crossex:closed-positions',
-          TTL.boros,
-          () => fetchClosedPositions(deps),
-          { fresh },
-        );
+        const { value } = await closedRead;
         closedRows = value.rows;
         perpClosedFromSec = value.coversFromSec;
         closedAvailable = true;
@@ -668,6 +677,7 @@ export function createAssetViewBuilder(deps: AppDeps) {
       }
     }
 
+    lap('gate');
     let sinceSec = requestedSinceSec ?? defaultSinceSec ?? 0;
     const gateSinceSec = defaultSinceSec;
     const cycleStarts = new Map<number, number>();
@@ -694,6 +704,7 @@ export function createAssetViewBuilder(deps: AppDeps) {
       ),
       readLedger(address, accountId, sinceSec, fresh),
     ]);
+    lap('boros');
     const ledger = ledgerRead.ledger;
     let settlements = settlementWindow(ledger, sinceSec);
     // Backend-provided per-settlement rebate amounts, joined onto the windowed
@@ -821,7 +832,9 @@ export function createAssetViewBuilder(deps: AppDeps) {
     if (unknownCycles.size || [...feesComplete.values()].some((v) => !v)) {
       warnings.push('Boros fee history is incomplete: the current position cycle or paid trading fees could not be confirmed. Totals may omit historical fees.');
     }
-    const rebateByEvent = await readRebateByEvent(address, sinceSec, fresh);
+    lap('txns');
+    const rebateByEvent = params.rebates === false ? new Map<string, number>() : await readRebateByEvent(address, sinceSec, fresh);
+    lap('rebates');
 
     // The listing serves LIVE markets only — a matured market drops out of
     // it, taking its history's asset/venue mapping with it. Resolve every
@@ -854,6 +867,7 @@ export function createAssetViewBuilder(deps: AppDeps) {
       for (const m of resolved) if (m) marketById.set(m.marketId, m);
     }
 
+    lap('markets');
     /**
      * WINDOWED open-leg funding and fees (only when a start date is set).
      * The venue's cumulative fundingFee/fee cover the position's whole
@@ -867,39 +881,104 @@ export function createAssetViewBuilder(deps: AppDeps) {
      */
     let fundingWindow: Map<string, number> | null = null; // positionId → USD
     let feesWindow: Map<string, number> | null = null; // symbol → USD
-    if (perpAvailable && perpPositions.length > 0 && sinceSec > 0) {
-      try {
-        const { value } = await deps.cache.get(
-          `crossex:funding-window:${Math.floor(sinceSec / 3600)}`,
-          TTL.boros,
-          async () => {
-            const rows: Array<{ businessId?: string; change?: string; createTime?: string }> = [];
-            let capped = true;
-            for (let page = 1; page <= 25; page += 1) {
-              const { body } = await deps.getClients().crossEx.listCrossexAccountBook({
-                statementType: 'FUNDING_FEE',
-                from: sinceSec * 1000 - 3_600_000,
-                limit: PAGE_LIMIT,
-                page,
-              });
-              rows.push(...(body as typeof rows));
-              if ((body as unknown[]).length < PAGE_LIMIT) {
-                capped = false;
-                break;
-              }
+    const windowed = perpAvailable && perpPositions.length > 0 && sinceSec > 0;
+    const trailingFromSec = nowSec - TRAILING_FUNDING_SEC;
+    // The three ledgers are independent: read them concurrently, apply them in order below.
+    const fundingWindowRead = windowed ? deps.cache.get(
+        `crossex:funding-window:${Math.floor(sinceSec / 3600)}`,
+        TTL.boros,
+        async () => {
+          const rows: Array<{ businessId?: string; change?: string; createTime?: string }> = [];
+          let capped = true;
+          for (let page = 1; page <= 25; page += 1) {
+            const { body } = await deps.getClients().crossEx.listCrossexAccountBook({
+              statementType: 'FUNDING_FEE',
+              from: sinceSec * 1000 - 3_600_000,
+              limit: PAGE_LIMIT,
+              page,
+            });
+            rows.push(...(body as typeof rows));
+            if ((body as unknown[]).length < PAGE_LIMIT) {
+              capped = false;
+              break;
             }
-            const byPosition = new Map<string, number>();
-            for (const r of rows) {
+          }
+          const byPosition = new Map<string, number>();
+          for (const r of rows) {
+            const pid = String(r.businessId ?? '').split('_')[0];
+            const t = fin(r.createTime);
+            const usd = Number(r.change);
+            if (!pid || !Number.isFinite(usd) || epochToSec(t) < sinceSec) continue;
+            byPosition.set(pid, (byPosition.get(pid) ?? 0) + usd);
+          }
+          return { byPosition, capped };
+        },
+        { fresh },
+      ) : null;
+    const feesWindowRead = windowed ? deps.cache.get(
+        `crossex:fees-window:${Math.floor(sinceSec / 3600)}`,
+        TTL.boros,
+        async () => {
+          const bySymbol = new Map<string, number>();
+          let capped = true;
+          for (let page = 1; page <= 25; page += 1) {
+            const { body } = await deps.getClients().crossEx.listCrossexHistoryTrades({
+              page,
+              limit: PAGE_LIMIT,
+              from: sinceSec * 1000,
+            });
+            for (const f of body as Array<{ symbol?: string; fee?: string }>) {
+              const sym = String(f.symbol ?? '');
+              if (!sym) continue;
+              bySymbol.set(sym, (bySymbol.get(sym) ?? 0) + Math.abs(Number(f.fee) || 0));
+            }
+            if ((body as unknown[]).length < PAGE_LIMIT) {
+              capped = false;
+              break;
+            }
+          }
+          return { bySymbol, capped };
+        },
+        { fresh },
+      ) : null;
+    /**
+     * TRAILING funding, per position: what each open perp actually collected
+     * (or paid) over the last 7 days, off the same FUNDING_FEE ledger. It is
+     * the floating rate an asset's estimated APR uses for the part of the
+     * book no Boros leg locks (his call 2026-10-01: a 7-day average, not the
+     * current period, which swings by whole percents hour to hour). Windowed
+     * on its own clock, never the asset's start date, and keyed by the hour
+     * so the week rolls forward. Null when the ledger cannot be read in full.
+     */
+    const funding7dRead = perpAvailable ? deps.cache.get(
+        `crossex:funding-7d:${Math.floor(nowSec / 3600)}`,
+        TTL.fills,
+        async () => {
+          const byPosition = new Map<string, number>();
+          for (let page = 1; page <= 25; page += 1) {
+            const { body } = await deps.getClients().crossEx.listCrossexAccountBook({
+              statementType: 'FUNDING_FEE',
+              from: trailingFromSec * 1000,
+              limit: PAGE_LIMIT,
+              page,
+            });
+            for (const r of body as Array<{ businessId?: string; change?: string; createTime?: string }>) {
               const pid = String(r.businessId ?? '').split('_')[0];
-              const t = fin(r.createTime);
               const usd = Number(r.change);
-              if (!pid || !Number.isFinite(usd) || epochToSec(t) < sinceSec) continue;
+              if (!pid || !Number.isFinite(usd) || epochToSec(fin(r.createTime)) < trailingFromSec) continue;
               byPosition.set(pid, (byPosition.get(pid) ?? 0) + usd);
             }
-            return { byPosition, capped };
-          },
-          { fresh },
-        );
+            if ((body as unknown[]).length < PAGE_LIMIT) return byPosition;
+          }
+          // Capped: an undercounted week would state a rate nobody earned.
+          return null;
+        },
+        { fresh },
+      ) : null;
+    for (const read of [fundingWindowRead, feesWindowRead, funding7dRead]) read?.catch(() => {}); // awaited below
+    if (windowed) {
+      try {
+        const { value } = await fundingWindowRead!;
         fundingWindow = value.byPosition;
         if (value.capped) {
           warnings.push(
@@ -912,32 +991,7 @@ export function createAssetViewBuilder(deps: AppDeps) {
         );
       }
       try {
-        const { value } = await deps.cache.get(
-          `crossex:fees-window:${Math.floor(sinceSec / 3600)}`,
-          TTL.boros,
-          async () => {
-            const bySymbol = new Map<string, number>();
-            let capped = true;
-            for (let page = 1; page <= 25; page += 1) {
-              const { body } = await deps.getClients().crossEx.listCrossexHistoryTrades({
-                page,
-                limit: PAGE_LIMIT,
-                from: sinceSec * 1000,
-              });
-              for (const f of body as Array<{ symbol?: string; fee?: string }>) {
-                const sym = String(f.symbol ?? '');
-                if (!sym) continue;
-                bySymbol.set(sym, (bySymbol.get(sym) ?? 0) + Math.abs(Number(f.fee) || 0));
-              }
-              if ((body as unknown[]).length < PAGE_LIMIT) {
-                capped = false;
-                break;
-              }
-            }
-            return { bySymbol, capped };
-          },
-          { fresh },
-        );
+        const { value } = await feesWindowRead!;
         feesWindow = value.bySymbol;
         if (value.capped) {
           warnings.push(
@@ -951,44 +1005,10 @@ export function createAssetViewBuilder(deps: AppDeps) {
       }
     }
 
-    /**
-     * TRAILING funding, per position: what each open perp actually collected
-     * (or paid) over the last 7 days, off the same FUNDING_FEE ledger. It is
-     * the floating rate an asset's estimated APR uses for the part of the
-     * book no Boros leg locks (his call 2026-10-01: a 7-day average, not the
-     * current period, which swings by whole percents hour to hour). Windowed
-     * on its own clock, never the asset's start date, and keyed by the hour
-     * so the week rolls forward. Null when the ledger cannot be read in full.
-     */
     let funding7d: Map<string, number> | null = null; // positionId → USD
-    const trailingFromSec = nowSec - TRAILING_FUNDING_SEC;
     if (perpAvailable) {
       try {
-        const { value } = await deps.cache.get(
-          `crossex:funding-7d:${Math.floor(nowSec / 3600)}`,
-          TTL.fills,
-          async () => {
-            const byPosition = new Map<string, number>();
-            for (let page = 1; page <= 25; page += 1) {
-              const { body } = await deps.getClients().crossEx.listCrossexAccountBook({
-                statementType: 'FUNDING_FEE',
-                from: trailingFromSec * 1000,
-                limit: PAGE_LIMIT,
-                page,
-              });
-              for (const r of body as Array<{ businessId?: string; change?: string; createTime?: string }>) {
-                const pid = String(r.businessId ?? '').split('_')[0];
-                const usd = Number(r.change);
-                if (!pid || !Number.isFinite(usd) || epochToSec(fin(r.createTime)) < trailingFromSec) continue;
-                byPosition.set(pid, (byPosition.get(pid) ?? 0) + usd);
-              }
-              if ((body as unknown[]).length < PAGE_LIMIT) return byPosition;
-            }
-            // Capped: an undercounted week would state a rate nobody earned.
-            return null;
-          },
-          { fresh },
-        );
+        const { value } = await funding7dRead!;
         funding7d = value;
       } catch {
         funding7d = null;
@@ -1003,6 +1023,7 @@ export function createAssetViewBuilder(deps: AppDeps) {
       return (funding7d.get(pid) ?? 0) / notionalUsd / (spanSec / SECONDS_PER_YEAR);
     };
 
+    lap('ledgers');
     // --- Group by asset --------------------------------------------------
     const groups = new Map<string, AssetGroupOut>();
     const groupFor = (base: string): AssetGroupOut => {
@@ -1453,6 +1474,7 @@ export function createAssetViewBuilder(deps: AppDeps) {
       },
       warnings,
     };
+    lap('assemble');
     return out;
   };
 }
@@ -1502,7 +1524,7 @@ export function assetViewRoutes(deps: AppDeps) {
         throw new CoreError('invalid EVM address (expected 0x + 40 hex chars)', 'validation');
       }
       const accountId = configuredBorosAccountId();
-      const query = req.query as { since?: string; fresh?: string; legSince?: string };
+      const query = req.query as { since?: string; fresh?: string; legSince?: string; rebates?: string };
       /**
        * Per-market "counted from" floors: `legSince=<marketId>:<sec>,…`.
        * A Boros market that was traded before, closed, and re-opened for THIS
@@ -1534,13 +1556,17 @@ export function assetViewRoutes(deps: AppDeps) {
         requestedSinceSec = n;
       }
 
+      const timings: Array<{ name: string; ms: number }> = [];
       const out = await buildAssetView({
         address: raw.toLowerCase(),
         accountId,
         requestedSinceSec,
         legSince,
         fresh: query.fresh === '1',
+        rebates: query.rebates !== '0',
+        timings,
       });
+      reply.header('Server-Timing', timings.map((t) => `${t.name};dur=${t.ms}`).join(', '));
       return reply.ok(out);
     });
   };

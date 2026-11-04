@@ -72,6 +72,7 @@ export async function buildRiskReportApp(accountId = 0, actualAsset = false, sig
   const paths = { account: '/account', positions: '/positions', interest: '/account/interest', collateral: '/boros/collateral',
     asset: `/asset-view/${address}`, supplement: '/risk/evidence', deals: '/deals', orders: '/orders/open', alerts: '/alerts', health: '/health',
     slices: '/slices' };
+  const onRead: Record<string, (() => void | Promise<void>) | undefined> = {};
   const failed = new Set<string>(), stale = new Set<string>(), reads: string[] = [], assetUrls: string[] = [];
   const app = Fastify();
   app.decorateReply('ok', function (data: unknown, options?: { observedAt?: number; coverageComplete?: boolean }) {
@@ -81,9 +82,10 @@ export async function buildRiskReportApp(accountId = 0, actualAsset = false, sig
     if (actualAsset && key === 'asset') continue;
     app.get('/api' + routePath, async (_req, reply) => {
       reads.push(key);
+      await onRead[key]?.();
       if (key === 'asset') assetUrls.push(_req.url);
       if (failed.has(key)) return reply.code(503).send({ ok: false });
-      return reply.send({ ok: true, data: snapshots[key], meta: { ...meta, stale: stale.has(key) } });
+      return reply.send({ ok: true, data: snapshots[key], meta: { ...meta, observedAt: Date.now(), stale: stale.has(key) } });
     });
   }
   const borosCalls: string[] = [];
@@ -97,5 +99,5 @@ export async function buildRiskReportApp(accountId = 0, actualAsset = false, sig
   app.register(riskReportRoutes(deps), { prefix: '/api' });
   await app.ready();
   const url = `/api/risk/report?address=${address}&fresh=1`;
-  return { app, tempDataDir, scope, snapshots, meta, failed, stale, reads, assetUrls, borosCalls, url };
+  return { app, tempDataDir, scope, snapshots, meta, failed, stale, reads, assetUrls, borosCalls, url, onRead };
 }
