@@ -161,7 +161,7 @@ let loopDeps: LoopDeps | undefined;
     /* best-effort */
   }
 
-  // Read once at boot; tickets 03/05 wire engineConfig into D/B.
+  // Read once at boot; ticket 05 wires engineConfig into D.
   const { config: engineConfig, warnings: engineConfigWarnings } = readEngineConfig(envPath);
   for (const msg of engineConfigWarnings) {
     console.error(`⚠️  ${msg}`);
@@ -175,6 +175,7 @@ let loopDeps: LoopDeps | undefined;
         store.alert('warn', null, message, Date.now()))
       : undefined,
     store,
+    hedgeNotionalLowerBound: engineConfig.hedgeNotionalLowerBound,
     venue: gateVenue(getClients, fn => engineTransport.use(fn)),
     clock: { now: () => Date.now() },
     onFinish: () => telegramSync.requestSync('deal'),

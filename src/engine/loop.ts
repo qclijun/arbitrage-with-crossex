@@ -7,6 +7,7 @@
  * committed durable state plus current venue state. There is deliberately no
  * recovery module, no adopt-window, no repeg protocol.
  */
+import { hedgeLowerBound } from './hedge-lower-bound';
 import { forgetHedgeWait, reportHedgeWait } from './hedge-wait';
 import { leverageAction, performSetLeverage } from './leverage';
 import { fx, fxStr } from './fx';
@@ -29,6 +30,8 @@ export interface LoopDeps {
   readClaimEvidence?: (input: ClaimInput) => Promise<ClaimEvidence>;
   /** Independent, default-off dependency optimization; rollout remains gated. */
   skipUnrelatedMakerWait?: boolean;
+  /** engine-config.json hedgeNotionalLowerBound (hedge-lower-bound.ts); default off. */
+  hedgeNotionalLowerBound?: boolean;
   /** Diagnostic clock only; production defaults to performance.now(). */
   waitMonotonicNow?: () => number;
   observation?: EngineObservation;
@@ -645,8 +648,9 @@ async function tickPairCore(deps: LoopDeps, pairId: string): Promise<Action> {
   const optimized = deps.skipUnrelatedMakerWait === true;
   const readRefB = () => observeCall(deps.evidence, 'refPrice', { leg: 'B', contract: pair.b!.contract },
     () => deps.venue.refPrice(pair.b!.contract, pair.autoPricePolicy === 'best', deps.evidence));
+  const lowerB = () => deps.hedgeNotionalLowerBound ? hedgeLowerBound(pair, proj, deps.store.avgFillPrice(pairId, 'A')) : null;
   let earlyRefB: string | null | undefined;
-  if (optimized && !proj.anyPending && !proj.anyQuarantined && pair.b &&
+  if (optimized && lowerB() === null && !proj.anyPending && !proj.anyQuarantined && pair.b &&
       fx(proj.unhedged) > 0n && fx(pair.b.minNotional) > 0n) {
     earlyRefB = await readRefB();
     const changed = changedPriceIntent(deps, pair);
@@ -692,6 +696,7 @@ async function tickPairCore(deps: LoopDeps, pairId: string): Promise<Action> {
   // min-notional is actually about to submit.
   const hedgeOwed = !frozen && pair.b !== null && fx(proj.unhedged) > 0n;
   const needRefB = hedgeOwed && fx(pair.b!.minNotional) > 0n;
+  const boundB = earlyRefB === undefined ? lowerB() : null; // non-null => skip the hedge book read
   // refA prices the min-notional check AND — when the deal carries a slippage
   // band (every close does) — the marketable-limit clip itself, so it must be
   // fetched in that case too or decide() can only defer.
@@ -741,7 +746,7 @@ async function tickPairCore(deps: LoopDeps, pairId: string): Promise<Action> {
     bestA: fetchBest ? await observeCall(deps.evidence, 'bestQuote', { leg: 'A', contract: pair.a.contract }, () => deps.venue.bestQuote(pair.a.contract, pair.a.side, pair.a.tick, deps.evidence)) : null,
     bookOutageObservedAt: outageObservedAt,
     // '0' (unused) when no hedge is owed; a real fetch only when one is.
-    refB: needRefB ? (earlyRefB === undefined ? await readRefB() : earlyRefB) : '0',
+    refB: needRefB ? (boundB ?? (earlyRefB === undefined ? await readRefB() : earlyRefB)) : '0',
     refA: fetchRefA ? await observeCall(deps.evidence, 'refPrice', { leg: 'A', contract: pair.a.contract }, () => deps.venue.refPrice(pair.a.contract, pair.autoPricePolicy === 'best', deps.evidence)) : '0',
     maxClip: pair.maxClip ?? tuning(deps).MAX_CLIP,
   };
@@ -755,7 +760,7 @@ async function tickPairCore(deps: LoopDeps, pairId: string): Promise<Action> {
   if (bookRecovered && outageStart !== 0) {
     deps.store.updatePair(pairId, { bookOutageStartedAt: 0 });
   }
-  reportHedgeWait(deps, pair, proj, orders, needRefB ? ctx.refB : undefined);
+  reportHedgeWait(deps, pair, proj, orders, needRefB && boundB === null ? ctx.refB : undefined); // bound != recovery
   // A hedge that cannot be SIZED is a hedge wall like any other. refPrice()
   // returns null on any failure — unsupported venue, a wrong native symbol, a
   // venue outage, a book slower than the 2.5s timeout — and with a positive
@@ -793,7 +798,7 @@ async function tickPairCore(deps: LoopDeps, pairId: string): Promise<Action> {
 
   recordObservation(deps.evidence, 'decision', { action: action.type, reason: 'reason' in action ? action.reason : action.type,
     operation: proj.anyPending ? 'pending' : proj.anyQuarantined ? 'quarantine' : needRefB && ctx.refB === null
-      ? 'hedge-price-unavailable' : needBest && ctx.bestA === null ? 'maker-price-unavailable' : 'decide' });
+      ? 'hedge-price-unavailable' : boundB !== null ? 'hedge-min-notional-lower-bound' : needBest && ctx.bestA === null ? 'maker-price-unavailable' : 'decide' });
   // ---- ACT (≤ 1 wire mutation) ----
   await perform(deps, pair, action);
   if (deps.store.getPair(pairId)?.mode === 'DONE') forgetHedgeWait(deps.store, pairId);
