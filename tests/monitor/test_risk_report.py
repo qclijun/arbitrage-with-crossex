@@ -58,7 +58,7 @@ class ReadOnlyRiskReportTest(unittest.TestCase):
                     'positions': {'observedAt': 1, 'ageSeconds': 20},
                     'slices': {'observedAt': 2, 'ageSeconds': 19}, 'reasons': ['positions: older than 12 seconds']}
         diagnostics = {'completedAt': self.report['observedAt'], 'sources': {'positions': [
-            {'startedAt': 1, 'completedAt': 2, 'durationMs': 1000, 'result': 'error', 'observedAt': None, 'ageSeconds': None}]}}
+            {'startedAt': 1, 'completedAt': 2, 'durationMs': 1000, 'result': 'error', 'observedAt': None, 'ageSeconds': None, 'stages': {'boros': 800}}]}}
         self.report['collection'].update({'fundingApplicability': None, 'fundingEvidence': evidence})
         self.report['diagnostics'] = diagnostics
         before = {p.name: p.read_bytes() for p in self.folder.iterdir()}

@@ -191,6 +191,7 @@ describe('read-only shared Risk report', () => {
     expect(f.borosCalls.some(call => call.includes('settlement-events?root=' + address + '&accountId=3'))).toBe(true);
     expect(r.scope.accountId).toBe(3);
     expect(r.collection.farm.risk).toMatchObject({ accountId: 3, positionsComplete: true });
+    expect(Object.keys(r.diagnostics.sources.asset[0].stages)).toEqual(['gate', 'boros', 'txns', 'rebates', 'markets', 'ledgers', 'assemble']);
     expect(metric(r, 'data.coverage_complete').value).toBe(true);
     expect(r.complete).toBe(true);
   });

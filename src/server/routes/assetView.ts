@@ -423,6 +423,8 @@ export interface AssetViewParams {
   requestedSinceSec: number | null;
   legSince: Map<number, number>;
   fresh: boolean;
+  /** Filled with each sequential stage's wall time (ms), for Server-Timing. */
+  timings?: Array<{ name: string; ms: number }>;
 }
 
 /**
@@ -596,6 +598,8 @@ export function createAssetViewBuilder(deps: AppDeps) {
     const nowSec = Math.floor(Date.now() / 1000);
 
     const warnings: string[] = [];
+    let lapStart = Date.now();
+    const lap = (name: string) => { const t = Date.now(); params.timings?.push({ name, ms: t - lapStart }); lapStart = t; };
 
     let perpPositions: PerpPositionLike[] = [];
     let perpAvailable = true;
@@ -668,6 +672,7 @@ export function createAssetViewBuilder(deps: AppDeps) {
       }
     }
 
+    lap('gate');
     let sinceSec = requestedSinceSec ?? defaultSinceSec ?? 0;
     const gateSinceSec = defaultSinceSec;
     const cycleStarts = new Map<number, number>();
@@ -694,6 +699,7 @@ export function createAssetViewBuilder(deps: AppDeps) {
       ),
       readLedger(address, accountId, sinceSec, fresh),
     ]);
+    lap('boros');
     const ledger = ledgerRead.ledger;
     let settlements = settlementWindow(ledger, sinceSec);
     // Backend-provided per-settlement rebate amounts, joined onto the windowed
@@ -821,7 +827,9 @@ export function createAssetViewBuilder(deps: AppDeps) {
     if (unknownCycles.size || [...feesComplete.values()].some((v) => !v)) {
       warnings.push('Boros fee history is incomplete: the current position cycle or paid trading fees could not be confirmed. Totals may omit historical fees.');
     }
+    lap('txns');
     const rebateByEvent = await readRebateByEvent(address, sinceSec, fresh);
+    lap('rebates');
 
     // The listing serves LIVE markets only — a matured market drops out of
     // it, taking its history's asset/venue mapping with it. Resolve every
@@ -854,6 +862,7 @@ export function createAssetViewBuilder(deps: AppDeps) {
       for (const m of resolved) if (m) marketById.set(m.marketId, m);
     }
 
+    lap('markets');
     /**
      * WINDOWED open-leg funding and fees (only when a start date is set).
      * The venue's cumulative fundingFee/fee cover the position's whole
@@ -1003,6 +1012,7 @@ export function createAssetViewBuilder(deps: AppDeps) {
       return (funding7d.get(pid) ?? 0) / notionalUsd / (spanSec / SECONDS_PER_YEAR);
     };
 
+    lap('ledgers');
     // --- Group by asset --------------------------------------------------
     const groups = new Map<string, AssetGroupOut>();
     const groupFor = (base: string): AssetGroupOut => {
@@ -1453,6 +1463,7 @@ export function createAssetViewBuilder(deps: AppDeps) {
       },
       warnings,
     };
+    lap('assemble');
     return out;
   };
 }
@@ -1534,13 +1545,16 @@ export function assetViewRoutes(deps: AppDeps) {
         requestedSinceSec = n;
       }
 
+      const timings: Array<{ name: string; ms: number }> = [];
       const out = await buildAssetView({
         address: raw.toLowerCase(),
         accountId,
         requestedSinceSec,
         legSince,
         fresh: query.fresh === '1',
+        timings,
       });
+      reply.header('Server-Timing', timings.map((t) => `${t.name};dur=${t.ms}`).join(', '));
       return reply.ok(out);
     });
   };

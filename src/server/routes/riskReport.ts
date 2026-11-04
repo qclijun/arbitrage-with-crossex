@@ -38,7 +38,7 @@ export function riskReportRoutes(_deps: AppDeps) {
       const scope: RiskScope = { credentialId: credentialIdentity(_deps), address, accountId, pool: 'account' };
       const metadata = new WeakMap<object, ReadEvidence>();
       const errors: Record<string, string> = {};
-      const sources: Record<string, Array<{ startedAt: number; completedAt?: number; durationMs?: number; observedAt?: number; result?: string }>> = {};
+      const sources: Record<string, Array<{ startedAt: number; completedAt?: number; durationMs?: number; observedAt?: number; result?: string; stages?: Record<string, number> }>> = {};
       const headers = { host: req.headers.host ?? 'localhost:6688', 'x-arb-token': req.headers['x-arb-token'] as string };
       const fresh = query.fresh === '1' ? 'fresh=1' : '';
       const read = async <T,>(name: string, url: string, timeoutMs?: number): Promise<RiskRead<T>> => {
@@ -53,6 +53,9 @@ export function riskReportRoutes(_deps: AppDeps) {
           const envelope = response.json();
           if (response.statusCode !== 200 || envelope.ok !== true) throw new Error('Read failed');
           if (envelope.data !== null && typeof envelope.data === 'object') metadata.set(envelope.data, envelope.meta);
+          const stages = response.headers['server-timing'];
+          if (typeof stages === 'string' && stages) timing.stages = Object.fromEntries(stages.split(', ')
+            .map((m) => m.split(';dur=')).map(([k, ms]) => [k, Number(ms)]));
           timing.observedAt = envelope.meta?.observedAt === undefined ? undefined : envelope.meta.observedAt / 1000;
           timing.result = envelope.meta?.stale || envelope.data?.stale ? 'stale' : 'ok';
           delete errors[name];

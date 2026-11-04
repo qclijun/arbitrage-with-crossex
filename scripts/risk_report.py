@@ -109,7 +109,7 @@ def sanitize(report):
         safe_evidence.update({key: {k: (evidence.get(key) or {}).get(k) for k in ('observedAt', 'ageSeconds')}
                               for key in ('positions', 'slices')})
     safe_diagnostics = {'completedAt': diagnostics.get('completedAt'), 'sources': {
-        name: [{k: attempt.get(k) for k in ('startedAt', 'completedAt', 'durationMs', 'result', 'observedAt', 'ageSeconds')}
+        name: [{k: attempt.get(k) for k in ('startedAt', 'completedAt', 'durationMs', 'result', 'observedAt', 'ageSeconds', 'stages')}
                for attempt in attempts if isinstance(attempt, dict)]
         for name, attempts in (diagnostics.get('sources') or {}).items() if isinstance(attempts, list)}} if diagnostics else None
     floating = collection.get('fundingApplicability')
@@ -131,7 +131,9 @@ def markdown(report):
         diagnostics = report['diagnostics']
         lines += [f"采集完成时间：{diagnostics.get('completedAt')}（Unix秒）。"]
         for name, attempts in diagnostics.get('sources', {}).items():
-            lines += [f"来源 {name}：{a.get('durationMs')}ms / {a.get('result')} / 最终年龄 {a.get('ageSeconds')}s。" for a in attempts]
+            lines += [f"来源 {name}：{a.get('durationMs')}ms / {a.get('result')} / 最终年龄 {a.get('ageSeconds')}s"
+                      + (f"（分段 {', '.join(f'{k} {v}ms' for k, v in a['stages'].items())}）" if isinstance(a.get('stages'), dict) else '') + '。'
+                      for a in attempts]
     if report.get('fundingEvidence'):
         evidence = report['fundingEvidence']
         lines += [f"资金归属证据：{'已核验' if evidence.get('known') else 'UNKNOWN'}；最终年龄 positions={evidence.get('positions', {}).get('ageSeconds')}s、slices={evidence.get('slices', {}).get('ageSeconds')}s。"]
