@@ -4,6 +4,7 @@
  */
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import type { EnginePoolOptions } from '../core/engine-transport';
 
 export interface EngineConfig {
   /** C: engine signed connection pool. Off unless explicitly and validly enabled. */
@@ -49,6 +50,11 @@ export function readEngineConfig(envPath: string): { config: EngineConfig; warni
     else if (v !== undefined) warnings.push(`${file}: ${key} must be true or false; using default ${config[key]}.`);
   }
   return { config, warnings };
+}
+
+/** C: argument for EngineTransport.configure() at boot; null keeps the shared CrossEx client. */
+export function signedPoolOptions(config: EngineConfig): EnginePoolOptions | null {
+  return config.signedPool.enabled ? { maxSockets: config.signedPool.maxConnections } : null;
 }
 
 function isObject(v: unknown): v is Record<string, unknown> {

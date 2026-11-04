@@ -42,7 +42,7 @@ import { createTelegramSync, readTriggerCoins } from './telegram/sync';
 import { assetViewBuilderFor } from './routes/assetView';
 import { configuredRoot, createPairPricer } from './routes/borosPair';
 import { readInstallInfo, readLocalVersion } from './version';
-import { readEngineConfig } from './engineConfig';
+import { readEngineConfig, signedPoolOptions } from './engineConfig';
 
 const port = Number(process.env.PORT ?? 6688);
 // Loopback only, always: this server exposes a credentialed trading API and
@@ -93,7 +93,7 @@ const clientsRef: { current: Clients | null } = {
   current: makeClientsIfConfigured(),
 };
 const getClients = () => requireClients(clientsRef.current);
-// Remains disabled until the measured rollout gate selects explicit parameters.
+// Off unless engine-config.json signedPool is enabled (configured once at boot below).
 const engineTransport = new EngineTransport(getClients, gateProxy);
 
 // Stamp the version onto every Boros API request, and mark this user "active" when credentials are
@@ -161,12 +161,13 @@ let loopDeps: LoopDeps | undefined;
     /* best-effort */
   }
 
-  // Read once at boot; tickets 03/04/05 wire engineConfig into C/D/B.
+  // Read once at boot; tickets 03/05 wire engineConfig into D/B.
   const { config: engineConfig, warnings: engineConfigWarnings } = readEngineConfig(envPath);
   for (const msg of engineConfigWarnings) {
     console.error(`⚠️  ${msg}`);
     store.alert('warn', null, msg, Date.now(), { once: true });
   }
+  engineTransport.configure(signedPoolOptions(engineConfig));
 
   loopDeps = {
     observation: process.env.ENGINE_OBSERVATION === '1'

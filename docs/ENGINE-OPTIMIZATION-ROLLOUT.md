@@ -60,6 +60,21 @@ window 的 safety/resources/queue/noNewErrors/confoundsCleared 审计仍全部�
 缺文件/字段为 UNKNOWN，明确 false/FAIL、资源越界或配置不匹配为 FAIL。
 06 只有强制 GC 后结果或短时 RSS 高水位不能填写正常 GC 稳态通过。
 
+## 签名连接池启用入口
+
+唯一入口是 `.env` 同目录的 `engine-config.json`，启动时读取一次
+（`src/server/engineConfig.ts`），再调用一次 `EngineTransport.configure`：
+
+```json
+{ "signedPool": { "enabled": true, "maxConnections": 4 } }
+```
+
+缺文件、`enabled: false` 或配置无效（`maxConnections` 须为 1–16 的整数）均保持关闭，
+无效时经启动告警提示；关闭时引擎直接使用原客户端，行为与未接线前一致。
+没有 HTTP、运行时或环境变量入口。回退：改为 `"enabled": false`（或删除该键）并重启。
+上述验收门禁（真实基线、四配置对照、最终连接数）仍未满足，入口存在不代表可以启用；
+连接数须以对照证据为准并写入验收记录后，才可另行授权启用。
+
 ## 独立回退
 
 等待开关在首次订单观察与投影完成后读取一次；捕获之前的改动可影响当前 tick，
