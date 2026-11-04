@@ -546,6 +546,10 @@ describe('GET /api/asset-view/:address', () => {
     // A settlement with no matching rebate row stays at 0.
     const h158 = eth.borosHistory.find((h: { marketId: number }) => h.marketId === 158);
     expect(h158.rebateUsd).toBe(0);
+    // The Risk report opts out of the rebate read.
+    const skipped = (await get(`/api/asset-view/${ADDR}?since=0&rebates=0`)).json().data;
+    expect(skipped.assets.find((a: { base: string }) => a.base === 'ETH').borosHistory
+      .find((h: { marketId: number }) => h.marketId === 155).rebateUsd).toBe(0);
   });
 
   it('credits a shared (marketId, timeSec) rebate once when two settlements collide', async () => {

@@ -512,7 +512,8 @@ describe('read-only shared Risk report', () => {
     expect(f.reads[0]).toBe('account');
     expect(f.reads.at(-1)).toBe('supplement');
     expect(f.assetUrls.every(url => !new URL(url, 'http://localhost').searchParams.has('legSince')
-      && !new URL(url, 'http://localhost').searchParams.has('since'))).toBe(true);
+      && !new URL(url, 'http://localhost').searchParams.has('since')
+      && new URL(url, 'http://localhost').searchParams.get('rebates') === '0')).toBe(true);
   });
 
   it('retains scoped prior CRITICAL when positions fail, and rejects another account history', async () => {

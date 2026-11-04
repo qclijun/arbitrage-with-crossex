@@ -76,7 +76,7 @@ export function riskReportRoutes(_deps: AppDeps) {
       const [positions, interest, collateral, asset, deals, orders, alerts, health, slices] = await Promise.all([
         read('positions', `/positions?${fresh}`), read('interest', `/account/interest?${fresh}`),
         address ? read('collateral', `/boros/collateral?address=${address}&${fresh}`) : Promise.resolve({ isError: true }),
-        address ? read('asset', `/asset-view/${address}?${fresh}`) : Promise.resolve({ isError: true }),
+        address ? read('asset', `/asset-view/${address}?rebates=0&${fresh}`) : Promise.resolve({ isError: true }),
         read('deals', '/deals?active=1'), read('orders', `/orders/open?${fresh}`),
         read('alerts', '/alerts?unacked=1'), read('health', '/health'),
         // Strategy slices prove intentional floating quantity (ticket 16).
