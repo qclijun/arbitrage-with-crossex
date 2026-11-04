@@ -1,0 +1,68 @@
+/**
+ * Startup engine config: engine-config.json beside the .env, read once at boot.
+ * Missing file -> defaults silently; any invalid item -> that item's default + a warning.
+ */
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { readEngineConfig } from '../../src/server/engineConfig';
+
+const DEFAULTS = {
+  signedPool: { enabled: false, maxConnections: 4 },
+  makerFastPoll: true,
+  hedgeNotionalLowerBound: false,
+};
+
+function envWith(content?: string): string {
+  const dir = mkdtempSync(path.join(tmpdir(), 'engine-config-'));
+  if (content !== undefined) writeFileSync(path.join(dir, 'engine-config.json'), content);
+  return path.join(dir, '.env');
+}
+
+describe('readEngineConfig', () => {
+  it('missing file -> all defaults, no warnings', () => {
+    expect(readEngineConfig(envWith())).toEqual({ config: DEFAULTS, warnings: [] });
+  });
+
+  it('valid file -> every key honored, no warnings', () => {
+    const file = '{"signedPool":{"enabled":true,"maxConnections":16},"makerFastPoll":false,"hedgeNotionalLowerBound":true}';
+    expect(readEngineConfig(envWith(file))).toEqual({
+      config: { signedPool: { enabled: true, maxConnections: 16 }, makerFastPoll: false, hedgeNotionalLowerBound: true },
+      warnings: [],
+    });
+  });
+
+  it('keys left out keep their defaults silently', () => {
+    expect(readEngineConfig(envWith('{"signedPool":{"enabled":true,"maxConnections":1}}'))).toEqual({
+      config: { ...DEFAULTS, signedPool: { enabled: true, maxConnections: 1 } },
+      warnings: [],
+    });
+  });
+
+  it.each([0, 17, 1.5, '4', null])('maxConnections %j -> signed pool stays off, other keys honored, warns', n => {
+    const file = JSON.stringify({ signedPool: { enabled: true, maxConnections: n }, makerFastPoll: false });
+    const { config, warnings } = readEngineConfig(envWith(file));
+    expect(config).toEqual({ ...DEFAULTS, makerFastPoll: false });
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toMatch(/signedPool/);
+  });
+
+  it.each([
+    ['signedPool.enabled', { signedPool: { enabled: 'true', maxConnections: 4 } }, /signedPool/],
+    ['signedPool not an object', { signedPool: true }, /signedPool/],
+    ['makerFastPoll', { makerFastPoll: 'false' }, /makerFastPoll/],
+    ['hedgeNotionalLowerBound', { hedgeNotionalLowerBound: 1 }, /hedgeNotionalLowerBound/],
+    ['unknown key', { makerFastpoll: false }, /makerFastpoll/],
+  ])('invalid %s -> that item default + warning', (_name, body, warning) => {
+    const { config, warnings } = readEngineConfig(envWith(JSON.stringify(body)));
+    expect(config).toEqual(DEFAULTS);
+    expect(warnings).toEqual([expect.stringMatching(warning)]);
+  });
+
+  it.each(['{not json', '[]', '"on"'])('unparseable or non-object file %j -> all defaults + warning', content => {
+    const { config, warnings } = readEngineConfig(envWith(content));
+    expect(config).toEqual(DEFAULTS);
+    expect(warnings).toHaveLength(1);
+  });
+});

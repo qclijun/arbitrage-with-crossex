@@ -42,6 +42,7 @@ import { createTelegramSync, readTriggerCoins } from './telegram/sync';
 import { assetViewBuilderFor } from './routes/assetView';
 import { configuredRoot, createPairPricer } from './routes/borosPair';
 import { readInstallInfo, readLocalVersion } from './version';
+import { readEngineConfig } from './engineConfig';
 
 const port = Number(process.env.PORT ?? 6688);
 // Loopback only, always: this server exposes a credentialed trading API and
@@ -158,6 +159,13 @@ let loopDeps: LoopDeps | undefined;
     }
   } catch {
     /* best-effort */
+  }
+
+  // Read once at boot; tickets 03/04/05 wire engineConfig into C/D/B.
+  const { config: engineConfig, warnings: engineConfigWarnings } = readEngineConfig(envPath);
+  for (const msg of engineConfigWarnings) {
+    console.error(`⚠️  ${msg}`);
+    store.alert('warn', null, msg, Date.now(), { once: true });
   }
 
   loopDeps = {
