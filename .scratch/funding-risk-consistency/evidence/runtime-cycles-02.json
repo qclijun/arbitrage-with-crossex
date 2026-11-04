@@ -1,0 +1,704 @@
+[
+  {
+    "cycle": 1,
+    "capturedAt": 1793752230.5978496,
+    "sourceCommit": "4ece005cb6751994b6e3f3509e6bf0f8a5e7ae13",
+    "heartbeat": {
+      "observedAt": 1793752216.848917,
+      "complete": true,
+      "lastCompleteAt": 1793752216.844
+    },
+    "monitor": {
+      "observedAt": 1793752216.844,
+      "complete": true,
+      "counts": {
+        "OK": 21,
+        "PAUSED": 3
+      },
+      "coverageChecks": [
+        {
+          "id": "hedge.perp_net_eth",
+          "status": "OK",
+          "reason": ""
+        },
+        {
+          "id": "hedge.hl_size_gap_eth",
+          "status": "OK",
+          "reason": ""
+        },
+        {
+          "id": "hedge.maturity_match",
+          "status": "OK",
+          "reason": ""
+        }
+      ]
+    },
+    "state": {
+      "pendingCount": 0,
+      "notifyFailures": 0,
+      "notifyLastSuccess": 1793726757.8602412,
+      "lastCompleteRunAt": 1793752216.844,
+      "hasFundingGapHistory": true,
+      "fundingGap": {
+        "started_at": 1793752216.844,
+        "observed_at": 1793752216.844,
+        "uncovered_eth": 0.0,
+        "confirmed_seconds": 0,
+        "interruption_excluded": false
+      },
+      "gapInterruptedAt": null
+    },
+    "readOnlyReport": {
+      "status": "OK",
+      "observedAt": 1793752230.594,
+      "complete": true,
+      "counts": {
+        "CRITICAL": 0,
+        "WARNING": 0,
+        "UNKNOWN": 0,
+        "OK": 21,
+        "PAUSED": 3
+      },
+      "errors": {}
+    },
+    "readOnlyCoverageChecks": [
+      {
+        "id": "hedge.perp_net_eth",
+        "status": "OK",
+        "reason": ""
+      },
+      {
+        "id": "hedge.hl_size_gap_eth",
+        "status": "OK",
+        "reason": ""
+      },
+      {
+        "id": "hedge.maturity_match",
+        "status": "OK",
+        "reason": ""
+      }
+    ],
+    "readOnlyFloatingEvidence": [
+      {
+        "symbol": "BYBIT_FUTURE_ETH_USDT",
+        "side": "LONG",
+        "qty": "0.5"
+      },
+      {
+        "symbol": "HYPERLIQUID_FUTURE_ETH_USDC",
+        "side": "SHORT",
+        "qty": "0.5"
+      }
+    ],
+    "floatingEvidence": [
+      {
+        "symbol": "BYBIT_FUTURE_ETH_USDT",
+        "side": "LONG",
+        "qty": "0.5"
+      },
+      {
+        "symbol": "HYPERLIQUID_FUTURE_ETH_USDC",
+        "side": "SHORT",
+        "qty": "0.5"
+      }
+    ],
+    "fundingEvidence": {
+      "known": true,
+      "evaluatedAt": 1793752230.594,
+      "maxAgeSeconds": 12,
+      "reasons": [],
+      "positions": {
+        "observedAt": 1793752222.7,
+        "ageSeconds": 7.894000053405762
+      },
+      "slices": {
+        "observedAt": 1793752221.779,
+        "ageSeconds": 8.815000057220459
+      }
+    },
+    "diagnostics": {
+      "completedAt": 1793752230.594,
+      "sources": {
+        "account": [
+          {
+            "startedAt": 1793752221.074,
+            "completedAt": 1793752221.878,
+            "durationMs": 804,
+            "result": "ok",
+            "observedAt": 1793752221.877,
+            "ageSeconds": 8.717000007629395
+          }
+        ],
+        "positions": [
+          {
+            "startedAt": 1793752221.878,
+            "completedAt": 1793752223.667,
+            "durationMs": 1789,
+            "result": "ok",
+            "observedAt": 1793752222.7,
+            "ageSeconds": 7.894000053405762
+          }
+        ],
+        "interest": [
+          {
+            "startedAt": 1793752221.878,
+            "completedAt": 1793752223.421,
+            "durationMs": 1543,
+            "result": "ok",
+            "observedAt": 1793752222.698,
+            "ageSeconds": 7.896000146865845
+          }
+        ],
+        "collateral": [
+          {
+            "startedAt": 1793752221.878,
+            "completedAt": 1793752223.628,
+            "durationMs": 1750,
+            "result": "ok",
+            "observedAt": null,
+            "ageSeconds": null
+          }
+        ],
+        "asset": [
+          {
+            "startedAt": 1793752221.878,
+            "completedAt": 1793752230.591,
+            "durationMs": 8713,
+            "result": "ok",
+            "observedAt": null,
+            "ageSeconds": null
+          }
+        ],
+        "deals": [
+          {
+            "startedAt": 1793752221.878,
+            "completedAt": 1793752221.882,
+            "durationMs": 4,
+            "result": "ok",
+            "observedAt": 1793752221.879,
+            "ageSeconds": 8.71500015258789
+          }
+        ],
+        "orders": [
+          {
+            "startedAt": 1793752221.878,
+            "completedAt": 1793752222.7,
+            "durationMs": 822,
+            "result": "ok",
+            "observedAt": 1793752222.7,
+            "ageSeconds": 7.894000053405762
+          }
+        ],
+        "alerts": [
+          {
+            "startedAt": 1793752221.878,
+            "completedAt": 1793752221.882,
+            "durationMs": 4,
+            "result": "ok",
+            "observedAt": null,
+            "ageSeconds": null
+          }
+        ],
+        "health": [
+          {
+            "startedAt": 1793752221.878,
+            "completedAt": 1793752221.882,
+            "durationMs": 4,
+            "result": "ok",
+            "observedAt": 1793752221.879,
+            "ageSeconds": 8.71500015258789
+          }
+        ],
+        "slices": [
+          {
+            "startedAt": 1793752221.878,
+            "completedAt": 1793752221.882,
+            "durationMs": 4,
+            "result": "ok",
+            "observedAt": 1793752221.779,
+            "ageSeconds": 8.815000057220459
+          }
+        ],
+        "supplement": [
+          {
+            "startedAt": 1793752230.591,
+            "completedAt": 1793752230.593,
+            "durationMs": 2,
+            "result": "ok",
+            "observedAt": null,
+            "ageSeconds": null
+          }
+        ]
+      }
+    },
+    "collectionDiagnosticKeys": []
+  },
+  {
+    "cycle": 2,
+    "capturedAt": 1793752529.7026117,
+    "sourceCommit": "4ece005cb6751994b6e3f3509e6bf0f8a5e7ae13",
+    "heartbeat": {
+      "observedAt": 1793752519.1825297,
+      "complete": true,
+      "lastCompleteAt": 1793752519.177
+    },
+    "monitor": {
+      "observedAt": 1793752519.177,
+      "complete": true,
+      "counts": {
+        "OK": 21,
+        "PAUSED": 3
+      },
+      "coverageChecks": [
+        {
+          "id": "hedge.perp_net_eth",
+          "status": "OK",
+          "reason": ""
+        },
+        {
+          "id": "hedge.hl_size_gap_eth",
+          "status": "OK",
+          "reason": ""
+        },
+        {
+          "id": "hedge.maturity_match",
+          "status": "OK",
+          "reason": ""
+        }
+      ]
+    },
+    "state": {
+      "pendingCount": 0,
+      "notifyFailures": 0,
+      "notifyLastSuccess": 1793726757.8602412,
+      "lastCompleteRunAt": 1793752519.177,
+      "hasFundingGapHistory": true,
+      "fundingGap": {
+        "started_at": 1793752519.177,
+        "observed_at": 1793752519.177,
+        "uncovered_eth": 0.0,
+        "confirmed_seconds": 0,
+        "interruption_excluded": false
+      },
+      "gapInterruptedAt": null
+    },
+    "readOnlyReport": {
+      "status": "OK",
+      "observedAt": 1793752529.699,
+      "complete": true,
+      "counts": {
+        "CRITICAL": 0,
+        "WARNING": 0,
+        "UNKNOWN": 0,
+        "OK": 21,
+        "PAUSED": 3
+      },
+      "errors": {}
+    },
+    "readOnlyCoverageChecks": [
+      {
+        "id": "hedge.perp_net_eth",
+        "status": "OK",
+        "reason": ""
+      },
+      {
+        "id": "hedge.hl_size_gap_eth",
+        "status": "OK",
+        "reason": ""
+      },
+      {
+        "id": "hedge.maturity_match",
+        "status": "OK",
+        "reason": ""
+      }
+    ],
+    "readOnlyFloatingEvidence": [
+      {
+        "symbol": "BYBIT_FUTURE_ETH_USDT",
+        "side": "LONG",
+        "qty": "0.5"
+      },
+      {
+        "symbol": "HYPERLIQUID_FUTURE_ETH_USDC",
+        "side": "SHORT",
+        "qty": "0.5"
+      }
+    ],
+    "floatingEvidence": [
+      {
+        "symbol": "BYBIT_FUTURE_ETH_USDT",
+        "side": "LONG",
+        "qty": "0.5"
+      },
+      {
+        "symbol": "HYPERLIQUID_FUTURE_ETH_USDC",
+        "side": "SHORT",
+        "qty": "0.5"
+      }
+    ],
+    "fundingEvidence": {
+      "known": true,
+      "evaluatedAt": 1793752529.699,
+      "maxAgeSeconds": 12,
+      "reasons": [],
+      "positions": {
+        "observedAt": 1793752522.295,
+        "ageSeconds": 7.4039998054504395
+      },
+      "slices": {
+        "observedAt": 1793752522.262,
+        "ageSeconds": 7.436999797821045
+      }
+    },
+    "diagnostics": {
+      "completedAt": 1793752529.699,
+      "sources": {
+        "account": [
+          {
+            "startedAt": 1793752520.623,
+            "completedAt": 1793752521.461,
+            "durationMs": 838,
+            "result": "ok",
+            "observedAt": 1793752521.461,
+            "ageSeconds": 8.23799991607666
+          }
+        ],
+        "positions": [
+          {
+            "startedAt": 1793752521.461,
+            "completedAt": 1793752523.69,
+            "durationMs": 2229,
+            "result": "ok",
+            "observedAt": 1793752522.295,
+            "ageSeconds": 7.4039998054504395
+          }
+        ],
+        "interest": [
+          {
+            "startedAt": 1793752521.461,
+            "completedAt": 1793752522.293,
+            "durationMs": 832,
+            "result": "ok",
+            "observedAt": 1793752522.276,
+            "ageSeconds": 7.422999858856201
+          }
+        ],
+        "collateral": [
+          {
+            "startedAt": 1793752521.461,
+            "completedAt": 1793752523.652,
+            "durationMs": 2191,
+            "result": "ok",
+            "observedAt": null,
+            "ageSeconds": null
+          }
+        ],
+        "asset": [
+          {
+            "startedAt": 1793752521.461,
+            "completedAt": 1793752529.697,
+            "durationMs": 8236,
+            "result": "ok",
+            "observedAt": null,
+            "ageSeconds": null
+          }
+        ],
+        "deals": [
+          {
+            "startedAt": 1793752521.461,
+            "completedAt": 1793752521.463,
+            "durationMs": 2,
+            "result": "ok",
+            "observedAt": 1793752521.462,
+            "ageSeconds": 8.236999988555908
+          }
+        ],
+        "orders": [
+          {
+            "startedAt": 1793752521.461,
+            "completedAt": 1793752522.295,
+            "durationMs": 834,
+            "result": "ok",
+            "observedAt": 1793752522.295,
+            "ageSeconds": 7.4039998054504395
+          }
+        ],
+        "alerts": [
+          {
+            "startedAt": 1793752521.461,
+            "completedAt": 1793752521.463,
+            "durationMs": 2,
+            "result": "ok",
+            "observedAt": null,
+            "ageSeconds": null
+          }
+        ],
+        "health": [
+          {
+            "startedAt": 1793752521.461,
+            "completedAt": 1793752521.463,
+            "durationMs": 2,
+            "result": "ok",
+            "observedAt": 1793752521.462,
+            "ageSeconds": 8.236999988555908
+          }
+        ],
+        "slices": [
+          {
+            "startedAt": 1793752521.461,
+            "completedAt": 1793752522.266,
+            "durationMs": 805,
+            "result": "ok",
+            "observedAt": 1793752522.262,
+            "ageSeconds": 7.436999797821045
+          }
+        ],
+        "supplement": [
+          {
+            "startedAt": 1793752529.697,
+            "completedAt": 1793752529.698,
+            "durationMs": 1,
+            "result": "ok",
+            "observedAt": null,
+            "ageSeconds": null
+          }
+        ]
+      }
+    },
+    "collectionDiagnosticKeys": []
+  },
+  {
+    "cycle": 3,
+    "capturedAt": 1793752829.250594,
+    "sourceCommit": "4ece005cb6751994b6e3f3509e6bf0f8a5e7ae13",
+    "heartbeat": {
+      "observedAt": 1793752818.5803614,
+      "complete": true,
+      "lastCompleteAt": 1793752818.576
+    },
+    "monitor": {
+      "observedAt": 1793752818.576,
+      "complete": true,
+      "counts": {
+        "OK": 21,
+        "PAUSED": 3
+      },
+      "coverageChecks": [
+        {
+          "id": "hedge.perp_net_eth",
+          "status": "OK",
+          "reason": ""
+        },
+        {
+          "id": "hedge.hl_size_gap_eth",
+          "status": "OK",
+          "reason": ""
+        },
+        {
+          "id": "hedge.maturity_match",
+          "status": "OK",
+          "reason": ""
+        }
+      ]
+    },
+    "state": {
+      "pendingCount": 0,
+      "notifyFailures": 0,
+      "notifyLastSuccess": 1793726757.8602412,
+      "lastCompleteRunAt": 1793752818.576,
+      "hasFundingGapHistory": true,
+      "fundingGap": {
+        "started_at": 1793752818.576,
+        "observed_at": 1793752818.576,
+        "uncovered_eth": 0.0,
+        "confirmed_seconds": 0,
+        "interruption_excluded": false
+      },
+      "gapInterruptedAt": null
+    },
+    "readOnlyReport": {
+      "status": "OK",
+      "observedAt": 1793752829.247,
+      "complete": true,
+      "counts": {
+        "CRITICAL": 0,
+        "WARNING": 0,
+        "UNKNOWN": 0,
+        "OK": 21,
+        "PAUSED": 3
+      },
+      "errors": {}
+    },
+    "readOnlyCoverageChecks": [
+      {
+        "id": "hedge.perp_net_eth",
+        "status": "OK",
+        "reason": ""
+      },
+      {
+        "id": "hedge.hl_size_gap_eth",
+        "status": "OK",
+        "reason": ""
+      },
+      {
+        "id": "hedge.maturity_match",
+        "status": "OK",
+        "reason": ""
+      }
+    ],
+    "readOnlyFloatingEvidence": [
+      {
+        "symbol": "BYBIT_FUTURE_ETH_USDT",
+        "side": "LONG",
+        "qty": "0.5"
+      },
+      {
+        "symbol": "HYPERLIQUID_FUTURE_ETH_USDC",
+        "side": "SHORT",
+        "qty": "0.5"
+      }
+    ],
+    "floatingEvidence": [
+      {
+        "symbol": "BYBIT_FUTURE_ETH_USDT",
+        "side": "LONG",
+        "qty": "0.5"
+      },
+      {
+        "symbol": "HYPERLIQUID_FUTURE_ETH_USDC",
+        "side": "SHORT",
+        "qty": "0.5"
+      }
+    ],
+    "fundingEvidence": {
+      "known": true,
+      "evaluatedAt": 1793752829.247,
+      "maxAgeSeconds": 12,
+      "reasons": [],
+      "positions": {
+        "observedAt": 1793752821.372,
+        "ageSeconds": 7.875
+      },
+      "slices": {
+        "observedAt": 1793752818.568,
+        "ageSeconds": 10.678999900817871
+      }
+    },
+    "diagnostics": {
+      "completedAt": 1793752829.247,
+      "sources": {
+        "account": [
+          {
+            "startedAt": 1793752819.734,
+            "completedAt": 1793752820.535,
+            "durationMs": 801,
+            "result": "ok",
+            "observedAt": 1793752820.534,
+            "ageSeconds": 8.713000059127808
+          }
+        ],
+        "positions": [
+          {
+            "startedAt": 1793752820.535,
+            "completedAt": 1793752822.899,
+            "durationMs": 2364,
+            "result": "ok",
+            "observedAt": 1793752821.372,
+            "ageSeconds": 7.875
+          }
+        ],
+        "interest": [
+          {
+            "startedAt": 1793752820.535,
+            "completedAt": 1793752821.384,
+            "durationMs": 849,
+            "result": "ok",
+            "observedAt": 1793752821.373,
+            "ageSeconds": 7.874000072479248
+          }
+        ],
+        "collateral": [
+          {
+            "startedAt": 1793752820.535,
+            "completedAt": 1793752821.005,
+            "durationMs": 470,
+            "result": "ok",
+            "observedAt": null,
+            "ageSeconds": null
+          }
+        ],
+        "asset": [
+          {
+            "startedAt": 1793752820.535,
+            "completedAt": 1793752829.244,
+            "durationMs": 8709,
+            "result": "ok",
+            "observedAt": null,
+            "ageSeconds": null
+          }
+        ],
+        "deals": [
+          {
+            "startedAt": 1793752820.535,
+            "completedAt": 1793752820.537,
+            "durationMs": 2,
+            "result": "ok",
+            "observedAt": 1793752820.535,
+            "ageSeconds": 8.711999893188477
+          }
+        ],
+        "orders": [
+          {
+            "startedAt": 1793752820.535,
+            "completedAt": 1793752821.368,
+            "durationMs": 833,
+            "result": "ok",
+            "observedAt": 1793752821.368,
+            "ageSeconds": 7.878999948501587
+          }
+        ],
+        "alerts": [
+          {
+            "startedAt": 1793752820.535,
+            "completedAt": 1793752820.537,
+            "durationMs": 2,
+            "result": "ok",
+            "observedAt": null,
+            "ageSeconds": null
+          }
+        ],
+        "health": [
+          {
+            "startedAt": 1793752820.535,
+            "completedAt": 1793752820.537,
+            "durationMs": 2,
+            "result": "ok",
+            "observedAt": 1793752820.536,
+            "ageSeconds": 8.710999965667725
+          }
+        ],
+        "slices": [
+          {
+            "startedAt": 1793752820.535,
+            "completedAt": 1793752820.537,
+            "durationMs": 2,
+            "result": "ok",
+            "observedAt": 1793752818.568,
+            "ageSeconds": 10.678999900817871
+          }
+        ],
+        "supplement": [
+          {
+            "startedAt": 1793752829.244,
+            "completedAt": 1793752829.245,
+            "durationMs": 1,
+            "result": "ok",
+            "observedAt": null,
+            "ageSeconds": null
+          }
+        ]
+      }
+    },
+    "collectionDiagnosticKeys": []
+  }
+]
