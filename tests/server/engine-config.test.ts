@@ -13,6 +13,7 @@ import { readEngineConfig, signedPoolOptions } from '../../src/server/engineConf
 const DEFAULTS = {
   signedPool: { enabled: false, maxConnections: 4 },
   makerFastPoll: true,
+  makerFastPollMs: 150,
   hedgeNotionalLowerBound: false,
 };
 
@@ -33,7 +34,7 @@ describe('readEngineConfig', () => {
   it('valid file -> every key honored, no warnings', () => {
     const file = '{"signedPool":{"enabled":true,"maxConnections":16},"makerFastPoll":false,"hedgeNotionalLowerBound":true}';
     expect(readEngineConfig(envWith(file))).toEqual({
-      config: { signedPool: { enabled: true, maxConnections: 16 }, makerFastPoll: false, hedgeNotionalLowerBound: true },
+      config: { ...DEFAULTS, signedPool: { enabled: true, maxConnections: 16 }, makerFastPoll: false, hedgeNotionalLowerBound: true },
       warnings: [],
     });
   });
@@ -58,11 +59,21 @@ describe('readEngineConfig', () => {
     ['signedPool not an object', { signedPool: true }, /signedPool/],
     ['makerFastPoll', { makerFastPoll: 'false' }, /makerFastPoll/],
     ['hedgeNotionalLowerBound', { hedgeNotionalLowerBound: 1 }, /hedgeNotionalLowerBound/],
+    ['makerFastPollMs below 150', { makerFastPollMs: 100 }, /makerFastPollMs/],
+    ['makerFastPollMs above 1000', { makerFastPollMs: 1001 }, /makerFastPollMs/],
+    ['makerFastPollMs fractional', { makerFastPollMs: 300.5 }, /makerFastPollMs/],
+    ['makerFastPollMs string', { makerFastPollMs: '500' }, /makerFastPollMs/],
     ['unknown key', { makerFastpoll: false }, /makerFastpoll/],
   ])('invalid %s -> that item default + warning', (_name, body, warning) => {
     const { config, warnings } = readEngineConfig(envWith(JSON.stringify(body)));
     expect(config).toEqual(DEFAULTS);
     expect(warnings).toEqual([expect.stringMatching(warning)]);
+  });
+
+  it.each([150, 500, 1000])('makerFastPollMs %i is accepted', ms => {
+    const { config, warnings } = readEngineConfig(envWith(JSON.stringify({ makerFastPollMs: ms })));
+    expect(config).toEqual({ ...DEFAULTS, makerFastPollMs: ms });
+    expect(warnings).toEqual([]);
   });
 
   it.each(['{not json', '[]', '"on"'])('unparseable or non-object file %j -> all defaults + warning', content => {

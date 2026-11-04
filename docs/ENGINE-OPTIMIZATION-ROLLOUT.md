@@ -76,6 +76,10 @@ window 的 safety/resources/queue/noNewErrors/confoundsCleared 审计仍全部�
 上述验收门禁（真实基线、四配置对照、最终连接数）仍未满足，入口存在不代表可以启用；
 连接数须以对照证据为准并写入验收记录后，才可另行授权启用。
 
+同一文件还有 Maker 挂单期间的快速轮询：`makerFastPoll`（默认 `true`）开关，
+`makerFastPollMs` 为挂单期间两轮之间的空闲间隔（150–1000 的整数毫秒，默认 150；
+无效时用默认值并告警）。例如 `{ "makerFastPollMs": 500 }`；改后需重启。
+
 ## 独立回退
 
 等待开关在首次订单观察与投影完成后读取一次；捕获之前的改动可影响当前 tick，

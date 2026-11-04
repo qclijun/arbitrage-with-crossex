@@ -11,6 +11,8 @@ export interface EngineConfig {
   signedPool: { enabled: boolean; maxConnections: number };
   /** Shorter tick while a maker is OPEN, so a fill is seen sooner. */
   makerFastPoll: boolean;
+  /** Idle gap (ms) between passes while a maker is OPEN; 150 = FAST_TICK_MS, 1000 = TICK_MS. */
+  makerFastPollMs: number;
   /** Maker-average lower bound for the hedge minNotional check, skipping the hedge book read. */
   hedgeNotionalLowerBound: boolean;
 }
@@ -19,6 +21,7 @@ export function readEngineConfig(envPath: string): { config: EngineConfig; warni
   const config: EngineConfig = {
     signedPool: { enabled: false, maxConnections: 4 },
     makerFastPoll: true,
+    makerFastPollMs: 150,
     hedgeNotionalLowerBound: false,
   };
   const warnings: string[] = [];
@@ -49,6 +52,10 @@ export function readEngineConfig(envPath: string): { config: EngineConfig; warni
     if (typeof v === 'boolean') config[key] = v;
     else if (v !== undefined) warnings.push(`${file}: ${key} must be true or false; using default ${config[key]}.`);
   }
+  const ms = raw.makerFastPollMs;
+  // Not below the tested FAST_TICK_MS (venue read load), not above TICK_MS (pointless).
+  if (Number.isInteger(ms) && (ms as number) >= 150 && (ms as number) <= 1000) config.makerFastPollMs = ms as number;
+  else if (ms !== undefined) warnings.push(`${file}: makerFastPollMs must be an integer 150-1000; using default ${config.makerFastPollMs}.`);
   return { config, warnings };
 }
 

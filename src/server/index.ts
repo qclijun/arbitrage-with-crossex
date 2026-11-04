@@ -177,6 +177,7 @@ let loopDeps: LoopDeps | undefined;
     store,
     hedgeNotionalLowerBound: engineConfig.hedgeNotionalLowerBound,
     makerFastPoll: engineConfig.makerFastPoll,
+    makerFastPollMs: engineConfig.makerFastPollMs,
     venue: gateVenue(getClients, fn => engineTransport.use(fn)),
     clock: { now: () => Date.now() },
     onFinish: () => telegramSync.requestSync('deal'),

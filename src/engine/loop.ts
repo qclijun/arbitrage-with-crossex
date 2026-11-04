@@ -35,6 +35,8 @@ export interface LoopDeps {
   hedgeNotionalLowerBound?: boolean;
   /** engine-config.json makerFastPoll (maker-fast-poll.ts; config default true); off when unset, e.g. in tests. */
   makerFastPoll?: boolean;
+  /** Idle gap while a maker is OPEN (engine-config.json makerFastPollMs); FAST_TICK_MS when unset. */
+  makerFastPollMs?: number;
   /** Diagnostic clock only; production defaults to performance.now(). */
   waitMonotonicNow?: () => number;
   observation?: EngineObservation;
@@ -868,6 +870,7 @@ export function startLoop(deps: LoopDeps, opts?: { signal?: AbortSignal }): { wa
     timer = null;
     running = true;
     let acted = false;
+    let makerOpen = false;
     // The loop's spine is fault-isolated end to end: a throw anywhere (listPairs
     // on a sick disk, a tick bug, even the alert insert itself) must never kill
     // the setTimeout chain — a silently-stopped reconciler with live orders on
@@ -876,7 +879,8 @@ export function startLoop(deps: LoopDeps, opts?: { signal?: AbortSignal }): { wa
       for (const pair of deps.store.listPairs({ activeOnly: true })) {
         try {
           const action = await tickPair(deps, pair.id);
-          if (action.type !== 'idle' || makerFastPoll(deps.makerFastPoll, deps.store, pair.id)) acted = true;
+          if (action.type !== 'idle') acted = true;
+          else if (makerFastPoll(deps.makerFastPoll, deps.store, pair.id)) makerOpen = true;
         } catch (err) {
           // A handler throw is a code bug: surface loudly, keep other pairs alive.
           try {
@@ -893,7 +897,7 @@ export function startLoop(deps: LoopDeps, opts?: { signal?: AbortSignal }): { wa
       console.error('[engine] loop pass failed', err);
     } finally {
       running = false;
-      const delay = wakeQueued ? 0 : acted ? tuning(deps).FAST_TICK_MS : tuning(deps).TICK_MS;
+      const delay = wakeQueued ? 0 : acted ? tuning(deps).FAST_TICK_MS : makerOpen ? deps.makerFastPollMs ?? tuning(deps).FAST_TICK_MS : tuning(deps).TICK_MS;
       wakeQueued = false;
       timer = setTimeout(run, delay);
     }
