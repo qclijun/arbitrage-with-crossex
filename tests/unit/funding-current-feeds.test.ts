@@ -7,24 +7,36 @@ const host = 'https://fapi.binance.com';
 const premium = (symbol: string) => ({ symbol, lastFundingRate: '0.0001', markPrice: '2000' });
 const contract = { venue: 'BINANCE', contractId: 'BTCUSDT', symbol: null,
   underlying: { id: 'BTC', evidence: 'proof' }, rateBasis: { id: 'per-settlement', evidence: 'proof' } };
+const addedRequests: string[] = [];
 
-beforeEach(() => nock.disableNetConnect());
+beforeEach(() => {
+  nock.disableNetConnect();
+  addedRequests.length = 0;
+  for (const symbol of ['SOLUSDT', 'XRPUSDT', 'DOGEUSDT']) {
+    nock(host).persist().get('/fapi/v1/premiumIndex').query({ symbol }).reply(200, () => {
+      addedRequests.push(symbol);
+      return premium(symbol);
+    });
+  }
+});
 afterEach(() => { nock.cleanAll(); nock.enableNetConnect(); });
 
 function success() {
   return nock(host)
     .get('/fapi/v1/premiumIndex').query({ symbol: 'BTCUSDT' }).reply(200, premium('BTCUSDT'))
     .get('/fapi/v1/premiumIndex').query({ symbol: 'ETHUSDT' }).reply(200, premium('ETHUSDT'))
-    .get('/fapi/v1/fundingInfo').reply(200, [{ symbol: 'ETHUSDT', fundingIntervalHours: 4 }, { symbol: 'SOLUSDT', fundingIntervalHours: 1 }]);
+    .get('/fapi/v1/fundingInfo').reply(200, [{ symbol: 'ETHUSDT', fundingIntervalHours: 4 }, { symbol: 'SOLUSDT', fundingIntervalHours: 1 }, { symbol: 'XRPUSDT', fundingIntervalHours: 2 }]);
 }
 
-it('requests only BTC/ETH rates and applies their actual interval metadata', async () => {
+it('requests only the five watched assets and applies their actual interval metadata', async () => {
   const scope = success();
   const rates = await FUNDING_FEEDS.BINANCE();
   expect(rates.map(({ contractId, intervalHours }) => ({ contractId, intervalHours }))).toEqual([
     { contractId: 'ETHUSDT', intervalHours: 4 }, { contractId: 'BTCUSDT', intervalHours: 8 },
+    { contractId: 'SOLUSDT', intervalHours: 1 }, { contractId: 'XRPUSDT', intervalHours: 2 }, { contractId: 'DOGEUSDT', intervalHours: 8 },
   ]);
   expect(scope.isDone()).toBe(true);
+  expect(addedRequests.sort()).toEqual(['DOGEUSDT', 'SOLUSDT', 'XRPUSDT']);
 });
 
 it('keeps safe endpoint/status failure evidence after recovery and never exposes upstream secrets', async () => {
@@ -103,7 +115,7 @@ it('retries a reset fundingInfo read once, and reports a second reset', async ()
     .get('/fapi/v1/premiumIndex').query({ symbol: 'BTCUSDT' }).reply(200, premium('BTCUSDT'))
     .get('/fapi/v1/fundingInfo').replyWithError(reset())
     .get('/fapi/v1/fundingInfo').reply(200, []);
-  expect(await FUNDING_FEEDS.BINANCE()).toHaveLength(2);
+  expect(await FUNDING_FEEDS.BINANCE()).toHaveLength(5);
   expect(scope.isDone()).toBe(true);
 
   nock(host)

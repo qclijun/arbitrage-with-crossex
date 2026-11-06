@@ -7,7 +7,7 @@ const BYBIT_SPEC = 'https://www.bybit.com/en/learn/trading/trade-usdt-perpetual-
 const GATE_SPEC = 'https://www.gate.com/help/futures/perpetual/22147/calculation-of-position-value';
 const LIGHTER_SPEC = 'https://docs.lighter.xyz/trading/contract-specifications';
 // Reviewed 2026-10-30. Each exact product needs BOTH a venue economic-asset
-// reference (named Bitcoin/Ethereum, linked to its project) and product/unit
+// reference (named underlying, linked to its project) and product/unit
 // evidence corroborated with today's native instrument description.
 const ECONOMIC_PROOFS: Record<string, EconomicProof> = {
   // Native HyperCore only: one unit of the underlying spot asset, USDC settlement.
@@ -24,6 +24,25 @@ const ECONOMIC_PROOFS: Record<string, EconomicProof> = {
   'GATE:ETH_USDT': { id: 'ETH', name: 'Ethereum', asset: 'https://www.gate.com/price/ethereum-eth', product: GATE_SPEC },
   'LIGHTER:BTC': { id: 'BTC', name: 'Bitcoin', asset: 'https://app.lighter.xyz/trade/BTC', product: LIGHTER_SPEC },
   'LIGHTER:ETH': { id: 'ETH', name: 'Ethereum', asset: 'https://app.lighter.xyz/trade/ETH', product: LIGHTER_SPEC },
+  // Reviewed 2026-11-06: exact native products; no wrapped, multiplier or HIP-3 aliases.
+  'BINANCE:SOLUSDT': { id: 'SOL', name: 'Solana', asset: 'https://www.binance.com/en/price/solana', product: BINANCE_SPEC },
+  'BYBIT:SOLUSDT': { id: 'SOL', name: 'Solana', asset: 'https://www.bybit.com/en/coin-price/solana/', product: BYBIT_SPEC },
+  'OKX:SOL-USDT-SWAP': { id: 'SOL', name: 'Solana', asset: 'https://www.okx.com/price/solana-sol', product: OKX_SPEC },
+  'GATE:SOL_USDT': { id: 'SOL', name: 'Solana', asset: 'https://www.gate.com/price/solana-sol', product: GATE_SPEC },
+  'HYPERLIQUID:SOL': { id: 'SOL', name: 'Solana', asset: 'https://app.hyperliquid.xyz/trade/SOL', product: HL_SPEC },
+  'LIGHTER:SOL': { id: 'SOL', name: 'Solana', asset: 'https://app.lighter.xyz/trade/SOL', product: LIGHTER_SPEC },
+  'BINANCE:XRPUSDT': { id: 'XRP', name: 'XRP', asset: 'https://www.binance.com/en/price/xrp', product: BINANCE_SPEC },
+  'BYBIT:XRPUSDT': { id: 'XRP', name: 'XRP', asset: 'https://www.bybit.com/en/coin-price/ripple/', product: BYBIT_SPEC },
+  'OKX:XRP-USDT-SWAP': { id: 'XRP', name: 'XRP', asset: 'https://www.okx.com/price/xrp-xrp', product: OKX_SPEC },
+  'GATE:XRP_USDT': { id: 'XRP', name: 'XRP', asset: 'https://www.gate.com/price/xrp-xrp', product: GATE_SPEC },
+  'HYPERLIQUID:XRP': { id: 'XRP', name: 'XRP', asset: 'https://app.hyperliquid.xyz/trade/XRP', product: HL_SPEC },
+  'LIGHTER:XRP': { id: 'XRP', name: 'XRP', asset: 'https://app.lighter.xyz/trade/XRP', product: LIGHTER_SPEC },
+  'BINANCE:DOGEUSDT': { id: 'DOGE', name: 'Dogecoin', asset: 'https://www.binance.com/en/price/dogecoin', product: BINANCE_SPEC },
+  'BYBIT:DOGEUSDT': { id: 'DOGE', name: 'Dogecoin', asset: 'https://www.bybit.com/en/coin-price/dogecoin/', product: BYBIT_SPEC },
+  'OKX:DOGE-USDT-SWAP': { id: 'DOGE', name: 'Dogecoin', asset: 'https://www.okx.com/price/dogecoin-doge', product: OKX_SPEC },
+  'GATE:DOGE_USDT': { id: 'DOGE', name: 'Dogecoin', asset: 'https://www.gate.com/price/dogecoin-doge', product: GATE_SPEC },
+  'HYPERLIQUID:DOGE': { id: 'DOGE', name: 'Dogecoin', asset: 'https://app.hyperliquid.xyz/trade/DOGE', product: HL_SPEC },
+  'LIGHTER:DOGE': { id: 'DOGE', name: 'Dogecoin', asset: 'https://app.lighter.xyz/trade/DOGE', product: LIGHTER_SPEC },
 };
 const FUNDING_SPECS: Record<string, string> = {
   BINANCE: 'https://www.binance.com/en/support/faq/detail/360033525031',

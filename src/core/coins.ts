@@ -14,4 +14,4 @@ export function isSupportedCoin(base: string): boolean {
  * lists. Every other asset's contracts are left out, so the history refresher
  * stays inside venue rate limits. Extend here.
  */
-export const FUNDING_ASSETS: readonly string[] = ['ETH', 'BTC'];
+export const FUNDING_ASSETS: readonly string[] = ['ETH', 'BTC', 'SOL', 'XRP', 'DOGE'];

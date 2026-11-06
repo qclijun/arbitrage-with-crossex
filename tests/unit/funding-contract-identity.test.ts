@@ -66,3 +66,21 @@ it('rejects HL BTC with a non-native settlement unit rather than reusing a ticke
   expect(result.listings).toEqual([]);
   expect(result.rejected[0]?.reason).toBe('native-contract-unverified');
 });
+
+
+it.each(['SOL', 'XRP', 'DOGE'])('proves exact reviewed %s contracts without merging funding notional bases', (asset) => {
+  const products = [
+    ['BINANCE', `${asset}USDT`, 'USDT', 'linear-mark-notional-fraction'],
+    ['BYBIT', `${asset}USDT`, 'USDT', 'linear-mark-notional-fraction'],
+    ['OKX', `${asset}-USDT-SWAP`, 'USDT', 'linear-mark-notional-fraction'],
+    ['GATE', `${asset}_USDT`, 'USDT', 'linear-mark-notional-fraction'],
+    ['HYPERLIQUID', asset, 'USDC', 'linear-oracle-notional-fraction'],
+    ['LIGHTER', asset, 'USDC', 'linear-index-notional-fraction'],
+  ];
+  for (const [venue, contractId, quote, basis] of products) {
+    const result = mapFundingContracts([rule(`${venue}_FUTURE_${asset}_${quote}`)],
+      [{ ...btc, venue: venue!, base: asset, contractId: contractId!, quote: quote! }]);
+    expect(result.rejected).toEqual([]);
+    expect(result.listings).toMatchObject([{ underlying: { id: asset }, rateBasis: { id: basis } }]);
+  }
+});
