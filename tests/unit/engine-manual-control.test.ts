@@ -17,6 +17,7 @@
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { commands } from '../../src/engine/loop';
+import { TUNING } from '../../src/engine/types';
 import { A_CONTRACT, B_CONTRACT, mkWorld, assertInvariants, type World } from './engine-sim';
 
 /** Step n ticks, checking venue-truth invariants after every one. */
@@ -66,7 +67,7 @@ describe('manual pin outranks the auto-reprice loop', () => {
     const callsBefore = w.venue.bestQuoteCalls.length;
 
     // The book runs AWAY — far more than the two-tick lag threshold, and with
-    // the 15 s interval gate long cleared. If automation could reverse the user
+    // the reprice interval gate long cleared. If automation could reverse the user
     // this is exactly when it would.
     setBook(w, '2600', '2600.2');
     w.clock.advance(10 * 60_000);
@@ -103,7 +104,7 @@ describe('manual pin outranks the auto-reprice loop', () => {
     // Auto-follow is genuinely live again: the book moves two ticks and the
     // loop consumes exactly one cycle.
     setBook(w, '2500.2', '2500.4');
-    w.clock.advance(20_000);
+    w.clock.advance(TUNING.REPRICE_MIN_INTERVAL_MS + 5_000);
     await stepChecked(w, 3);
     expect(w.store.getPair(w.pairId)!.repriceCount).toBe(1);
     expect(w.venue.liveOrder(A_CONTRACT)!.price).toBe('2500.2');

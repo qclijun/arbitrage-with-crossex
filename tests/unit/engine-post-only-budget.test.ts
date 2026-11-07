@@ -104,7 +104,7 @@ describe('the post-only budget is independent of the other two budgets', () => {
   it('exhausting the reprice quota consumes none of the post-only budget', async () => {
     // Single leg (no hedge obligation) to isolate the reprice cap; the book moves
     // two ticks per cycle so every cycle is owed — exactly ticket 02's cap setup.
-    const w = bestWorld({ target: '0.3', b: null, deadlineInMs: 30 * 60_000 });
+    const w = bestWorld({ target: '0.3', b: null, deadlineInMs: 60 * 60_000 });
     setBook(w, '2500', '2500.2');
     await stepChecked(w);
     let bidTenths = 25000;
@@ -112,7 +112,7 @@ describe('the post-only budget is independent of the other two budgets', () => {
       bidTenths += 2; // +0.2 = two ticks of lag
       const bid = (bidTenths / 10).toFixed(1);
       setBook(w, bid, (bidTenths / 10 + 0.2).toFixed(1));
-      w.clock.advance(16_000); // clear the 15s gate
+      w.clock.advance(TUNING.REPRICE_MIN_INTERVAL_MS + 1_000); // clear the interval gate
       await stepChecked(w, 3);
     }
     const pair = w.store.getPair(w.pairId)!;
@@ -305,7 +305,7 @@ describe('non-rejects consume no post-only budget', () => {
     setBook(w, '2500', '2500.2');
     await stepChecked(w);
     setBook(w, '2500.2', '2500.4'); // two ticks behind
-    w.clock.advance(15_000);
+    w.clock.advance(TUNING.REPRICE_MIN_INTERVAL_MS);
     await stepChecked(w, 3); // one reprice cycle consumed
     const pair = w.store.getPair(w.pairId)!;
     expect(pair.repriceCount).toBe(1);

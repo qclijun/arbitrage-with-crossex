@@ -117,7 +117,7 @@ describe('book outage: graded by DURATION, never by its position in a reprice cy
   async function runOrdering(kind: 'inside-cycle' | 'between-cycles'): Promise<Timeline> {
     const w = bestWorld({ deadlineInMs: 30 * 60_000 });
     const makerText = await placeMaker(w, '2500', '2500.2'); // at the best bid
-    w.clock.advance(16_000); // clear the 15 s reprice gate
+    w.clock.advance(TUNING.REPRICE_MIN_INTERVAL_MS + 1_000); // clear the reprice interval gate
 
     if (kind === 'inside-cycle') {
       setBook(w, '2500.2', '2500.4'); // two ticks of lag → a reprice cycle begins
@@ -214,7 +214,7 @@ describe('book outage: recovery is the loop, with no recovery state', () => {
   it('resumes the SAME deal and RE-COMPUTES the quote when valid data returns before the deadline', async () => {
     const w = bestWorld({ deadlineInMs: 30 * 60_000 });
     const makerText = await placeMaker(w, '2499.9', '2500.1');
-    w.clock.advance(16_000);
+    w.clock.advance(TUNING.REPRICE_MIN_INTERVAL_MS + 1_000);
 
     w.venue.bookReadsFail = true;
     await stepChecked(w, 10); // a short outage — the maker is preserved
@@ -347,7 +347,7 @@ describe('book outage: an outage AFTER a cancel was already initiated', () => {
   it('never resurrects the original order — confirm the cancel, wait for a valid quote, then replace', async () => {
     const w = bestWorld({ deadlineInMs: 30 * 60_000 });
     const original = await placeMaker(w, '2500', '2500.2');
-    w.clock.advance(16_000);
+    w.clock.advance(TUNING.REPRICE_MIN_INTERVAL_MS + 1_000);
     setBook(w, '2500.2', '2500.4'); // two ticks of lag → a reprice cycle begins
 
     w.venue.cancelsFail = true; // the cancel is initiated but cannot be confirmed
@@ -409,7 +409,7 @@ describe('book outage: the pause consumes the ONE shared availability predicate'
   it('pauses on a ONE-SIDED book — a legal book object that is not quotable', async () => {
     const w = bestWorld({ deadlineInMs: 30 * 60_000 });
     const makerText = await placeMaker(w, '2500', '2500.2');
-    w.clock.advance(16_000);
+    w.clock.advance(TUNING.REPRICE_MIN_INTERVAL_MS + 1_000);
     setBook(w, '2500', null); // one-sided: a legal `NormalizedBook`, never quotable
     await stepChecked(w, 2);
     expect(w.store.getPair(w.pairId)!.bookOutageStartedAt).toBeGreaterThan(0);
@@ -420,7 +420,7 @@ describe('book outage: the pause consumes the ONE shared availability predicate'
   it('pauses on a CROSSED book — the other shape the shared predicate rejects', async () => {
     const w = bestWorld({ deadlineInMs: 30 * 60_000 });
     const makerText = await placeMaker(w, '2500', '2500.2');
-    w.clock.advance(16_000);
+    w.clock.advance(TUNING.REPRICE_MIN_INTERVAL_MS + 1_000);
     setBook(w, '2500.4', '2500.2'); // crossed: ask < bid (the pre-change mid helper had NO check)
     await stepChecked(w, 2);
     expect(w.store.getPair(w.pairId)!.bookOutageStartedAt).toBeGreaterThan(0);

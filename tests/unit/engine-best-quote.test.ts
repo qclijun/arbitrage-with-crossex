@@ -127,12 +127,12 @@ describe("'best' bounded auto-reprice — boundaries through the full loop", () 
     const maker = w.venue.liveOrder(A_CONTRACT)!;
     expect(maker.price).toBe('2500');
     setBook(w, '2500.1', '2500.3'); // one tick behind
-    await stepChecked(w, 20); // well past 15s
+    await stepChecked(w, 20); // many ticks, no reprice
     expect(w.venue.liveOrder(A_CONTRACT)!.clientText).toBe(maker.clientText); // same order
     expect(w.store.getPair(w.pairId)!.repriceCount).toBe(0);
   });
 
-  it('DOES reprice at exactly two ticks of lag once 15s have passed', async () => {
+  it('DOES reprice at exactly two ticks of lag once the 60s interval has passed', async () => {
     const w = bestWorld();
     setBook(w, '2500', '2500.2');
     await stepChecked(w); // place at 2500
@@ -143,7 +143,7 @@ describe("'best' bounded auto-reprice — boundaries through the full loop", () 
     expect(w.venue.liveOrder(A_CONTRACT)!.clientText).toBe(first);
     expect(w.store.getPair(w.pairId)!.repriceCount).toBe(0);
 
-    w.clock.advance(15_000); // clear the 15s gate
+    w.clock.advance(TUNING.REPRICE_MIN_INTERVAL_MS); // clear the interval gate
     await stepChecked(w, 3); // cancel → confirm → re-place
     const after = w.store.getPair(w.pairId)!;
     expect(after.repriceCount).toBe(1);
@@ -152,7 +152,7 @@ describe("'best' bounded auto-reprice — boundaries through the full loop", () 
     expect(repl.price).toBe('2500.2'); // re-quoted at the new best bid
   });
 
-  it('does NOT reprice before 15s even with a large lag', async () => {
+  it('does NOT reprice before 60s even with a large lag', async () => {
     const w = bestWorld();
     setBook(w, '2500', '2500.2');
     await stepChecked(w);
@@ -161,6 +161,33 @@ describe("'best' bounded auto-reprice — boundaries through the full loop", () 
     for (let i = 0; i < 14; i++) await stepChecked(w); // t reaches 14s
     expect(w.venue.liveOrder(A_CONTRACT)!.clientText).toBe(first);
     expect(w.store.getPair(w.pairId)!.repriceCount).toBe(0);
+  });
+
+  it('HL ETH ~2240 (tick 0.01): lag counts real 0.1 levels and waits the full 60s interval', async () => {
+    const w = mkWorld({ pricePolicy: 'best', a: { tick: '0.01', side: 'BUY' } });
+    setBook(w, '2240', '2240.1');
+    await stepChecked(w); // place at 2240
+    const first = w.venue.liveOrder(A_CONTRACT)!.clientText;
+
+    setBook(w, '2240.1', '2240.2'); // one real level (ten recorded ticks) behind
+    w.clock.advance(TUNING.REPRICE_MIN_INTERVAL_MS);
+    await stepChecked(w, 5);
+    expect(w.venue.liveOrder(A_CONTRACT)!.clientText).toBe(first);
+
+    // Fresh deal for the interval boundary: two levels behind, just under 60s.
+    const v = mkWorld({ pricePolicy: 'best', a: { tick: '0.01', side: 'BUY' } });
+    v.venue.books.set(A_CONTRACT, { bid: '2240', ask: '2240.1' });
+    const p0 = v.clock.now();
+    await stepChecked(v);
+    const placed = v.venue.liveOrder(A_CONTRACT)!.clientText;
+    v.venue.books.set(A_CONTRACT, { bid: '2240.2', ask: '2240.3' });
+    v.clock.advance(p0 + TUNING.REPRICE_MIN_INTERVAL_MS - 1 - v.clock.now());
+    await stepChecked(v); // t = 59.999s since placement
+    expect(v.venue.liveOrder(A_CONTRACT)!.clientText).toBe(placed);
+    expect(v.store.getPair(v.pairId)!.repriceCount).toBe(0);
+    await stepChecked(v, 3); // past 60s: cancel → confirm → re-place
+    expect(v.store.getPair(v.pairId)!.repriceCount).toBe(1);
+    expect(v.venue.liveOrder(A_CONTRACT)!.price).toBe('2240.2');
   });
 
   it('NEVER cancels a quote that is at or more aggressive than the best', async () => {
@@ -185,7 +212,7 @@ describe("'best' bounded auto-reprice — boundaries through the full loop", () 
     await stepChecked(w);
     expect(w.venue.liveOrder(A_CONTRACT)!.price).toBe('61717');
     const first = w.venue.liveOrder(A_CONTRACT)!.clientText;
-    await stepChecked(w, 30); // many ticks, well past 15s
+    await stepChecked(w, 30); // many ticks
     expect(w.venue.liveOrder(A_CONTRACT)!.clientText).toBe(first);
     expect(w.store.getPair(w.pairId)!.repriceCount).toBe(0);
   });
@@ -198,7 +225,7 @@ describe("'best' reprice cycle — cancel-then-replace and fill reconciliation",
     await stepChecked(w);
     const first = w.venue.liveOrder(A_CONTRACT)!.clientText;
     setBook(w, '2500.2', '2500.4');
-    w.clock.advance(15_000);
+    w.clock.advance(TUNING.REPRICE_MIN_INTERVAL_MS);
     await stepChecked(w); // cancels the old order
     expect(w.venue.orders.get(first)!.rawStatus).toBe('CANCELLED');
     expect(w.venue.liveOrder(A_CONTRACT)).toBeUndefined(); // no replacement yet
@@ -211,7 +238,7 @@ describe("'best' reprice cycle — cancel-then-replace and fill reconciliation",
     setBook(w, '2500', '2500.2');
     await stepChecked(w);
     setBook(w, '2500.2', '2500.4');
-    w.clock.advance(15_000);
+    w.clock.advance(TUNING.REPRICE_MIN_INTERVAL_MS);
     w.venue.nextCancelRace.push(0.5); // half the remaining fills as the cancel lands
     await stepChecked(w, 4);
 
@@ -257,7 +284,7 @@ describe("'best' reprice quota — monotone, capped, never consumed by non-repri
     setBook(w, '2500', '2500.2');
     await stepChecked(w);
     setBook(w, '2500.2', '2500.4'); // a lag exists...
-    w.clock.advance(15_000);
+    w.clock.advance(TUNING.REPRICE_MIN_INTERVAL_MS);
     setBook(w, '2500.2', null); // ...but the book is now one-sided
     await stepChecked(w, 5);
     expect(w.store.getPair(w.pairId)!.repriceCount).toBe(0);
@@ -275,7 +302,7 @@ describe("'best' reprice quota — monotone, capped, never consumed by non-repri
     setBook(w, '2500', '2500.2');
     await stepChecked(w);
     setBook(w, '2500.2', '2500.4');
-    w.clock.advance(15_000);
+    w.clock.advance(TUNING.REPRICE_MIN_INTERVAL_MS);
     await stepChecked(w, 3); // one reprice consumed
     expect(w.store.getPair(w.pairId)!.repriceCount).toBe(1);
     const maker = w.venue.liveOrder(A_CONTRACT)!;
@@ -287,7 +314,7 @@ describe("'best' reprice quota — monotone, capped, never consumed by non-repri
   it('caps at 20 cycles and, once exhausted, keeps the last quote live without converting', async () => {
     // Single leg (no hedge obligation) to isolate the reprice cap; the book moves
     // two ticks each cycle so a reprice is always owed.
-    const w = bestWorld({ target: '0.3', b: null, deadlineInMs: 30 * 60_000 });
+    const w = bestWorld({ target: '0.3', b: null, deadlineInMs: 60 * 60_000 });
     setBook(w, '2500', '2500.2');
     await stepChecked(w);
     let bidTenths = 25000; // 2500.0
@@ -295,7 +322,7 @@ describe("'best' reprice quota — monotone, capped, never consumed by non-repri
       bidTenths += 2; // +0.2 = two ticks
       const bid = (bidTenths / 10).toFixed(1);
       setBook(w, bid, (bidTenths / 10 + 0.2).toFixed(1));
-      w.clock.advance(16_000); // clear the 15s gate
+      w.clock.advance(TUNING.REPRICE_MIN_INTERVAL_MS + 1_000); // clear the interval gate
       await stepChecked(w, 3);
     }
     const pair = w.store.getPair(w.pairId)!;
@@ -314,7 +341,7 @@ describe("'best' reprice facts survive a restart", () => {
       setBook(w, '2500', '2500.2');
       await stepChecked(w);
       setBook(w, '2500.2', '2500.4');
-      w.clock.advance(15_000);
+      w.clock.advance(TUNING.REPRICE_MIN_INTERVAL_MS);
       await stepChecked(w, 3);
       const p = w.store.getPair(w.pairId)!;
       expect(p.repriceCount).toBe(1);
@@ -338,7 +365,7 @@ describe("'best' crash-injection at the cancel commit boundary", () => {
     setBook(w, '2500', '2500.2');
     await stepChecked(w);
     setBook(w, '2500.2', '2500.4');
-    w.clock.advance(15_000);
+    w.clock.advance(TUNING.REPRICE_MIN_INTERVAL_MS);
     w.venue.nextCancelRace.push(0.5);
     const update = w.store.updatePair.bind(w.store);
     const failure = vi.spyOn(w.store, 'updatePair').mockImplementation((id, patch) => {
@@ -366,7 +393,7 @@ describe("'best' crash-injection at the cancel commit boundary", () => {
     await stepChecked(w);
     const first = w.venue.liveOrder(A_CONTRACT)!.clientText;
     setBook(w, '2500.2', '2500.4');
-    w.clock.advance(15_000);
+    w.clock.advance(TUNING.REPRICE_MIN_INTERVAL_MS);
     const cancel = w.venue.cancel.bind(w.venue);
     w.venue.cancelsFail = true;
     const wire = vi.spyOn(w.venue, 'cancel').mockImplementation((ref) => {
@@ -402,7 +429,7 @@ describe("'best' crash-injection at the cancel commit boundary", () => {
     await stepChecked(w); // place
     const first = w.venue.liveOrder(A_CONTRACT)!.clientText;
     setBook(w, '2500.2', '2500.4');
-    w.clock.advance(15_000);
+    w.clock.advance(TUNING.REPRICE_MIN_INTERVAL_MS);
 
     w.venue.cancelsFail = true;
     crashNext = true; // abort after initiation + commit, before processing the unknown outcome
@@ -478,7 +505,7 @@ describe("'best' reprice quota is not double-counted on an unknown or retried ca
     await stepChecked(w);
     const first = w.venue.liveOrder(A_CONTRACT)!.clientText;
     setBook(w, '2500.2', '2500.4');
-    w.clock.advance(15_000);
+    w.clock.advance(TUNING.REPRICE_MIN_INTERVAL_MS);
 
     w.venue.cancelsFail = true; // the venue cannot confirm the cancel
     await stepChecked(w, 6); // the reprice cancel is initiated, then retried repeatedly
@@ -516,7 +543,7 @@ describe("'best' reprice quota is not double-counted on an unknown or retried ca
       now: w.clock.now(),
     });
     setBook(w, '2500.2', '2500.4'); // a lag exists, but the freeze takes priority
-    w.clock.advance(15_000);
+    w.clock.advance(TUNING.REPRICE_MIN_INTERVAL_MS);
     await stepChecked(w, 2);
     expect(w.store.getPair(w.pairId)!.repriceCount).toBe(0);
     // The maker was canceled (venue-side) by the freeze-evasion cancel.

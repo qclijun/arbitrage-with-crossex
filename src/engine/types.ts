@@ -83,7 +83,7 @@ export interface PairRow {
    * attempts (a reject is instant death, so N in a row means N quotes refused
    * without resting once). Defaults to 0 for a legacy row. */
   postOnlyRejects: number;
-  /** Wall-clock ms of the last maker PLACEMENT — the 15 s minimum-interval gate.
+  /** Wall-clock ms of the last maker PLACEMENT — the 60 s minimum-interval gate.
    * A DISTINCT fact from `makerNotBefore` (the old reject backoff); using
    * "time since last reprice" instead would re-price the instant a short stall
    * ends and produce jitter. 0 means "never placed". */
@@ -370,7 +370,7 @@ export const TUNING: Tuning = {
   MAX_CLIP: '1000000000', // effectively uncapped by default; pairs may be created with less
   READ_FAIL_ALERT: 5,
   REPRICE_LAG_TICKS: 2,
-  REPRICE_MIN_INTERVAL_MS: 15_000,
+  REPRICE_MIN_INTERVAL_MS: 60_000,
   MAX_REPRICE_CYCLES: 20,
   MAX_POST_ONLY_REJECTS: 20,
   BOOK_OUTAGE_CANCEL_MS: 30_000,

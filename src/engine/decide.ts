@@ -6,7 +6,7 @@
  */
 import { roundToStep, sigFigsDirectional, stripZeros } from '../core/numbers';
 import { leverageAction } from './leverage';
-import { fx, fxCeilToStep, fxFloorToStep, fxMax, fxMin, fxMul, fxStr, FX_ZERO, type Fx } from './fx';
+import { fx, fxCeilToStep, fxFloorToStep, fxMax, fxMin, fxMul, fxStr, FX_DECIMALS, FX_ZERO, type Fx } from './fx';
 import {
   TUNING,
   type Action,
@@ -15,7 +15,6 @@ import {
   type PairRow,
   type Projection,
   type Report,
-  type Side,
 } from './types';
 
 /** A close reason counts as a post-only rejection (requote), not a user STOP. */
@@ -119,23 +118,40 @@ export interface DecideCtx {
 }
 
 /**
- * How many whole TICKS a resting quote has fallen BEHIND the current same-side
- * best — the `'best'` lag metric. BUY lags when its price is below the best bid,
- * SELL when above the best ask; a quote AT the best or more aggressive is 0.
- * The difference is floored to whole ticks so "at least two ticks" is exact.
+ * How many whole PRICE LEVELS a resting quote has fallen BEHIND the current
+ * same-side best — the `'best'` lag metric. A level is the recorded tick, or on
+ * Hyperliquid the real 5-sig-fig step at the best (see priceLevel). BUY lags when
+ * its price is below the best bid, SELL when above the best ask; a quote AT the
+ * best or more aggressive is 0. Floored to whole levels so "at least two" is exact.
  *
- * BOTH inputs MUST already be FORMATTED prices in the same tick grid. Comparing
+ * BOTH inputs MUST already be FORMATTED prices in the same grid. Comparing
  * a raw book price against a formatted resting price is the trap this metric
  * exists to avoid: Hyperliquid's five-significant-figure truncation can give up
  * several ticks at large magnitudes, so an unformatted best would leave a
  * correctly-quoted maker permanently "behind" — an infinite re-place loop.
  */
-export function lagTicks(resting: string, best: string, tick: string, side: Side): number {
-  const step = fx(tick);
+export function lagTicks(resting: string, best: string, leg: Pick<LegSpec, 'contract' | 'tick' | 'side'>): number {
+  const step = priceLevel(best, leg);
   if (step <= 0n) return 0;
-  const diff = side === 'BUY' ? fx(best) - fx(resting) : fx(resting) - fx(best);
+  const diff = leg.side === 'BUY' ? fx(best) - fx(resting) : fx(resting) - fx(best);
   if (diff <= 0n) return 0; // at the best, or more aggressive — never chase
   return Number(diff / step);
+}
+
+/** The smallest placeable price step at `price`: the recorded tick, or on
+ * Hyperliquid the coarser of that and the 5-significant-figure step (ETH ~2240
+ * records 0.01 but can only move by 0.1). Measured on the best-price side, so a
+ * move across a power of ten (9999.9 → 10000) uses the step at the best. */
+function priceLevel(price: string, leg: Pick<LegSpec, 'contract' | 'tick'>): Fx {
+  const tick = fx(leg.tick);
+  if (!leg.contract.startsWith('HYPERLIQUID_')) return tick;
+  // Digits before the point (or minus leading fraction zeros), read from the string:
+  // sigFigsDirectional's ceil(log10) gives 0.1 at exactly 10000, where the step is 1.
+  const [int, frac = ''] = price.split('.');
+  const lead = int.replace(/^0+/, '').length || -/^0*/.exec(frac)![0].length;
+  const pow = FX_DECIMALS + lead - 5;
+  const sig = pow >= 0 ? 10n ** BigInt(pow) : 0n;
+  return sig > tick ? sig : tick;
 }
 
 /** Marketable-limit price for a banded clip: ref·(1 ± bandBp/10000),
@@ -472,7 +488,7 @@ function decideCore(pair: PairRow, p: Projection, now: number, ctx: DecideCtx, d
             return { type: 'cancel', order: m };
           }
           if (m.price !== null && ctx.bestA !== null) {
-            const lag = lagTicks(m.price, ctx.bestA, pair.a.tick, pair.a.side);
+            const lag = lagTicks(m.price, ctx.bestA, pair.a);
             if (
               lag >= TUNING.REPRICE_LAG_TICKS &&
               now - pair.lastMakerPlacementAt >= TUNING.REPRICE_MIN_INTERVAL_MS &&

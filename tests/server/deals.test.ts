@@ -193,9 +193,9 @@ describe('POST /api/deals', () => {
     expect(maker.tif).toBe('poc');
     expect(maker.price).toBe('2500');
 
-    // The book moves two ticks; after the 15s placement gate the loop reprices.
+    // The book moves two ticks; after the placement interval gate the loop reprices.
     w.venue.books.set(A_CONTRACT, { bid: '2500.2', ask: '2500.4' });
-    w.clock.advance(15_000);
+    w.clock.advance(TUNING.REPRICE_MIN_INTERVAL_MS);
     for (let i = 0; i < 4; i++) {
       await tickPair(w.loop, 'deal-000001');
       w.clock.advance(1000);
@@ -1382,9 +1382,9 @@ describe('deal view progress (ticket 07)', () => {
     await tickPair(w.loop, w.id); // posts at the bare best
     expect((await viewOf(w.id)).progress.reprice).toMatchObject({ used: 0 });
 
-    // The book moves two ticks; after the 15 s placement gate the loop reprices.
+    // The book moves two ticks; after the placement interval gate the loop reprices.
     w.venue.books.set(A_CONTRACT, { bid: '2500.2', ask: '2500.4' });
-    w.clock.advance(15_000);
+    w.clock.advance(TUNING.REPRICE_MIN_INTERVAL_MS);
     for (let i = 0; i < 4; i++) {
       await tickPair(w.loop, w.id);
       w.clock.advance(1000);

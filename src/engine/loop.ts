@@ -423,7 +423,7 @@ async function performPlace(
     quantity: o.qty, cumulative: o.cumQty });
   // Maker placements update the price intent: "maker price ≠ intent" is exactly
   // the re-peg trigger, so the intent must track what we actually placed. The
-  // PLACEMENT TIME is recorded here too — it is the clock the 15 s reprice
+  // PLACEMENT TIME is recorded here too — it is the clock the 60 s reprice
   // interval is measured from (a distinct fact from `makerNotBefore`, the old
   // reject backoff). Committed write-ahead with the reservation, before the
   // wire call: a crash before the send still consumed the interval.
