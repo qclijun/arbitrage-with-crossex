@@ -6,7 +6,7 @@ Data status: VALID
 
 ## Assumptions
 
-{"notionalUsd": 10000, "top": 10, "entryMode": "maker-hedge", "borosEntry": "market", "primaryExitMode": "close", "maxAgeSeconds": 180, "maxSkewSeconds": 120, "clientRebatesAdded": false, "feeEvidence": "API without assumption warning", "maxMarketAgeSeconds": 180, "maxStaticAgeSeconds": 600, "skewBasis": "marketData", "maxFriction": 0.4, "minProfitRatio": 0.001, "minProfitUsd": 10.0}
+{"notionalUsd": 10000, "top": 10, "entryMode": "maker-hedge", "borosEntry": "market", "primaryExitMode": "close", "maxAgeSeconds": 180, "maxSkewSeconds": 120, "clientRebatesAdded": false, "feeEvidence": "API without assumption warning", "maxMarketAgeSeconds": 180, "maxStaticAgeSeconds": 600, "skewBasis": "marketData", "minProfitRatio": 0.001, "minProfitUsd": 10.0}
 
 ## Freshness evidence
 
@@ -17,7 +17,7 @@ Data status: VALID
 
 ## Close admission thresholds
 
-Friction < 40.00%; minimum net profit $10.00 (must be strictly exceeded; 0.10% of per-leg notional).
+Minimum net profit $10.00 (must be strictly exceeded; 0.10% of per-leg notional). Friction is reference only; no maximum is applied.
 
 ## Top candidates
 

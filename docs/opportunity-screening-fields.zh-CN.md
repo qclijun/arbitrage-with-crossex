@@ -42,9 +42,9 @@
 | 字段 | 含义 |
 | --- | --- |
 | `grossProfitUsd` | `grossSpreadApr × notionalUsd × secondsToMaturity / (365 × 86400)`；按中间利差计算的到期毛利润，未扣 Boros 盘口冲击和模型费用，不能用净利润加总成本替代。 |
-| `friction` | `costs.totalUsd / grossProfitUsd`，JSON 为小数比例，0.4 = 40%。默认要求严格小于 0.4。毛利润非正时无定义，保存 `null`，该 close 被正常过滤。 |
+| `friction` | `costs.totalUsd / grossProfitUsd`，JSON 为小数比例，0.4 = 40%。仅作参考，不设比例上限。毛利润非正时无定义，保存 `null`，该 close 仍因毛利润非正被正常过滤。 |
 
-另要求 `estProfitUsd > notionalUsd × minProfitRatio`，默认比例 0.001（0.1%）；每腿名义 $10,000 时净利润须严格大于 $10。两条门槛可配置，完整规则见[筛选说明](OPPORTUNITY-SCREENING.zh-CN.md#5-close-准入门槛与滚仓对照)。
+最低净利润仍要求 `estProfitUsd > notionalUsd × minProfitRatio`，默认比例 0.001（0.1%）；每腿名义 $10,000 时净利润须严格大于 $10。该比例可配置，完整规则见[筛选说明](OPPORTUNITY-SCREENING.zh-CN.md#5-close-准入门槛与滚仓对照)。
 
 ## 字段之间的关系
 

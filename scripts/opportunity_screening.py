@@ -314,8 +314,6 @@ def normalize(envelope, mode, args, now):
                 filters = []
                 if gross_profit <= 0:
                     filters.append('gross profit is not positive; friction is undefined')
-                elif friction >= args.max_friction:
-                    filters.append('friction is not below the configured maximum')
                 if pair['estProfitUsd'] <= args.min_profit_usd:
                     filters.append('net profit is not above the configured minimum')
                 if filters:
@@ -348,8 +346,8 @@ def markdown(report):
                 freshness_lines.append(f"- {mode} {title}: {item['status']}; observed {taipei_time(item['observedAtMs'] / 1000 if item['observedAtMs'] is not None else None)}; age {fmt(item['ageSeconds'])} seconds; limit {fmt(item['maxAgeSeconds'])} seconds" + ('; ' + ', '.join(item['reasons']) if item['reasons'] else ''))
     if len(freshness_lines) > 2:
         lines += freshness_lines + ['']
-    if 'maxFriction' in report['assumptions']:
-        lines += ['## Close admission thresholds', '', f"Friction < {fmt(report['assumptions']['maxFriction'], True)}; minimum net profit ${fmt(report['assumptions']['minProfitUsd'])} (must be strictly exceeded; {fmt(report['assumptions']['minProfitRatio'], True)} of per-leg notional).", '']
+    if 'minProfitUsd' in report['assumptions']:
+        lines += ['## Close admission thresholds', '', f"Minimum net profit ${fmt(report['assumptions']['minProfitUsd'])} (must be strictly exceeded; {fmt(report['assumptions']['minProfitRatio'], True)} of per-leg notional). Friction is reference only; no maximum is applied.", '']
     lines += ['## Top candidates', '']
     if not report['candidates']:
         lines.append('No qualifying candidates. Top list is not padded.')
@@ -427,14 +425,13 @@ def run(argv=None, *, fetch=fetch_json, now=time.time):
     parser.add_argument('--max-static-age', type=float, default=600)
     parser.add_argument('--max-skew', type=float, default=120)
     parser.add_argument('--timeout', type=float, default=20)
-    parser.add_argument('--max-friction', type=float, default=.4, help='Close admission requires total cost / gross profit below this ratio (default: 0.4).')
     parser.add_argument('--min-profit-ratio', type=float, default=.001, help='Close net profit must exceed per-leg notional times this ratio (default: 0.001 = 0.1%%).')
     try:
         args = parser.parse_args(argv)
         base = local_base(args.url)
         if args.top <= 0 or any(not number(v) or v <= 0 for v in (args.notional, args.max_age, args.max_static_age, args.max_skew, args.timeout)):
             raise ValueError('Numeric options must be positive and finite')
-        if not number(args.max_friction) or args.max_friction <= 0 or not number(args.min_profit_ratio) or args.min_profit_ratio < 0:
+        if not number(args.min_profit_ratio) or args.min_profit_ratio < 0:
             raise ValueError('Invalid admission thresholds')
         args.min_profit_usd = args.notional * args.min_profit_ratio
         if not number(args.min_profit_usd) or (args.min_profit_ratio > 0 and args.min_profit_usd == 0):
@@ -484,7 +481,7 @@ def run(argv=None, *, fetch=fetch_json, now=time.time):
     report = dict(runId=datetime.fromtimestamp(stamp, ZoneInfo('Asia/Taipei')).strftime('%Y%m%dT%H%M%S') + '-' + uuid4().hex[:12], timeTaipei=datetime.fromtimestamp(stamp, ZoneInfo('Asia/Taipei')).isoformat(), status='UNKNOWN' if unknown else 'VALID', assumptions=dict(notionalUsd=args.notional, top=args.top, entryMode='maker-hedge', borosEntry='market', primaryExitMode='close', maxAgeSeconds=args.max_age, maxSkewSeconds=args.max_skew, clientRebatesAdded=False, feeEvidence='UNKNOWN' if issues or roll_issues else 'API without assumption warning'), evidence=dict(closeMarketObservedAtMs=close_market_time if number(close_market_time) else None, rollMarketObservedAtMs=roll_market_time if number(roll_market_time) else None), candidates=close[:args.top], excluded=excluded + [dict(item, comparison='roll') for item in roll_excluded], dataReasons=sorted(set(data_issues)), limitations=LIMITATIONS)
     report['comparisonIssues'] = comparison_issues
     report['assumptions'].update(maxMarketAgeSeconds=args.max_age, maxStaticAgeSeconds=args.max_static_age, skewBasis='marketData')
-    report['assumptions'].update(maxFriction=args.max_friction, minProfitRatio=args.min_profit_ratio, minProfitUsd=args.min_profit_usd)
+    report['assumptions'].update(minProfitRatio=args.min_profit_ratio, minProfitUsd=args.min_profit_usd)
     report['evidence'].update(close=freshness_evidence(envelopes.get('close'), args, stamp), roll=freshness_evidence(envelopes.get('roll'), args, stamp))
     for mode in ('close', 'roll'):
         report['evidence'][mode]['venueBookFailures'] = book_failures(envelopes.get(mode))

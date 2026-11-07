@@ -168,29 +168,29 @@ class ScreeningTest(unittest.TestCase):
             self.assertEqual(report['excluded'][0]['status'], 'FILTERED')
         self.assertEqual(self.run_scan(response(count=0), response('roll', count=0))[0], 0)
 
-    def test_friction_uses_gross_spread_and_strict_configurable_limit(self):
+    def test_friction_uses_gross_spread_as_reference_without_a_limit(self):
         close = response()
         pair = close['data']['groups'][0]['pairs'][0]
         # gross = .08 * 10000 * .5 = 400; execution spread is deliberately different.
         close['data']['groups'][0]['maturity'] = NOW + 15768000
         close['data']['groups'][0]['secondsToMaturity'] = pair['secondsToMaturity'] = 15768000
-        pair['costs']['totalUsd'] = 160
         roll = copy.deepcopy(close)
         roll['data']['meta']['exitMode'] = 'roll'
-        code, report = self.run_scan(close, roll)
-        self.assertEqual(code, 0)
-        self.assertEqual(report['candidates'], [])
-        item = report['excluded'][0]
-        self.assertEqual(item['status'], 'FILTERED')
-        self.assertEqual(item['grossProfitUsd'], 400)
-        self.assertEqual(item['friction'], .4)
-        self.assertIn('friction is not below the configured maximum', item['reasons'])
-        code, report = self.run_scan(close, roll, ['--max-friction', '.41'])
-        self.assertEqual(code, 0)
-        self.assertEqual(report['candidates'][0]['friction'], .4)
-        self.assertEqual(report['candidates'][0]['roll']['status'], 'VALID')
-        pair['costs']['totalUsd'] = 159.999
-        self.assertEqual(len(self.run_scan(close, roll)[1]['candidates']), 1)
+        for cost in (159.999, 160, 200, 280):
+            with self.subTest(cost=cost):
+                pair['costs']['totalUsd'] = cost
+                pair['estProfitUsd'] = 300 - cost
+                pair['netFixedApr'] = pair['estProfitUsd'] / 5000
+                pair['netFixedAprOnCapital'] = pair['estProfitUsd'] / 200
+                code, report = self.run_scan(close, roll)
+                self.assertEqual(code, 0)
+                self.assertEqual(report['excluded'], [])
+                row = report['candidates'][0]
+                self.assertEqual(row['grossProfitUsd'], 400)
+                self.assertEqual(row['friction'], cost / 400)
+                self.assertEqual(row['roll']['status'], 'VALID')
+                self.assertNotIn('maxFriction', report['assumptions'])
+                self.assertIn('Friction is reference only; no maximum is applied.', self.md)
 
     def test_minimum_net_profit_is_notional_ratio_with_strict_boundary(self):
         for profit, included in ((9.99, False), (10, False), (10.01, True)):
@@ -201,7 +201,7 @@ class ScreeningTest(unittest.TestCase):
             self.assertEqual(bool(report['candidates']), included)
             self.assertEqual(report['assumptions']['minProfitRatio'], .001)
             self.assertEqual(report['assumptions']['minProfitUsd'], 10)
-            self.assertEqual(report['assumptions']['maxFriction'], .4)
+            self.assertNotIn('maxFriction', report['assumptions'])
         close['data']['groups'][0]['pairs'][0]['estProfitUsd'] = 10
         self.assertEqual(len(self.run_scan(close, response('roll'), ['--min-profit-ratio', '0'])[1]['candidates']), 1)
         self.assertEqual(self.run_scan(response(), response('roll'), ['--min-profit-ratio', '.005'])[1]['candidates'], [])
@@ -248,8 +248,7 @@ class ScreeningTest(unittest.TestCase):
             self.assertNotIn('Infinity', json.dumps(report))
 
     def test_gate_parameters_are_validated_before_requests(self):
-        for extra in (['--max-friction', '0'], ['--max-friction', '-1'],
-                      ['--max-friction', 'nan'], ['--max-friction', 'inf'],
+        for extra in (['--max-friction', '.4'],
                       ['--min-profit-ratio', '-1'], ['--min-profit-ratio', 'nan'],
                       ['--min-profit-ratio', 'inf'], ['--min-profit-ratio', '1e308']):
             code, report = self.run_scan(response(), response('roll'), extra)
@@ -268,8 +267,9 @@ class ScreeningTest(unittest.TestCase):
         close['data']['groups'][0]['pairs'][0]['estProfitUsd'] = 10
         close['data']['groups'][0]['pairs'][0]['costs']['totalUsd'] = 32
         _, report = self.run_scan(close, response('roll'))
-        self.assertEqual(len(report['excluded'][0]['reasons']), 2)
-        self.assertIn('minimum net profit $10.00', self.md)
+        self.assertEqual(report['excluded'][0]['reasons'], ['net profit is not above the configured minimum'])
+        self.assertIn('Minimum net profit $10.00', self.md)
+        self.assertIn('Friction: 40.00%', self.md)
 
     def test_top_limit_and_stable_sort(self):
         close, roll = response(count=12), response('roll', count=12)

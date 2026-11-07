@@ -15,7 +15,6 @@
     "maxMarketAgeSeconds": 180,
     "maxStaticAgeSeconds": 600,
     "skewBasis": "marketData",
-    "maxFriction": 0.4,
     "minProfitRatio": 0.001,
     "minProfitUsd": 10.0
   },

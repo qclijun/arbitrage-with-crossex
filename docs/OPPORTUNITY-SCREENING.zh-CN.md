@@ -9,7 +9,7 @@ python3 scripts/opportunity_screening.py \
   --url http://127.0.0.1:6688 \
   --token-file /path/to/api-token \
   --notional 10000 --top 10 \
-  --max-friction 0.4 --min-profit-ratio 0.001 \
+  --min-profit-ratio 0.001 \
   --output-dir data/opportunity-screening
 ```
 
@@ -26,7 +26,6 @@ python3 scripts/opportunity_screening.py \
 | `--max-static-age` | `600` | 最大手续费、合约规则和杠杆限制观察年龄，秒 |
 | `--max-skew` | `120` | close/roll 行情观察时间偏差上限，秒 |
 | `--timeout` | `20` | 每次请求超时，秒 |
-| `--max-friction` | `0.4` | close 成本摩擦比例上限，必须严格小于；0.4 = 40% |
 | `--min-profit-ratio` | `0.001` | close 最低净利润占每腿名义本金的比例，必须严格超过；0.001 = 0.1% |
 
 金额以 USD 数值保存；JSON APR 为 decimal fraction（`0.05` = 5%），Markdown 为百分比。时间以 Asia/Taipei 展示，输入观察时间 JSON 字段为 Unix 毫秒。每次输出来自同一规范化结果的 `report.json` 与 `report.md`；运行目录权限 0700、文件 0600。不会覆盖旧运行。写入失败可能留下不完整目录；退出码 1，不宣称双格式完成。
@@ -45,7 +44,7 @@ python3 scripts/opportunity_screening.py \
 2. 两次请求使用同一 `notionalUsd`，固定 `entryMode=maker-hedge`、`borosEntry=market`；close 为主榜，roll 仅作同组合对照。请求不带 `fresh=1`，复用终端现有缓存，并检查返回的观察时间。
 3. 上游 Opportunity 当前只接纳 ETH、HYPE、BTC；按抵押品 `tokenId`、到期日、归一化标的分组。只有状态为 `Normal`、尚未到期的市场参与分组，少于两个市场的组不输出。
 4. 当前 `borosEntry=market` 下，上游仅生成 short 市场 `midApr` 严格大于 long 市场 `midApr`、且两侧 `crossexVenue` 不同的有向组合。有 CrossEx 场所映射但缺确认合约的市场仍可能产生组合，交由后续证据检查降级；完全没有场所映射的市场不参与配对。
-5. `--top` 必须是正整数；名义本金、两类最大年龄、最大偏差、请求超时必须是有限且严格大于零的数值。`--max-friction` 必须有限且严格大于零，`--min-profit-ratio` 必须有限且非负；后者与名义本金的乘积必须有限，且正比例不能乘得零。设为零恢复严格正净利润门槛，仍保留 friction 门槛。参数检查在读取 token 和发送请求前完成；脚本没有设置这些参数的额外上限。
+5. `--top` 必须是正整数；名义本金、两类最大年龄、最大偏差、请求超时必须是有限且严格大于零的数值。`--min-profit-ratio` 必须有限且非负，与名义本金的乘积必须有限，且正比例不能乘得零。设为零恢复严格正净利润门槛。参数检查在读取 token 和发送请求前完成；脚本没有设置这些参数的额外上限。`--max-friction` 已移除，旧调用须删去该参数；成本占毛利润不设上限。
 
 ## 2. 每份响应的公共证据检查
 
@@ -112,12 +111,12 @@ close 和 roll 使用相同的结构、数值证据检查；下一节的 frictio
 
 ## 5. close 准入门槛与滚仓对照
 
-1. **仅 close 主榜执行以下两条门槛，必须同时满足。** 通过前述证据检查后，以每腿名义本金 `N = notionalUsd`、剩余年数 `T = secondsToMaturity / (365 × 86400)` 计算 `grossProfitUsd = grossSpreadApr × N × T`，再计算 `friction = costs.totalUsd / grossProfitUsd`。要求 `friction < --max-friction`（默认 0.4），且 `estProfitUsd > N × --min-profit-ratio`（默认 0.001，即 0.1%）。等于任一边界也过滤；每腿名义 $10,000 时要求净利润严格大于 $10，最低利润不再按期限折算。
+1. **仅 close 主榜执行最低净利润门槛，friction 仅作参考，不设比例上限。** 通过前述证据检查后，以每腿名义本金 `N = notionalUsd`、剩余年数 `T = secondsToMaturity / (365 × 86400)` 计算 `grossProfitUsd = grossSpreadApr × N × T`，再计算 `friction = costs.totalUsd / grossProfitUsd`。要求 `estProfitUsd > N × --min-profit-ratio`（默认 0.001，即 0.1%），等于边界也过滤；每腿名义 $10,000 时要求净利润严格大于 $10，最低利润不按期限折算。
 
    `grossSpreadApr` 是中间利率差，不是 `execSpreadApr`；毛利润尚未扣除 Boros 盘口冲击和模型费用，不能以 `estProfitUsd + totalUsd` 替代。分子直接使用 close API 的 `costs.totalUsd`，不另加已体现在成交利率中的 Boros 冲击。
 
-   未达门槛记为正常 `FILTERED`；两条都不满足时记录两项原因。有限的毛利润小于等于零时，friction 无定义，保存为 `null` 并过滤。毛利润计算非有限、正利差计算毛利润下溢为零、或 friction 非有限，均为 UNKNOWN。前述证据错误优先按 UNKNOWN 处理，不以收益过滤掩盖。
-2. **roll 不执行这两条准入门槛，也不派生 `grossProfitUsd` 和 `friction`。** 通过证据检查的零利润、负利润或高成本 roll 仍可作为 VALID 对照展示，用来说明该口径的实际模型结果；不会单独触发 UNKNOWN。
+   未达最低净利润门槛记为正常 `FILTERED`。仍要求毛利润为正；有限的毛利润小于等于零时，friction 无定义，保存为 `null` 并过滤。毛利润计算非有限、正利差计算毛利润下溢为零、或 friction 非有限，均为 UNKNOWN。前述证据错误优先按 UNKNOWN 处理，不以收益过滤掩盖。
+2. **roll 不执行最低净利润或正毛利润检查，也不派生 `grossProfitUsd` 和 `friction`。** 通过证据检查的零利润、负利润或高成本 roll 仍可作为 VALID 对照展示，用来说明该口径的实际模型结果；不会单独触发 UNKNOWN。
 3. close/roll 必须按完整组合身份严格匹配，包括标的、抵押品、tokenId、到期日、short/long 市场及各侧确认合约。方向交换视为不同组合。
 4. 比较两份响应外层 `meta.credentialId` 的实际值；不相等时对照 UNKNOWN。两边都缺失时均为 `None`，当前代码视为相等，不额外查询或证明账户身份。
 5. 两份响应的 `marketData.observedAt` 必须均为有效数值，且绝对偏差不超过 `--max-skew × 1000`，默认 120 秒；等于边界允许。比较不用静态时间或聚合时间。
@@ -164,7 +163,7 @@ identity = (
 
 ## 8. 当前没有执行的附加筛选或验证
 
-1. 除第 5 节的 close friction 和最低净利润门槛之外，没有额外的固定最低净利润金额、最低 APR、最低执行利差、最低 OI、最大杠杆或最短/最长持有期限门槛。相关字段仍须通过前面的有限性、非负性或正值检查。
+1. 除第 5 节的 close 正毛利润检查和最低净利润门槛之外，没有额外的成本占毛利润上限、固定最低净利润金额、最低 APR、最低执行利差、最低 OI、最大杠杆或最短/最长持有期限门槛。相关字段仍须通过前面的有限性、非负性或正值检查。
 2. OI 仅为参考：缺失、非有限或负值在报告中写 `null`，不会因此排除候选。`oiUsd` 按组内市场顺序收集，不参与排序。
 3. 脚本直接消费 API 的收益、成本和资金，不重新验证 `costs.totalUsd` 等于各费用之和、`capitalUsd` 等于四腿保证金之和，或各收益率满足模型公式；因此“字段完整”不等于独立复算通过。
 4. 不依据原始 `pair.reasons` 文案准入，不独立重走永续盘口，不额外核验逐项上游费率来源、24 小时均值、趋势、历史回撤或未来续作收益。无告警只表示 API 没有声明该类问题。
@@ -176,7 +175,7 @@ identity = (
 
 排除项包含标的、抵押品、到期、两侧市场及合约、原因和可定位的无效字段；旧服务没有盘口诊断时只提供字段级原因，不猜测具体网络来源。JSON 保留 close/roll 各自排除项，Markdown 合并内容完全相同的排除记录并标明口径。原始 warning/reason 不写入文件，报告使用固定原因并额外遮蔽实际 token/credentialId。
 
-`assumptions.maxFriction`、`minProfitRatio`、`minProfitUsd` 保存本次准入设置；有效 close 和正常 FILTERED 项保存 `grossProfitUsd`、`friction`，JSON 比例仍用小数，Markdown 显示百分比。历史报告缺少这些字段时，不能据此认定已执行新门槛。
+`assumptions.minProfitRatio`、`minProfitUsd` 保存本次最低净利润设置，不再输出 `maxFriction`；有效 close 和正常 FILTERED 项保存参考字段 `grossProfitUsd`、`friction`，JSON 比例仍用小数，Markdown 显示百分比。旧报告中的 `maxFriction` 仅表示该历史运行的设置。
 
 `evidence.closeObservedAtMs/rollObservedAtMs` 保留聚合观察时间；`closeMarketObservedAtMs/rollMarketObservedAtMs` 记录行情偏差检查实际使用的时刻，分别等于对应 `evidence.close/roll.marketData.observedAtMs`。
 
