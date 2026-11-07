@@ -8,7 +8,7 @@ afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
 it('refreshes both BTC/ETH recent windows before spending the production quota on long history', async () => {
   const w = hlBackfillWorld();
   const report = await run(w.services);
-  expect(report.requests).toBeLessThanOrEqual(40);
+  expect(report.requests).toBeLessThanOrEqual(80);
   expect(w.result('BTC', 7)).toMatchObject({ coverage: 'complete', historyEligible: true });
   expect(w.result('ETH', 7)).toMatchObject({ coverage: 'complete', historyEligible: true });
   expect(w.calls.slice(0, 4).map((c) => c.coin)).toEqual(['BTC', 'BTC', 'ETH', 'ETH']);
@@ -18,7 +18,7 @@ it('resumes interrupted pages across rounds until both contracts cover all five 
   const w = hlBackfillWorld();
   for (let round = 0; round < 6; round += 1) {
     const report = await run(w.services);
-    expect(report.requests).toBeLessThanOrEqual(40);
+    expect(report.requests).toBeLessThanOrEqual(80);
     expect(w.result('BTC', 7)?.historyEligible).toBe(true);
     expect(w.result('ETH', 7)?.historyEligible).toBe(true);
   }
@@ -45,7 +45,7 @@ it.each(['timeout', 'rate-limited'] as const)('preserves old long-window evidenc
   // Finish any pinned old-cutoff jobs, then both new-cutoff years within the same quota.
   for (let i = 0; i < 12; i += 1) {
     const report = await run(w.services);
-    expect(report.requests).toBeLessThanOrEqual(40);
+    expect(report.requests).toBeLessThanOrEqual(80);
     if (['BTC', 'ETH'].every((coin) => w.result(coin, 365)?.cutoff === cutoff && w.result(coin, 365)?.coverage === 'complete')) break;
   }
   for (const coin of ['BTC', 'ETH']) expect(w.result(coin, 365)).toMatchObject({ cutoff, coverage: 'complete' });

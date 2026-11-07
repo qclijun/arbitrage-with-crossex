@@ -40,7 +40,7 @@ export const HISTORY_BUDGET = {
   offsetMs: MINUTE,
   deadlineMs: 4 * MINUTE,
   globalRequests: 240,
-  venueRequests: 40,
+  venueRequests: 80,
   venueConcurrency: 2,
   timeoutMs: 5_000,
   maxRetries: 1,

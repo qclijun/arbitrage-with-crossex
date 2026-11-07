@@ -30,7 +30,7 @@ it('finishes a cold native contract within the production venue budget before ba
     venue: 'OKX', contractId: `${asset}-USDT-SWAP`, symbol: `OKX_FUTURE_${asset}_USDT`, underlying: null, rateBasis: null,
   })) });
   const report = await run(services);
-  expect(report).toMatchObject({ requests: 40, venues: { OKX: { refreshed: 1, stopped: 'budget-exhausted' } } });
+  expect(report).toMatchObject({ requests: 54, venues: { OKX: { refreshed: 2, stopped: null } } });
   expect(wires.slice(0, 27)).toEqual(Array(27).fill('BTC-USDT-SWAP'));
   const key = { venue: 'OKX', contractId: 'BTC-USDT-SWAP' };
   expect(services.funding.history.evaluate({ short: key, long: key, underlying: 'BTC', days: 365 }, T + H))
