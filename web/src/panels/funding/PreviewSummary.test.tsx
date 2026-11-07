@@ -30,3 +30,15 @@ describe('PreviewSummary execution time', () => {
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 });
+
+describe('PreviewSummary maker pricing', () => {
+  it('marks the maker price and one-time costs as estimates when quoting at the best', () => {
+    render(<PreviewSummary preview={fundingPreview()} />);
+    expect(screen.getAllByText(/estimate; fills at the same-side best when it fills/)).toHaveLength(2);
+  });
+
+  it('shows a typed maker price as is', () => {
+    render(<PreviewSummary preview={fundingPreview({}, { makerPricing: 'fixed' })} />);
+    expect(screen.queryByText(/estimate/)).not.toBeInTheDocument();
+  });
+});

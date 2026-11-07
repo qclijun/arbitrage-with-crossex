@@ -14,7 +14,7 @@ it.each(['long', 'short'] as const)('keeps the previewed best %s maker price whe
   w.state.books[symbol] = { book: { bids: [[mid - 0.1, 10]], asks: [[mid + 0.1, 10]], ts: 0 }, failure: null };
   const res = await w.accept(confirm(preview));
   expect(res.body.error?.label ?? res.status).toBe(202);
-  expect(w.store.getPair('fi-intent-001')).toMatchObject({ limitPrice: price, pricePolicy: 'fixed', targetQty: '0.15' });
+  expect(w.store.getPair('fi-intent-001')).toMatchObject({ limitPrice: price, pricePolicy: 'best', targetQty: '0.15' });
   expect(res.body.data.content).toEqual(preview.body.data.content);
   expect(w.reads.calls).toBe(2);
   expect(w.venue.createCalls).toEqual([]);

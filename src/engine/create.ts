@@ -33,7 +33,7 @@ export interface DealRequest {
   /** Maker limit price (required for maker execution; tick-snapped here). */
   price?: string;
   /** Maker quote mode; unknown/absent ⇒ 'touch' (the historical default).
-   *  'best' is the four-leg same-side-best policy. */
+   *  'best' rests at the same-side best (this route: the four-leg workflow). */
   pricePolicy?: 'fixed' | 'touch' | 'best';
   /** Automatic policy to restore for a four-leg maker pair pinned at creation. */
   autoPricePolicy?: 'best';

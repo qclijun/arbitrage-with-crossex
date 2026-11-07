@@ -82,6 +82,7 @@ export function contentOf({ req, ev, sizing, price, currency, borrow, scenario }
     cutoff: ev.history.admitted ? ev.history.result.cutoff : null, windowDays: req.windowDays,
     legs: { short: leg('short'), long: leg('long') },
     quantityInput: req.quantity, quantity: sizing.qty, rounding: sizing.rounding, makerPrice: price,
+    makerPricing: req.makerPrice === null ? 'best' : 'fixed',
     timeoutSec: req.timeoutSec, onExpiry: 'convert-to-taker', holdDays: req.holdDays, currency,
     fees: { short: fee(ev.costs.short.fees), long: fee(ev.costs.long.fees) },
     fx: ev.fx === null ? 'unknown' : ev.fx.length ? `parity:${[...new Set(ev.fx.flatMap((r) => [r.from, r.to]))].sort().join('=')}` : 'none',

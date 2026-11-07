@@ -28,6 +28,9 @@ export interface PreviewRequest {
   leverage: Record<Side, string>;
   /** null: rest at the maker leg's own-side best, read now and then bound. */
   makerPrice: string | null;
+  /** Server-only, never parsed from the wire: the best a confirmation re-checks its estimates at,
+   * so a re-read keeps them without turning a blank price into a typed one. */
+  boundPrice?: string | null;
   timeoutSec: number;
   holdDays: string;
 }
@@ -105,6 +108,9 @@ export interface PreviewContent {
   quantity: string | null;
   rounding: string | null;
   makerPrice: string | null;
+  /** 'best': the maker rests at, and follows, the same-side best, so `makerPrice` and the
+   * costs are estimates; 'fixed': it rests at the typed price. Blank price ⇒ 'best'. */
+  makerPricing: 'best' | 'fixed';
   timeoutSec: number;
   /** The only expiry behavior: the unfilled maker remainder converts to taker. */
   onExpiry: 'convert-to-taker';

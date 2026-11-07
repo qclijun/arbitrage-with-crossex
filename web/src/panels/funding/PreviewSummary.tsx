@@ -3,7 +3,8 @@ import { TipLabel } from '../../components/Th';
 import { micro } from './labels';
 
 const WARNINGS: Record<string, string> = {
-  'maker-expiry-converts-remainder-to-taker': 'At the maker deadline, the unfilled maker remainder converts to taker.',
+  // 20 is the engine's TUNING.MAX_POST_ONLY_REJECTS; that conversion applies only while quoting at the best.
+  'maker-expiry-converts-remainder-to-taker': 'At the maker deadline, or after 20 consecutive post-only rejects while quoting at the best, the unfilled maker remainder converts to taker.',
   'taker-ioc-has-no-price-or-cost-cap': 'Taker orders are MARKET IOC: no price or total-cost cap.',
   'one-leg-exposure-until-hedged': 'One leg is exposed until the other is hedged; a residual can remain.',
   'trading-permission-inferred-from-signed-reads': 'Trading permission is inferred from signed reads; a key without it fails only at the first order.',
@@ -42,6 +43,7 @@ function slowHedgeHint(preview: FundingPreview): string | null {
 export function PreviewSummary({ preview }: { preview: FundingPreview }) {
   const c = preview.content;
   const slowHedge = slowHedgeHint(preview);
+  const estimate = c.makerPricing === 'best' && <span className={micro}> · estimate; fills at the same-side best when it fills</span>;
   const assumptions = `Scenarios use the current book and fees; they are not a cost cap or a promise. The conversion row assumes the whole maker leg converts.\nFX ${c.fx} · borrow ${c.borrow} · amounts in ${c.currency}`;
   return (
     <section aria-label="Preview" className="flex flex-col gap-4 rounded border border-ink-700 p-4 [&_td]:py-1 [&_th]:pb-1 [&_th]:font-normal">
@@ -50,7 +52,7 @@ export function PreviewSummary({ preview }: { preview: FundingPreview }) {
           Quantity <span className="num font-semibold text-ink-50">{c.quantity ?? 'UNKNOWN'} {c.underlying}</span>
           {c.quantity !== c.quantityInput && <span className={micro}> · you typed {c.quantityInput} {c.underlying}{c.rounding && ` (${c.rounding})`}</span>}
         </span>
-        <span>Maker price <span className="num font-semibold text-ink-50">{c.makerPrice ?? 'UNKNOWN'}</span></span>
+        <span>Maker price <span className="num font-semibold text-ink-50">{c.makerPrice ?? 'UNKNOWN'}</span>{estimate}</span>
         <span>Daily net funding <span className="num font-semibold text-ink-50">{money(c.amounts.daily, c.currency)}</span></span>
       </p>
       <table aria-label="Legs" className="w-full">
@@ -73,7 +75,7 @@ export function PreviewSummary({ preview }: { preview: FundingPreview }) {
       {slowHedge && <p role="status" className="text-amber-300">{slowHedge}</p>}
       <table aria-label="Cost scenarios" className="w-full">
         <thead className={`text-left ${micro}`}>
-          <tr><th><TipLabel title={assumptions}>Scenario</TipLabel></th><th>One-time costs</th><th>Hold {c.holdDays} d result</th><th>Payback</th></tr>
+          <tr><th><TipLabel title={assumptions}>Scenario</TipLabel></th><th>One-time costs{estimate}</th><th>Hold {c.holdDays} d result</th><th>Payback</th></tr>
         </thead>
         <tbody>
           <tr className="border-t border-ink-800">

@@ -45,7 +45,7 @@ describe('funding acceptance', () => {
     expect(data).toMatchObject({ intentId: 'intent-001', dealId: 'fi-intent-001', sliceId: 'fs-intent-001', content: preview.body.data.content });
     const pair = w.store.getPair('fi-intent-001')!;
     expect(pair).toMatchObject({
-      purpose: 'funding-two-leg', mode: 'OPENING', targetQty: '0.15', limitPrice: '2499.9', pricePolicy: 'fixed', clipBandBp: null,
+      purpose: 'funding-two-leg', mode: 'OPENING', targetQty: '0.15', limitPrice: '2499.9', pricePolicy: 'best', clipBandBp: null,
       a: { contract: LONG_SYMBOL, side: 'BUY' }, b: { contract: SHORT_SYMBOL, side: 'SELL' },
       leverage: [{ leg: 'A', target: '5', state: 'pending' }, { leg: 'B', target: '3', state: 'pending' }],
     });

@@ -95,7 +95,7 @@ export function fundingIntentRoutes(deps: AppDeps) {
       const confirmed = previews.get(body.previewId);
       if (!confirmed) return no(reply, 'preview-unknown', 'this preview is unknown or was forgotten; preview again');
       if (!body.authorizeConversion) {
-        return no(reply, 'conversion-unauthorized', 'the maker expiry converts the unfilled remainder to taker; it must be authorized');
+        return no(reply, 'conversion-unauthorized', 'the maker expiry, or 20 consecutive post-only rejects while quoting at the best, converts the unfilled remainder to taker; it must be authorized');
       }
       if (!body.acknowledgeRisks) return no(reply, 'risks-unacknowledged', 'the listed risks must be acknowledged');
       if (body.contentHash !== confirmed.contentHash) return no(reply, 'preview-mismatch', 'the confirmed content is not this preview');
@@ -105,9 +105,9 @@ export function fundingIntentRoutes(deps: AppDeps) {
         return refuseWithNewPreview(reply, 'preview-expired', 'the preview expired; confirm the new one', confirmed.request);
       }
 
-      // Bind a default best price once, at preview, rather than silently
-      // repricing it on every confirmation. All evidence is still read anew.
-      const fresh = await preview({ ...confirmed.request, makerPrice: confirmed.judgement.content.makerPrice });
+      // Re-check a default best price's estimates at the previewed best rather than
+      // silently repricing them on every confirmation. All evidence is still read anew.
+      const fresh = await preview({ ...confirmed.request, boundPrice: confirmed.judgement.content.makerPrice });
       const at = now();
       if (at >= confirmed.expiresAt || at >= fresh.readAt + EVIDENCE_TTL_MS) {
         return refuseWithNewPreview(reply, 'preview-expired', 'the preview expired while its evidence was re-read; confirm the new one',

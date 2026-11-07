@@ -341,7 +341,7 @@ export function dealsRoutes(deps: AppDeps) {
         // Restore auto-follow. The price comes from the deal's OWN auto-follow
         // source, not a hardcoded quote fetch: a 'best' deal quotes at the bare
         // same-side best, an ordinary one one spread behind (the historical
-        // 'touch'). Restoring a four-leg deal as 'touch' would silently swap its
+        // 'touch'). Restoring a 'best' deal (four-leg or funding) as 'touch' would silently swap its
         // quoting semantics for the old ones — the family policy is what says
         // which, and it is the only legitimate source (never venue/symbol/
         // position, and never an origin field).

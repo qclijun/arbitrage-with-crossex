@@ -53,8 +53,8 @@ export interface PairRow {
    *  - 'touch': rest ONE bid–ask gap behind the same-side touch.
    *  - 'best':  rest AT the same-side best price (best bid for BUY, best ask
    *    for SELL), recomputed at the then-current best on every replacement.
-   *  'best' is also the four-leg scope marker (spec: scope is
-   *  `price_policy === 'best'`); ordinary pairs only ever emit 'fixed'/'touch'. */
+   *  This is only how the price is quoted: four-leg/Boros scope comes from the
+   *  deal's purpose and slices, never from 'best' (funding two-leg deals use it too). */
   pricePolicy: 'fixed' | 'touch' | 'best';
   /** The AUTO-FOLLOW policy this deal returns to when the user hands control
    * back. Separate from `pricePolicy` because pinning a price OVERWRITES the
@@ -62,8 +62,8 @@ export interface PairRow {
    * current value no longer says whether its family quotes at the same-side
    * best ('best') or one spread behind ('touch'). Restoring a `'best'` deal as
    * `'touch'` would silently swap its quoting semantics for the OLD ones.
-   * Recorded once at creation (`'best'` for a four-leg deal, `'touch'`
-   * otherwise) and never changed — there is no user-adjustable path to it. */
+   * Recorded once at creation (`'best'` for a four-leg or funding two-leg deal,
+   * `'touch'` otherwise) and never changed — there is no user-adjustable path to it. */
   autoPricePolicy: 'touch' | 'best';
   deadlineAt: number | null;
   makerNotBefore: number; // anti-flap backoff after a POC/clip reject

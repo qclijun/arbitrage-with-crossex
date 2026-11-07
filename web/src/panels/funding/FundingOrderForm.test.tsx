@@ -21,7 +21,7 @@ describe('FundingOrderForm', () => {
     expect(screen.getByLabelText('Long leverage')).toHaveValue('50');
     expect(screen.getByLabelText('Hold days')).toHaveValue('30');
     expect(screen.getByLabelText('Maker: short BINANCE')).toBeChecked();
-    expect(screen.getByLabelText('Maker timeout (s)')).toHaveValue('300');
+    expect(screen.getByLabelText('Maker timeout (s)')).toHaveValue('1800');
     expect(screen.queryByText(/Preview needs/)).not.toBeInTheDocument();
     const preview = screen.getByRole('button', { name: 'Preview' });
     expect(preview).toBeEnabled();
@@ -84,7 +84,7 @@ describe('FundingOrderForm', () => {
       underlying: 'BTC', snapshotId: 'snap-1', windowDays: 30,
       short: { venue: 'BINANCE', contractId: 'BTCUSDT', symbol: 'BINANCE_FUTURE_BTC_USDT' },
       long: { venue: 'BYBIT', contractId: 'BTCUSDT', symbol: 'BYBIT_FUTURE_BTC_USDT' },
-      quantity: '0.01050', makerLeg: 'long', leverage: { short: '3', long: '5' }, makerPrice: null, timeoutSec: 300, holdDays: '14',
+      quantity: '0.01050', makerLeg: 'long', leverage: { short: '3', long: '5' }, makerPrice: null, timeoutSec: 1800, holdDays: '14',
     });
     const summary = await screen.findByRole('region', { name: 'Preview' });
     expect(summary).toHaveTextContent('Quantity 0.01 BTC');
@@ -148,7 +148,7 @@ describe('FundingOrderForm', () => {
     expect(screen.getByText(/no price or total-cost cap/)).toBeInTheDocument();
     const hold = screen.getByRole('button', { name: 'Hold to open' });
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
-    expect(screen.getByText(/At the maker deadline, the unfilled maker remainder converts to taker/)).toBeInTheDocument();
+    expect(screen.getByText(/At the maker deadline, or after 20 consecutive post-only rejects while quoting at the best, the unfilled maker remainder converts to taker/)).toBeInTheDocument();
     expect(hold).toBeEnabled();
     fireEvent.pointerDown(hold);
     await screen.findByRole('status');
