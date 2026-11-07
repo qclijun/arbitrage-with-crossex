@@ -133,7 +133,7 @@ export function FundingOrderForm({ row, days, snapshotId, admissionOpen, holdMs,
             {stage.kind === 'preview' && stage.notice && <p role="alert" className="text-warning">{stage.notice}</p>}
             {stage.kind === 'preview' && stage.error && <p role="alert" className="text-guava">{stage.error}</p>}
             <PreviewSummary preview={preview} />
-            {(negativeHistory || preview.content.warnings.includes('scenario-not-positive')) && (
+            {(negativeHistory || preview.content.warnings.some((w) => w === 'scenario-not-positive' || w === 'scenario-borrow-not-positive')) && (
               <p role="alert" className="font-semibold text-warning">
                 {negativeHistory ? `The ${days}d historical spread is zero or negative. ` : ''}You may still confirm, at your own risk.
               </p>

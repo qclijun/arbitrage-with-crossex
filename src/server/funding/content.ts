@@ -1,9 +1,9 @@
 /**
  * Displayed order terms and estimates (ticket 12): common-currency amounts
  * to 2 decimals, payback to 1. Estimates may move on fresh evidence; order
- * parameters, fee rates, borrow/FX status and warnings must stay equal.
+ * parameters, fee rates, FX status and execution warnings must stay equal.
  */
-import { exact, sign } from '../../core/funding/exact';
+import { decimal, exact, mul, sign, sub } from '../../core/funding/exact';
 import { divideRounded } from '../../core/funding/history';
 import type { Amount, BorrowEvidence, FeeEvidence, FundingScenario, Payback, Side } from '../../core/funding/scenario';
 import { sameLeverage } from '../../engine/leverage';
@@ -43,14 +43,21 @@ export function currentLeverage(ev: FundingEvidence, symbol: string): string | n
   return typeof v === 'string' || typeof v === 'number' ? String(v) : null;
 }
 
-function warnings(req: PreviewRequest, ev: FundingEvidence, daily: string | null, normalHold: string | null): string[] {
+function warnings(req: PreviewRequest, ev: FundingEvidence, scenario: FundingScenario | null): string[] {
   const out = [...ACKNOWLEDGED];
   for (const side of ['short', 'long'] as const) {
     const now = currentLeverage(ev, req[side].symbol);
     const target = req.leverage[side];
     if (now !== null && !sameLeverage(now, target)) out.push(`leverage-change:${req[side].symbol}:${now}->${target}`);
   }
-  if ([daily, normalHold].some((v) => v !== null && sign(exact(v)!) <= 0)) out.push('scenario-not-positive');
+  // Keep trading-cost warnings bound even if borrow pricing changes or is absent.
+  const gross = scenario?.grossDaily;
+  const oneTime = scenario?.normal.oneTime;
+  const beforeBorrowHold = gross?.status === 'known' && oneTime?.status === 'known'
+    ? shown({ status: 'known', value: decimal(sub(mul(exact(gross.value)!, exact(req.holdDays)!), exact(oneTime.value)!)) }, 2) : null;
+  const nonPositive = (values: (string | null)[]) => values.some((v) => v !== null && sign(exact(v)!) <= 0);
+  if (nonPositive([shown(gross, 2), beforeBorrowHold])) out.push('scenario-not-positive');
+  else if (nonPositive([shown(scenario?.daily, 2), shown(scenario?.normal.holdResult, 2)])) out.push('scenario-borrow-not-positive');
   return out;
 }
 
@@ -87,6 +94,6 @@ export function contentOf({ req, ev, sizing, price, currency, borrow, scenario }
       conversionHold: shown(scenario?.conversion.holdResult, 2),
     },
     payback: { normal: payback(scenario?.normal.payback), conversion: payback(scenario?.conversion.payback) },
-    warnings: warnings(req, ev, daily, normalHold),
+    warnings: [...warnings(req, ev, scenario), ...(borrow.status === 'unknown' ? ['borrow-cost-unknown'] : [])],
   };
 }

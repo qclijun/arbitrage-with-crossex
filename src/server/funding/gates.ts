@@ -76,13 +76,26 @@ export function borrowEvidence(
       evidence: `the account owes no ${quotes.join('/')} and margin is checked to cover this position` };
   }
   const coins = new Set(liable.map((a) => a.coin!.toUpperCase()));
-  if (coins.size > 1 || liable.some((a) => !exact(a.liability ?? ''))) return { status: 'unknown', reason: 'liabilities-unmodeled' };
+  if (coins.size > 1 || liable.some((a) => {
+    const principal = exact(a.liability ?? '');
+    return !principal || sign(principal) <= 0;
+  })) return { status: 'unknown', reason: 'liabilities-unmodeled' };
   const coin = [...coins][0];
   const principal = sum(liable.map((a) => exact(a.liability!)!));
-  const rates = new Set((interest ?? []).filter((r) => r.coin?.toUpperCase() === coin).map((r) => r.hourInterestRate));
-  const hourly = rates.size === 1 ? exact([...rates][0]) : null;
-  if (!interest || !hourly) return { status: 'unknown', reason: 'interest-rate-unknown' };
-  return { status: 'known', currency: coin, principal: decimal(principal), dailyRate: decimal(mul(hourly, { n: 24n, d: 1n })),
+  let hourlyCost: Exact = { n: 0n, d: 1n };
+  for (const asset of liable) {
+    // Rates belong to wallets (coin + exchangeType), not to a coin alone.
+    const wallet = asset.exchangeType?.toUpperCase();
+    const rates = (interest ?? []).filter((r) => wallet && r.coin?.toUpperCase() === coin && r.exchangeType?.toUpperCase() === wallet);
+    const hourly = rates.map((r) => exact(r.hourInterestRate ?? ''));
+    const rate = hourly[0];
+    if (!rate || sign(rate) < 0 || hourly.some((r) => !r || cmp(r, rate) !== 0)) {
+      return { status: 'unknown', reason: 'interest-rate-unknown' };
+    }
+    hourlyCost = add(hourlyCost, mul(exact(asset.liability!)!, rate));
+  }
+  const dailyRate = div(mul(hourlyCost, { n: 24n, d: 1n }), principal);
+  return { status: 'known', currency: coin, principal: decimal(principal), dailyRate: decimal(dailyRate),
     source: `${ACCOUNT_SOURCE} liability × GET /crossex/interest_rate`, at: readAt, basis: 'real' };
 }
 

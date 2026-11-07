@@ -93,7 +93,7 @@ export const candidateIdOf = (r: PreviewRequest): string =>
 
 /** The displayed preview: order terms plus live estimates. The full hash binds
  * the user's confirmation to this display; fresh evidence must preserve the
- * order terms, fee rates, borrow/FX status and warnings, not the estimates. */
+ * order terms, fee rates, FX status and execution warnings, not borrow estimates. */
 export interface PreviewContent {
   candidateId: string;
   underlying: string;
@@ -122,13 +122,15 @@ export const contentHash = (content: PreviewContent): string =>
   createHash('sha256').update(JSON.stringify(content)).digest('hex');
 
 /** Market-dependent estimates are not execution limits. Fresh admission still
- * checks their availability, margin and risk; all other content stays bound. */
+ * checks execution evidence, margin and risk. Borrow carry is informational. */
 function orderTerms(content: PreviewContent) {
-  const { amounts: _amounts, payback: _payback, legs, ...terms } = content;
+  const { amounts: _amounts, payback: _payback, borrow: _borrow, warnings, legs, ...terms } = content;
   const { margin: _shortMargin, ...short } = legs.short;
   const { margin: _longMargin, ...long } = legs.long;
-  return { ...terms, legs: { short, long } };
+  return { ...terms, legs: { short, long }, warnings: warnings.filter((warning) =>
+    warning !== 'borrow-cost-unknown' && warning !== 'scenario-borrow-not-positive') };
 }
 
+// Borrow estimates and their warnings may move; execution warnings stay bound.
 export const sameOrderTerms = (a: PreviewContent, b: PreviewContent): boolean =>
   JSON.stringify(orderTerms(a)) === JSON.stringify(orderTerms(b));

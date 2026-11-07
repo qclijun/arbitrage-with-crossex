@@ -9,6 +9,8 @@ const WARNINGS: Record<string, string> = {
   'trading-permission-inferred-from-signed-reads': 'Trading permission is inferred from signed reads; a key without it fails only at the first order.',
   'risk-exempts-only-reconciled-floating-quantity': 'Risk exempts only the reconciled floating quantity from Boros cover; other risks stay.',
   'scenario-not-positive': 'This scenario is not positive: the daily income or the hold result is zero or negative.',
+  'scenario-borrow-not-positive': 'Borrowing costs make this scenario zero or negative.',
+  'borrow-cost-unknown': 'Borrowing cost is UNKNOWN; net funding, hold results and payback remain UNKNOWN. Opening is still allowed.',
 };
 
 export function warningText(code: string): string {

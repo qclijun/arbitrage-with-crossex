@@ -3,7 +3,8 @@
  * (ticket 12). `readAt` is when the round began: everything it returns is at
  * most as old as that, and the 10 s acceptance limit runs from it. A failed
  * read is recorded as missing (null / UNKNOWN), never filled from a cache or
- * re-stamped. Nothing here writes anywhere.
+ * re-stamped. Optional interest is used only if ready with the required reads.
+ * Nothing here writes anywhere.
  */
 import type { CrossexAccount, CrossexInterestRate, Symbol as RuleSymbol } from 'gate-api';
 import { readCostEvidence, type LegCostEvidence } from '../../core/funding/cost-evidence';
@@ -54,14 +55,17 @@ export async function gatherEvidence(ports: FundingPorts, req: PreviewRequest, n
     short: { venue: req.short.venue, contractId: req.short.contractId },
     long: { venue: req.long.venue, contractId: req.long.contractId },
   }, readAt);
-  const [rules, leverageMax, leverage, costs, account, interest, positions, openOrders] = await Promise.all([
+  // Start the optional quote alongside execution reads, but never wait for it.
+  // Late results stay local and cannot mutate the returned evidence/preview.
+  let interest: CrossexInterestRate[] | null = null;
+  void orNull(reads.interestRates()).then((rates) => { interest = rates; });
+  const [rules, leverageMax, leverage, costs, account, positions, openOrders] = await Promise.all([
     orNull(reads.rules(symbols)),
     orNull(reads.leverageMax(symbols)),
     orNull(reads.leverage(symbols)),
     readCostEvidence({ now: () => readAt, listFees: () => reads.fees(), fetchBook: reads.book },
       { short: req.short.symbol, long: req.long.symbol }),
     orNull(reads.account()),
-    orNull(reads.interestRates()),
     orNull(reads.positions().then(signedPositions)),
     orNull(reads.openOrders().then(openOrderContracts)),
   ]);

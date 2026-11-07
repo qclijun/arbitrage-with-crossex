@@ -23,6 +23,19 @@ const nothingHappened = (world: FundingWorld) => {
 };
 
 describe('funding acceptance', () => {
+  it.each(['missing', 'invalid', 'restored'])('accepts when only the informational borrow rate becomes %s', async (change) => {
+    w = fundingWorld();
+    w.state.account.assets = [{ coin: 'USDT', liability: '1000', exchangeType: 'CROSSEX' }];
+    const known = [{ coin: 'USDT', exchangeType: 'CROSSEX', hourInterestRate: '0.00001', time: '0' }];
+    w.state.interest = change === 'restored' ? [] : known;
+    const preview = await w.preview();
+    expect(preview.body.data.blockers).toEqual([]);
+    w.state.interest = change === 'restored' ? known : change === 'missing' ? [] : [{ ...known[0], hourInterestRate: 'bad' }];
+    expect((await w.accept(confirm(preview))).status).toBe(202);
+    expect(w.store.getPair('fi-intent-001')).toBeDefined();
+    expect(w.venue.createCalls).toEqual([]);
+  });
+
   it('writes the intent, slice and deal at once; the engine then sets leverage and places', async () => {
     w = fundingWorld();
     const preview = await w.preview();

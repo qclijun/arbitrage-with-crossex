@@ -65,8 +65,8 @@ function candidateBlockers(req: PreviewRequest, ev: FundingEvidence, admission: 
   return out;
 }
 
-/** Fees, leverage limits, FX and borrow evidence for both legs. */
-function costBlockers(req: PreviewRequest, ev: FundingEvidence, borrow: BorrowEvidence): Blocker[] {
+/** Execution fees, leverage limits and FX for both legs. Borrow carry is informational. */
+function costBlockers(req: PreviewRequest, ev: FundingEvidence): Blocker[] {
   const out: Blocker[] = [];
   for (const side of SIDES) {
     const { symbol } = req[side];
@@ -77,7 +77,6 @@ function costBlockers(req: PreviewRequest, ev: FundingEvidence, borrow: BorrowEv
   }
   if (!ev.leverage) out.push({ code: 'leverage-unread', message: 'current leverage could not be read (signed read failed)' });
   if (ev.fx === null) out.push({ code: 'fx-unknown', message: `no par rate into ${currencyOf(req)} for these quotes` });
-  if (borrow.status === 'unknown') out.push({ code: 'borrow-unknown', message: `borrow carry is unknown (${borrow.reason})` });
   return out;
 }
 
@@ -101,9 +100,11 @@ function scenarioOf(
   }
 }
 
-/** What the scenario's numbers refuse: unknown amounts, margin, minimum notional. */
+/** Execution UNKNOWNs, margin and minimum notional block; borrow carry is informational. */
 function scenarioBlockers(req: PreviewRequest, ev: FundingEvidence, sizing: Sizing, scenario: FundingScenario): Blocker[] {
-  const out: Blocker[] = scenario.unknown.map((reason) => ({ code: 'scenario-unknown', message: reason }));
+  const borrowReasons = new Set(scenario.carry.amount.status === 'unknown' ? scenario.carry.amount.reasons : []);
+  const out: Blocker[] = scenario.unknown.filter((reason) => !borrowReasons.has(reason))
+    .map((reason) => ({ code: 'scenario-unknown', message: reason }));
   const { short, long } = ev.costs;
   const takers = short.fees.status === 'known' && long.fees.status === 'known' ? { short: short.fees.taker, long: long.fees.taker } : null;
   const margin = marginBlocker(ev.account, scenario, req.leverage, takers);
@@ -128,7 +129,7 @@ export function judge(req: PreviewRequest, ev: FundingEvidence, ledger: LedgerVi
   if (price === null && sizing.specs) blockers.push({ code: 'maker-price-unknown', message: 'no maker price: the maker book could not be read' });
   const quotes = [...new Set(SIDES.map((side) => quoteOf(req[side].symbol)))];
   const borrow = borrowEvidence(ev.account, ev.interest, quotes, ev.readAt);
-  blockers.push(...costBlockers(req, ev, borrow));
+  blockers.push(...costBlockers(req, ev));
   blockers.push(...positionBlockers({ short: req.short.symbol, long: req.long.symbol }, ev.positions, ev.openOrders, ledger));
   const scenario = scenarioOf(req, ev, sizing, price, borrow);
   if (scenario) blockers.push(...scenarioBlockers(req, ev, sizing, scenario));
