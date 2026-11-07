@@ -27,6 +27,8 @@ code allowed to mutate state or call venue-mutating endpoints.
   No IO, no clock, no randomness. `engine/loop.ts` performs the IO. Keep it that way: that
   purity is the entire correctness review surface, and `tests/unit/engine-sim.ts` exercises
   it deterministically against a fake venue.
+- A deal's price policy (`fixed` / `touch` / `best`) only decides how the maker is quoted.
+  Four-leg/Boros scope comes from the deal's `purpose` and its slices, never from the policy.
 - Orders are registered **write-ahead**: the row is committed before the wire call, with a
   deterministic client id. Wire outcomes are **three-way** (`ok` / `reject` / `unknown`);
   `unknown` is anything that is not a definitively parsed business label from an allowlist —
@@ -52,7 +54,9 @@ code allowed to mutate state or call venue-mutating endpoints.
   ends the deal with nothing placed. The funding-opportunity admission
   (`server/funding/`, `/api/funding/*`) relies on this: its preview and acceptance
   only read, and acceptance writes intent, slice and deal in one admission
-  transaction. The older `POST /deals` still sets leverage itself — a known exception.
+  transaction. Acceptance builds its deal row itself, bypassing `engine/create.ts`
+  defaults and validation, so a change to deal-creation defaults must also update it.
+  The older `POST /deals` still sets leverage itself — a known exception.
   The opportunities page ranks from memory only (`GET /api/funding/opportunities`,
   `server/funding/board.ts`): the published history cache and
   `core/funding/market.ts`, both filled by background pollers
@@ -81,7 +85,9 @@ code allowed to mutate state or call venue-mutating endpoints.
   the Gate SDK wiring (`makeClients` hard-throws without keys; `makeClientsIfConfigured`
   returns null so the server boots into the first-run setup UI) plus `publicCrossEx()`, the
   memoized unsigned client for the endpoints Gate serves publicly. `numbers.ts` / `estimate/`
-  own tick snapping, Hyperliquid's 5-sig-fig cap, and VWAP fill estimation.
+  own tick snapping, Hyperliquid's 5-sig-fig cap, and VWAP fill estimation. A Hyperliquid
+  `tick` is decimal precision, not the price step: the real step follows the 5-sig-fig cap
+  (0.1 for ETH near 2240), so a price distance counted in ticks must use that step.
 - `src/core/boros/` — the fixed-rate side: pricing every Boros↔CrossEx pair net of costs
   (`opportunities.ts`), two-leg quoting and atomic pair execution (`pair.ts`, `orders.ts`),
   rollover. This is where the *signal* comes from; CrossEx exposes no per-venue funding feed.

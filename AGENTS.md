@@ -13,7 +13,7 @@ Why: in 1.7.5 a held Boros single that covered only part of a perp unit turned t
 
 - Bind the server to `127.0.0.1`; preserve Host/Origin checks and mandatory `/api` token authentication. `buildApp` must fail without `authToken`.
 - The deal engine is the sole writer of state and venue mutations. Routes write intents and call `engine.wake()`; each tick makes at most one wire mutation.
-- SQLite is the system of record and its `EXCLUSIVE` lock is the single-instance guard. Keep `decide.ts` pure; IO belongs in `loop.ts`.
+- SQLite is the system of record and its `EXCLUSIVE` lock is the single-instance guard. Keep `decide.ts` pure; IO belongs in `loop.ts`. Inspect live deals read-only via `GET /api/deals` (pair, orders, progress; header `x-arb-token` from `api-token`), since the running engine holds the lock.
 - Register orders before wire calls with deterministic client IDs. Resolve `unknown` outcomes (including 5xx) by probing; shrinking persisted quantities require alert and quarantine.
 - Recovery is the normal reconcile loop; do not add separate recovery state. Unknown venue order states render verbatim and are quarantined.
 - Money and quantities remain decimal strings. Credentials stay in `.env`; preserve owner-only permissions and `hardenConfigDir` behavior.
