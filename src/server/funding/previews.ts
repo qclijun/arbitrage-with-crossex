@@ -32,7 +32,8 @@ export class PreviewRegistry {
 
   mint(request: PreviewRequest, judgement: Judgement, readAt: number, generation: number, now: number): Preview {
     for (const [id, p] of this.previews) if (now - p.expiresAt > RETAIN_MS) this.previews.delete(id);
-    const preview = { id: randomUUID(), request, judgement, contentHash: contentHash(judgement.content), readAt,
+    const boundRequest = { ...request, ...(judgement.content.entryFloorBp === null ? {} : { entryFloorBp: judgement.content.entryFloorBp }) };
+    const preview = { id: randomUUID(), request: boundRequest, judgement, contentHash: contentHash(judgement.content), readAt,
       expiresAt: now + PREVIEW_TTL_MS, generation };
     this.previews.set(preview.id, preview);
     return preview;

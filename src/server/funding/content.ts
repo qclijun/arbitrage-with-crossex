@@ -6,6 +6,8 @@
 import { decimal, exact, mul, sign, sub } from '../../core/funding/exact';
 import { divideRounded } from '../../core/funding/history';
 import type { Amount, BorrowEvidence, FeeEvidence, FundingScenario, Payback, Side } from '../../core/funding/scenario';
+import { entrySpreadBp } from '../../engine/entry-spread';
+import { defaultEntryFloorBp } from './entry-floor';
 import { sameLeverage } from '../../engine/leverage';
 import type { FundingEvidence } from './evidence';
 import { candidateIdOf, type PreviewContent, type PreviewRequest } from './request';
@@ -77,7 +79,11 @@ export function contentOf({ req, ev, sizing, price, currency, borrow, scenario }
   const fee = (f: FeeEvidence) => (f.status === 'known' ? { maker: f.maker, taker: f.taker } : null);
   const daily = shown(scenario?.daily, 2);
   const normalHold = shown(scenario?.normal.holdResult, 2);
+  const hedge = req.makerLeg === 'short' ? 'long' : 'short';
+  const hedgePrice = scenario?.normal.lines.find((line) => line.item === 'book' && line.phase === 'open' && line.leg === hedge)?.price;
+  const spread = entrySpreadBp(SIDE[req.makerLeg], price, hedgePrice);
   return {
+    entrySpreadBp: spread, entryFloorBp: req.entryFloorBp ?? defaultEntryFloorBp(spread),
     candidateId: candidateIdOf(req), underlying: req.underlying, snapshotId: req.snapshotId,
     cutoff: ev.history.admitted ? ev.history.result.cutoff : null, windowDays: req.windowDays,
     legs: { short: leg('short'), long: leg('long') },

@@ -1,5 +1,5 @@
 Type: task
-Status: ready-for-agent
+Status: claimed
 
 # 05：资金费确认页与建单——入场价差与下限
 
@@ -26,3 +26,7 @@ Status: ready-for-agent
 - [ ] 新建 deal 的 pair 行带有用户确认的下限。
 - [ ] 价差已低于下限时仍能建单，并有提示。
 - [ ] 服务端测试覆盖请求校验（非数字、缺省）、哈希绑定、建单写入；`yarn verify` 与 `yarn --cwd web build` 通过。
+
+## Comments
+
+- 2026-11-08：ticket05 claimed；从 integration 0eac666 开始，使用已确认的 API 与表单测试接缝。
