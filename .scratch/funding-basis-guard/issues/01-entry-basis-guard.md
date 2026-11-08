@@ -1,5 +1,5 @@
 Type: grilling
-Status: needs-triage
+Status: resolved
 
 # 01：入场 basis 保护
 
@@ -7,7 +7,7 @@ Status: needs-triage
 
 **Blocked by：** 无（可立即开始；需先追问再写规格）
 
-**Status：** needs-triage
+**Status：** resolved
 
 ## 背景
 
@@ -26,4 +26,15 @@ Status: needs-triage
 
 ## 验收标准
 
-- [ ] 上述问题在 grilling 中逐一定案，写成 `spec.md`，再拆分为可交给代理的工单。
+- [x] 上述问题在 grilling 中逐一定案，写成 `spec.md`，再拆分为可交给代理的工单。
+
+## Answer
+
+2026-11-08 grilling 定案，写入 `../spec.md`。要点：
+
+- 入场价差 = (空腿价 − 多腿价) / 对冲腿价，单位 bp；单边下限。挂单时用 maker 意图价对 B 侧深度加权吃单价；转 taker 时用两腿深度加权吃单价。盘口缺失或深度不足时按超出处理。
+- 默认下限 = 预览价差 − 10 bp，可修改，绑定在预览哈希里。
+- 超出时：OPENING 撤 maker 并暂停挂单；CONVERTING 暂停 A 腿 clip，不设超时；maker 超时照常计时。对冲腿永不受限，仍是市价 IOC。不发告警。
+- v1 只覆盖资金费两腿；四腿永续对冲放到 v2（02）。
+
+拆分为 03（引擎 OPENING）、04（引擎 CONVERTING）、05（确认页与建单）、06（deal 弹窗）。
