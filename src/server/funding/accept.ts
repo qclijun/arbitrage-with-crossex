@@ -10,6 +10,7 @@ import { CoreError } from '../../core/errors';
 import type { Admitted } from '../../engine/admission';
 import type { Store } from '../../engine/db';
 import { project } from '../../engine/decide';
+import { readEntrySpreadSnapshot } from '../../engine/entry-spread-observation';
 import { fx, fxMax, fxStr, FX_ZERO } from '../../engine/fx';
 import type { FundingIntentRow } from '../../engine/funding-intents';
 import type { PairRow } from '../../engine/types';
@@ -113,6 +114,7 @@ export function receipt(store: Store, intent: FundingIntentRow) {
     intentId: intent.id, dealId: intent.dealId, sliceId: intent.sliceId, candidateId: intent.candidateId,
     acceptedAt: intent.acceptedAt, content: intent.content,
     deal: {
+      ...(pair.entryFloorBp != null ? { entryFloorBp: pair.entryFloorBp, entrySpread: readEntrySpreadSnapshot(store, pair) } : {}),
       mode: pair.mode, deadlineAt: pair.deadlineAt, targetQty: pair.targetQty, aFilled: p.aFilled, bFilled: p.bFilled,
       // Reserved is in flight, not filled: what is unfilled or unhedged now is counted from fills alone.
       aReserved: p.aReserved, bReserved: p.bReserved,

@@ -940,6 +940,7 @@ export interface DealLegSpec {
 }
 
 export interface DealPair {
+  entryFloorBp?: string | null;
   id: string;
   mode: DealMode;
   a: DealLegSpec;
@@ -1028,6 +1029,7 @@ export interface DealProgress {
 
 /** GET /api/deals/:id */
 export interface DealView {
+  entrySpread?: { observedAt: number; quantity: string; spreadBp: string | null; pauseReason: string | null } | null;
   pair: DealPair;
   orders: DealOrder[];
   projection: DealProjection;
@@ -1043,6 +1045,7 @@ export interface DealReport {
    * leg B = taker (hedge) leg. Null when the leg took no fills. */
   aAvgFill?: string | null;
   bAvgFill?: string | null;
+  actualEntrySpreadBp?: string | null;
 }
 
 export interface DealAlert {

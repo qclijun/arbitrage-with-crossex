@@ -1,4 +1,5 @@
-import { openingQuoteQty } from './entry-spread';
+import { entrySpreadBp, openingQuoteQty } from './entry-spread';
+import { recordEntrySpreadSnapshot } from './entry-spread-observation';
 /**
  * the reconcile loop: OBSERVE (resolve in-doubt orders, re-read open ones) →
  * PROJECT (pure folds) → DECIDE (pure) → ACT (at most ONE wire mutation).
@@ -571,7 +572,8 @@ async function perform(deps: LoopDeps, pair: PairRow, action: Action): Promise<v
         aAvgFill: deps.store.avgFillPrice(pair.id, 'A'),
         bAvgFill: deps.store.avgFillPrice(pair.id, 'B'),
       };
-      deps.store.updatePair(pair.id, { mode: 'DONE', reportJson: JSON.stringify(report) });
+      const actualEntrySpreadBp = pair.b ? entrySpreadBp(pair.a.side, report.aAvgFill, report.bAvgFill) : null;
+      deps.store.updatePair(pair.id, { mode: 'DONE', reportJson: JSON.stringify({ ...report, actualEntrySpreadBp }) });
       recordObservation(deps.evidence, 'intent-changed', { mode: 'DONE' });
 
       // A deal can legitimately finish holding exposure the hedge venue will not
@@ -806,6 +808,7 @@ async function tickPairCore(deps: LoopDeps, pairId: string): Promise<Action> {
   // and decide() must grade the pause from exactly that.
   const pairForDecide: PairRow = { ...pair, bookOutageStartedAt: bookRecovered ? 0 : outageStart };
   const action = decide(pairForDecide, proj, deps.clock.now(), ctx);
+  recordEntrySpreadSnapshot(deps.store, pairForDecide, ctx, entryQuoteQty, deps.clock.now(), action);
 
   recordObservation(deps.evidence, 'decision', { action: action.type, reason: 'reason' in action ? action.reason : action.type,
     operation: proj.anyPending ? 'pending' : proj.anyQuarantined ? 'quarantine' : needRefB && ctx.refB === null

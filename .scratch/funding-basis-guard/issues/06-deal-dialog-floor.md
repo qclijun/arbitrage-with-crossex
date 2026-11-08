@@ -1,5 +1,5 @@
 Type: task
-Status: ready-for-agent
+Status: claimed
 
 # 06：deal 弹窗——入场价差展示与修改下限
 
@@ -7,7 +7,7 @@ Status: ready-for-agent
 
 **Blocked by：** 03
 
-**Status：** ready-for-agent
+**Status：** claimed
 
 规格：`../spec.md`（「行为」「入口与展示」两节）。
 
@@ -25,3 +25,7 @@ Status: ready-for-agent
 - [ ] 非法下限被拒。
 - [ ] 下限为 null 的 deal 不显示该区块。
 - [ ] `yarn verify` 与 `yarn --cwd web build` 通过。
+
+## Comments
+
+- 2026-11-08：06 已认领；采用用户批准的离线引擎、app.inject 与 UI 交互测试边界，根节点执行整合验证。

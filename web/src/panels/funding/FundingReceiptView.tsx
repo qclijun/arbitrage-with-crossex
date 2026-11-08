@@ -1,3 +1,5 @@
+import { useTranslation } from 'react-i18next';
+import i18n from '../../i18n';
 import { FINAL_MODES, type FundingReceipt } from '../../api/fundingIntents';
 import { fmtTime, toDate } from '../../lib/fmt';
 import { useTradeFlowOptional } from '../../trade/TradeFlow';
@@ -7,7 +9,7 @@ import { decimalSign, micro } from './labels';
 type Order = FundingReceipt['deal']['orders'][number];
 
 /** One line for a receipt in a list: mode and each leg's real fill. */
-export const dealSummary = ({ deal }: FundingReceipt): string => `${deal.mode} · maker ${deal.aFilled} / hedge ${deal.bFilled}`;
+export const dealSummary = ({ deal }: FundingReceipt): string => `${deal.mode} · maker ${deal.aFilled} / hedge ${deal.bFilled}${deal.entryFloorBp != null && deal.entrySpread?.pauseReason ? ` · ${i18n.t(deal.mode === 'CONVERTING' ? 'trade.deal.entrySpreadConvertPaused' : 'trade.deal.entrySpreadPaused')}` : ''}`;
 
 /** An order's state as the ledger recorded it; an unclassifiable venue status verbatim. */
 const orderNote = (o: Order): string =>
@@ -20,6 +22,7 @@ const orderNote = (o: Order): string =>
  * adds or unwinds orders: the deal view holds the engine's own controls.
  */
 export function FundingReceiptView({ receipt, onDismiss }: { receipt: FundingReceipt; onDismiss?: () => void }) {
+  const { t } = useTranslation();
   const flow = useTradeFlowOptional();
   const { deal } = receipt;
   const report = deal.report as { reason?: string } | null;
@@ -40,6 +43,7 @@ export function FundingReceiptView({ receipt, onDismiss }: { receipt: FundingRec
       <table aria-label="Deal" className="mt-1">
         <tbody>
           {rows.map(([k, v]) => <tr key={k}><td className={`pr-3 ${micro}`}>{k}</td><td className="num">{v}</td></tr>)}
+          {deal.entryFloorBp != null && deal.entrySpread?.pauseReason && <tr><td className={`pr-3 ${micro}`}>{t('trade.deal.entrySpread')}</td><td role="status">{t(deal.mode === 'CONVERTING' ? 'trade.deal.entrySpreadConvertPaused' : 'trade.deal.entrySpreadPaused')}</td></tr>}
           {deal.haltReason && <tr><td className={`pr-3 ${micro}`}>Halted</td><td>{deal.haltReason}</td></tr>}
           {report?.reason && <tr><td className={`pr-3 ${micro}`}>Report</td><td>{report.reason}</td></tr>}
         </tbody>

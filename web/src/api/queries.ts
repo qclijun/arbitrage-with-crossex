@@ -571,12 +571,15 @@ export function useVenueTouch(symbol: string | null) {
 }
 
 /** Deal commands: one-row intent edits the reconcile loop reads on its next tick. */
-export function useDealCommand(command: 'convert' | 'repeg' | 'stop' | 'resume') {
+export function useDealCommand(command: 'convert' | 'repeg' | 'stop' | 'resume' | 'entry-floor') {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, body }: { id: string; body?: Record<string, unknown> }) =>
       postJson<{ id: string }>(`/deals/${encodeURIComponent(id)}/${command}`, body ?? {}),
-    onSuccess: (_r, { id }) => void qc.invalidateQueries({ queryKey: qk.deal(id) }),
+    onSuccess: (_r, { id }) => {
+      void qc.invalidateQueries({ queryKey: qk.deal(id) });
+      void qc.invalidateQueries({ queryKey: qk.activeDeals });
+    },
   });
 }
 

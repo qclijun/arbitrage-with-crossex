@@ -14,6 +14,7 @@ import { LIMIT_NOTE } from '../../core/positionLimit';
 import { resolveDeal, type DealRequest } from '../../engine/create';
 import { project } from '../../engine/decide';
 import { commands } from '../../engine/loop';
+import { readEntrySpreadSnapshot } from '../../engine/entry-spread-observation';
 import { TUNING, type PairRow } from '../../engine/types';
 import type { AppDeps } from '../app';
 import { TTL } from '../cache';
@@ -81,6 +82,7 @@ function dealView(deps: AppDeps, pair: PairRow) {
     orders,
     projection: project(pair, orders),
     progress: dealProgress(pair, deps.engine!.clock.now()),
+    entrySpread: readEntrySpreadSnapshot(deps.engine!.store, pair),
   };
 }
 
@@ -308,6 +310,17 @@ export function dealsRoutes(deps: AppDeps) {
       commands.convertNow(deps.engine!.store, pair.id);
       deps.engine!.wake?.();
       return reply.ok({ id: pair.id, mode: 'CONVERTING' });
+    });
+
+    app.post('/deals/:id/entry-floor', async (req, reply) => {
+      const pair = requireDeal((req.params as { id: string }).id);
+      const floor = (req.body as { entryFloorBp?: unknown } | null)?.entryFloorBp;
+      if (typeof floor !== 'string' || !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(floor)) {
+        throw new CoreError('entryFloorBp must be a decimal string');
+      }
+      deps.engine!.store.updatePair(pair.id, { entryFloorBp: floor });
+      deps.engine!.wake?.();
+      return reply.ok({ id: pair.id });
     });
 
     app.post('/deals/:id/repeg', async (req, reply) => {

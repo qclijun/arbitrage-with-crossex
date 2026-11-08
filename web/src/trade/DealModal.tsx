@@ -1,3 +1,4 @@
+import { DealEntrySpread } from './DealEntrySpread';
 /**
  * Live deal view: mode strip + legs/fill summary + orders + standing alerts +
  * the user's levers (Convert now / Re-peg / Stop / Resume). The engine runs
@@ -255,6 +256,7 @@ export function DealModal({ dealId, onClose }: { dealId: string; onClose: () => 
               </div>
             )}
 
+            <DealEntrySpread key={pair.id} pair={pair} snapshot={view.data?.entrySpread} report={report} />
             {/* Automated-quoting progress: usage from the engine's persisted
                 fact, why a chase is paused, and whether the deal still
                 auto-follows. The last is what makes a manual price pin legible —

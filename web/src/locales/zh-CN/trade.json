@@ -200,6 +200,15 @@
     "onVenue": "在 {{venue}}"
   },
   "deal": {
+    "entrySpreadConvertPaused": "入场价差超出下限，暂停转 taker",
+    "entrySpread": "入场价差",
+    "currentEntrySpread": "当前入场价差",
+    "entrySpreadObserved": "最近读取 · 数量",
+    "actualEntrySpread": "实际入场价差",
+    "entrySpreadPaused": "入场价差超出下限，暂停挂单",
+    "entrySpreadFloor": "入场价差下限（bp）",
+    "saveEntryFloor": "保存下限",
+    "invalidEntryFloor": "请输入十进制下限（bp）",
     "modeOpening": "挂单中 — 等待成交",
     "modeConverting": "正在按市价执行…",
     "modeStopping": "停止中 — 处理已成交部分",

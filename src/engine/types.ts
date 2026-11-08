@@ -307,6 +307,7 @@ export interface Report {
    * maker (limit) leg; leg B is the taker (hedge) leg. */
   aAvgFill?: string | null;
   bAvgFill?: string | null;
+  actualEntrySpreadBp?: string | null;
 }
 
 export type Action =

@@ -201,6 +201,15 @@
     "onVenue": "on {{venue}}"
   },
   "deal": {
+    "entrySpreadConvertPaused": "Entry spread below floor; taker conversion paused",
+    "entrySpread": "Entry spread",
+    "currentEntrySpread": "Current entry spread",
+    "entrySpreadObserved": "Last observed · quantity",
+    "actualEntrySpread": "Actual entry spread",
+    "entrySpreadPaused": "Entry spread below floor; quoting paused",
+    "entrySpreadFloor": "Entry spread floor (bp)",
+    "saveEntryFloor": "Save floor",
+    "invalidEntryFloor": "Enter a decimal floor in bp",
     "modeOpening": "Maker resting — awaiting fills",
     "modeConverting": "Executing at market…",
     "modeStopping": "Stopping — settling what filled",

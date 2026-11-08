@@ -1,0 +1,39 @@
+import type { Store } from './db';
+import type { DecideCtx } from './decide-context';
+import { entrySpreadBelowFloor, entrySpreadBp } from './entry-spread';
+import type { Action, PairRow } from './types';
+
+export interface EntrySpreadSnapshot {
+  observedAt: number;
+  quantity: string;
+  spreadBp: string | null;
+  pauseReason: string | null;
+}
+
+// The reconcile loop is the only writer. Nothing here performs venue reads or
+// persists recovery state; after restart the readout stays unknown until a tick.
+const latest = new WeakMap<Store, Map<string, EntrySpreadSnapshot & { floor: string; mode: string }>>();
+
+export function recordEntrySpreadSnapshot(store: Store, pair: PairRow, ctx: DecideCtx, quantity: string, now: number, action: Action): void {
+  if (pair.entryFloorBp == null || !pair.b || !['OPENING', 'CONVERTING'].includes(pair.mode)) return;
+  const priceA = pair.mode === 'CONVERTING' ? ctx.entryQuoteA
+    : pair.pricePolicy === 'best' ? ctx.bestA
+      : pair.pricePolicy === 'touch' ? ctx.touchA ?? pair.limitPrice : pair.limitPrice;
+  const spreadBp = entrySpreadBp(pair.a.side, priceA, ctx.entryQuoteB);
+  const blocked = quantity !== '0' && entrySpreadBelowFloor(pair.a.side, priceA, ctx.entryQuoteB, pair.entryFloorBp);
+  let entries = latest.get(store);
+  if (!entries) latest.set(store, entries = new Map());
+  entries.set(pair.id, {
+    observedAt: now, quantity, spreadBp,
+    pauseReason: action.type === 'idle' && action.reason.startsWith('入场价差超出下限') ? action.reason
+      : blocked && action.type === 'cancel' && action.reprice ? '入场价差超出下限，暂停挂单' : null,
+    floor: pair.entryFloorBp, mode: pair.mode,
+  });
+}
+
+export function readEntrySpreadSnapshot(store: Store, pair: PairRow): EntrySpreadSnapshot | null {
+  const snapshot = latest.get(store)?.get(pair.id);
+  if (!snapshot || pair.entryFloorBp == null || snapshot.floor !== pair.entryFloorBp || snapshot.mode !== pair.mode) return null;
+  const { observedAt, quantity, spreadBp, pauseReason } = snapshot;
+  return { observedAt, quantity, spreadBp, pauseReason };
+}

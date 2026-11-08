@@ -1,0 +1,78 @@
+import { expect, it, vi } from 'vitest';
+import { mkWorld, A_CONTRACT, B_CONTRACT } from '../unit/engine-sim';
+import { HOST, makeTestApp } from './helpers/gate-nock';
+
+it('edits the floor as an intent in every phase, wakes the loop, and next tick uses it', async () => {
+  const w = mkWorld();
+  const wake = vi.fn();
+  const app = makeTestApp({ engine: { ...w, wake } });
+  try {
+    w.store.updatePair(w.pairId, { entryFloorBp: '0' });
+    await w.step();
+    expect(w.venue.liveOrder(A_CONTRACT)).toBeUndefined();
+    const edit = (entryFloorBp: unknown) => app.inject({ method: 'POST', url: `/api/deals/${w.pairId}/entry-floor`, headers: HOST, payload: { entryFloorBp } });
+    for (const invalid of [null, '', 'NaN', 'Infinity', 1, '1e2']) expect((await edit(invalid)).statusCode).toBe(400);
+    expect((await edit('-100')).statusCode).toBe(200);
+    expect(wake).toHaveBeenCalledOnce();
+    await w.step();
+    expect(w.venue.liveOrder(A_CONTRACT)).toBeDefined();
+    w.store.updatePair(w.pairId, { mode: 'DONE' });
+    expect((await edit('0')).statusCode).toBe(200);
+    expect((await app.inject({ url: `/api/deals/${w.pairId}`, headers: HOST })).json().data.pair.entryFloorBp).toBe('0');
+  } finally { await app.close(); w.store.close(); }
+});
+
+it('exposes only the loop latest exact-quantity quote, preserving unknown and clearing old phase pauses', async () => {
+  const w = mkWorld();
+  const app = makeTestApp({ engine: w });
+  const view = async () => (await app.inject({ url: `/api/deals/${w.pairId}`, headers: HOST })).json().data;
+  try {
+    w.store.updatePair(w.pairId, { entryFloorBp: '0' });
+    expect((await view()).entrySpread).toBeNull();
+    await w.step();
+    const current = (await view()).entrySpread;
+    expect(current.quantity).toBe('0.152');
+    expect(Number(current.spreadBp)).toBeCloseTo(-0.04, 5);
+    expect(current.pauseReason).toBe('入场价差超出下限，暂停挂单');
+    const calls = w.venue.takerQuoteCalls.length;
+    await view();
+    expect(w.venue.takerQuoteCalls).toHaveLength(calls);
+    w.venue.takerQuote = async () => null;
+    await w.step();
+    expect((await view()).entrySpread.spreadBp).toBeNull();
+    w.store.updatePair(w.pairId, { mode: 'STOPPING' });
+    expect((await view()).entrySpread).toBeNull();
+  } finally { await app.close(); w.store.close(); }
+});
+
+it('projects actual entry spread from both legs weighted fill averages using hedge price denominator', async () => {
+  const w = mkWorld({ limitPrice: '121', a: { side: 'SELL' }, b: { side: 'BUY' } });
+  const app = makeTestApp({ engine: w });
+  try {
+    await w.step();
+    w.venue.refPrices.set(B_CONTRACT, '100');
+    const maker = w.venue.liveOrder(A_CONTRACT)!;
+    w.venue.fill(maker.clientText, '0.076');
+    await w.step();
+    w.venue.refPrices.set(B_CONTRACT, '120');
+    w.venue.fill(maker.clientText, '0.076');
+    await w.step(4);
+    const report = (await app.inject({ url: `/api/deals/${w.pairId}`, headers: HOST })).json().data.pair.reportJson;
+    expect(JSON.parse(report)).toMatchObject({ aAvgFill: '121', bAvgFill: '110', actualEntrySpreadBp: '1000' });
+  } finally { await app.close(); w.store.close(); }
+});
+
+it('does not mislabel a hedge-priority tick as an entry-spread pause', async () => {
+  const w = mkWorld();
+  const app = makeTestApp({ engine: w });
+  try {
+    w.store.updatePair(w.pairId, { entryFloorBp: '0' });
+    w.venue.books.set(B_CONTRACT, { bid: '2501', ask: '2502' });
+    await w.step();
+    w.venue.fill(w.venue.liveOrder(A_CONTRACT)!.clientText, '0.05');
+    w.venue.books.set(B_CONTRACT, { bid: '2499', ask: '2500' });
+    await w.step();
+    const view = (await app.inject({ url: `/api/deals/${w.pairId}`, headers: HOST })).json().data;
+    expect(view.entrySpread.pauseReason).toBeNull();
+  } finally { await app.close(); w.store.close(); }
+});
