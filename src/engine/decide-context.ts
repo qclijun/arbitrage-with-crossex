@@ -1,0 +1,26 @@
+/** Read-only market inputs supplied by the loop to the pure decision boundary. */
+export interface DecideCtx {
+  /** Fresh maker peg price on the maker contract — one bid–ask gap behind the
+   * same-side touch (null = book unavailable). The OLD `'touch'` policy. */
+  touchA: string | null;
+  /** Fresh BARE same-side best price on the maker contract for a `'best'` quote
+   * (best bid for BUY, best ask for SELL); null = book unavailable OR degenerate
+   * (one-sided, crossed, non-positive). There is deliberately NO fallback to a
+   * stored price: a `'best'` deal with no fresh, valid best places NOTHING. */
+  bestA: string | null;
+  /** Wall-clock ms at which a `'best'` deal's CURTAILED quote lookup for THIS
+   * tick was issued (the loop samples it BEFORE the slow book fetch). Also
+   * passed as `now`, so `bookOutageObservedAt - now` is exactly the local cost
+   * of the curtailed lookup. Combined with the persisted
+   * `pair.bookOutageStartedAt` it gives decide() the outage DURATION without a
+   * clock or IO of its own. null when this tick has no curtailed lookup. */
+  bookOutageObservedAt: number | null;
+  /** Reference price on the hedge contract for min-notional sizing (null = unavailable). */
+  refB: string | null;
+  /** Reference price on the maker contract for min-notional sizing of convert clips. */
+  refA: string | null;
+  maxClip: string;
+  entryQuoteA?: string | null;
+  entryQuoteB?: string | null;
+}
+

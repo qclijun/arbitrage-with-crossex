@@ -51,6 +51,7 @@ interface PairDbRow {
   book_outage_started_at: number;
   max_clip: string | null;
   clip_band_bp: number | null;
+  entry_floor_bp: string | null;
   halt_reason: string | null;
   report_json: string | null;
   created_at: number;
@@ -116,6 +117,7 @@ function toPair(r: PairDbRow): PairRow {
     bookOutageStartedAt: r.book_outage_started_at ?? 0,
     maxClip: r.max_clip,
     clipBandBp: r.clip_band_bp,
+    entryFloorBp: r.entry_floor_bp,
     haltReason: r.halt_reason,
     reportJson: r.report_json,
     createdAt: r.created_at,
@@ -170,6 +172,7 @@ export interface DealFillReportRow {
 
 export interface PairPatch {
   mode?: PairMode;
+  entryFloorBp?: string | null;
   limitPrice?: string | null;
   pricePolicy?: PairRow['pricePolicy'];
   autoPricePolicy?: PairRow['autoPricePolicy'];
@@ -201,6 +204,7 @@ export interface OrderPatch {
 
 const PAIR_COLS: Record<keyof PairPatch, string> = {
   mode: 'mode',
+  entryFloorBp: 'entry_floor_bp',
   limitPrice: 'limit_price',
   pricePolicy: 'price_policy',
   autoPricePolicy: 'auto_price_policy',
@@ -287,8 +291,8 @@ export class Store {
            target_qty, limit_price, price_policy, auto_price_policy, deadline_at,
            maker_not_before, hedge_not_before, poc_rejects, hedge_reject_streak,
            reprice_count, last_maker_placement_at, post_only_rejects, book_outage_started_at,
-           max_clip, clip_band_bp, halt_reason, report_json, created_at, purpose, purpose_context, leverage_json)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+           max_clip, clip_band_bp, entry_floor_bp, halt_reason, report_json, created_at, purpose, purpose_context, leverage_json)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       )
       .run(
         p.id, p.mode,
@@ -298,7 +302,7 @@ export class Store {
         p.targetQty, p.limitPrice, p.pricePolicy, p.autoPricePolicy, p.deadlineAt,
         p.makerNotBefore, p.hedgeNotBefore, p.pocRejects, p.hedgeRejectStreak,
         p.repriceCount, p.lastMakerPlacementAt, p.postOnlyRejects, p.bookOutageStartedAt,
-        p.maxClip, p.clipBandBp, p.haltReason, p.reportJson, p.createdAt,
+        p.maxClip, p.clipBandBp, p.entryFloorBp ?? null, p.haltReason, p.reportJson, p.createdAt,
         p.purpose ?? null, p.purposeContext ?? null, p.leverage?.length ? JSON.stringify(p.leverage) : null,
       );
   }

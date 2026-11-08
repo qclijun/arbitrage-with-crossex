@@ -1,0 +1,68 @@
+import { describe, expect, it } from 'vitest';
+import { fxStr } from '../../src/engine/fx';
+import { mkWorld, A_CONTRACT, B_CONTRACT } from './engine-sim';
+
+describe('entry floor engine lifecycle', () => {
+  it('persists the floor and pauses before sending a maker', async () => {
+    const w = mkWorld();
+    try {
+      w.store.updatePair(w.pairId, { entryFloorBp: '0' });
+      expect(w.store.getPair(w.pairId)?.entryFloorBp).toBe('0');
+      await w.step();
+      expect(w.venue.liveOrder(A_CONTRACT)).toBeUndefined();
+      w.venue.books.set(B_CONTRACT, { bid: '2501', ask: '2502' });
+      await w.step();
+      expect(w.venue.liveOrder(A_CONTRACT)?.qty.toString()).toBeDefined();
+    } finally { w.store.close(); }
+  });
+  it('hedges partial fills regardless of floor and quotes/replaces only the unfilled remainder', async () => {
+    const w = mkWorld();
+    try {
+      w.store.updatePair(w.pairId, { entryFloorBp: '0' });
+      w.venue.books.set(B_CONTRACT, { bid: '2501', ask: '2502' });
+      await w.step();
+      const maker = w.venue.liveOrder(A_CONTRACT)!;
+      w.venue.fill(maker.clientText, '0.05');
+      w.venue.books.set(B_CONTRACT, { bid: '2499', ask: '2500' });
+      await w.step();
+      expect([...w.venue.orders.values()].filter(o => o.contract === B_CONTRACT).map(o => fxStr(o.cum))).toEqual(['0.05']);
+      await w.step();
+      expect(w.venue.liveOrder(A_CONTRACT)).toBeUndefined();
+      expect(w.venue.takerQuoteCalls.at(-1)?.qty).toBe('0.102');
+      await w.step();
+      expect(w.venue.liveOrder(A_CONTRACT)).toBeUndefined();
+      w.venue.books.set(B_CONTRACT, { bid: '2501', ask: '2502' });
+      await w.step();
+      expect(w.venue.liveOrder(A_CONTRACT)).toBeUndefined();
+      w.clock.advance(60_000);
+      await w.step();
+      expect(fxStr(w.venue.liveOrder(A_CONTRACT)!.qty)).toBe('0.102');
+    } finally { w.store.close(); }
+  });
+  it('keeps the maker wall-clock deadline running while paused', async () => {
+    const w = mkWorld({ deadlineInMs: 1000 });
+    try {
+      w.store.updatePair(w.pairId, { entryFloorBp: '0' });
+      await w.step(2);
+      expect(w.store.getPair(w.pairId)?.mode).toBe('CONVERTING');
+      expect(w.venue.liveOrder(A_CONTRACT)).toBeUndefined();
+    } finally { w.store.close(); }
+  });
+  it('makes no quantity-depth requests for legacy unprotected pairs', async () => {
+    const w = mkWorld();
+    try {
+      await w.step(2);
+      expect(w.venue.takerQuoteCalls).toEqual([]);
+    } finally { w.store.close(); }
+  });
+  it('requests depth for the lot-rounded maker size rather than the raw target residual', async () => {
+    const w = mkWorld({ a: { lot: '0.1' } });
+    try {
+      w.store.updatePair(w.pairId, { entryFloorBp: '0' });
+      w.venue.books.set(B_CONTRACT, { bid: '2501', ask: '2502' });
+      await w.step();
+      expect(w.venue.takerQuoteCalls[0].qty).toBe('0.1');
+      expect(fxStr(w.venue.liveOrder(A_CONTRACT)!.qty)).toBe('0.1');
+    } finally { w.store.close(); }
+  });
+});

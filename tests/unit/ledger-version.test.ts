@@ -71,7 +71,7 @@ describe('upgrading a version-0 ledger', () => {
     const store = new Store(file, { now: NOW });
     try {
       const pair = store.getPair('old-deal')!;
-      expect(pair).toMatchObject({ mode: 'DONE', targetQty: '0.152', limitPrice: '2500', deadlineAt: 1770000000000, reportJson: '{"aFilled":"0.152"}' });
+      expect(pair).toMatchObject({ entryFloorBp: null, mode: 'DONE', targetQty: '0.152', limitPrice: '2500', deadlineAt: 1770000000000, reportJson: '{"aFilled":"0.152"}' });
       const orders = store.listOrders('old-deal');
       expect(orders.map((o) => [o.clientId, o.venueOrderId, o.cumQty, o.avgFillPrice, o.state])).toEqual([
         ['tOldDealA1', 'V-77', '0.152', '2499.5', 'CLOSED'],

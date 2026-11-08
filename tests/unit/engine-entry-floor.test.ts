@@ -1,0 +1,43 @@
+import { describe, expect, it } from 'vitest';
+import { decide, project } from '../../src/engine/decide';
+import { ctx, order, pairRow } from './engine-decide-fixtures';
+
+const reason = '入场价差超出下限，暂停挂单';
+describe('OPENING entry spread floor', () => {
+  it('pauses a fixed maker below its floor and accepts equality', () => {
+    const pair = pairRow({ entryFloorBp: '0' });
+    expect(decide(pair, project(pair, []), 1000, { ...ctx, entryQuoteB: '2499' })).toEqual({ type: 'idle', reason });
+    expect(decide(pair, project(pair, []), 1000, { ...ctx, entryQuoteB: '2500' })).toMatchObject({ type: 'place', leg: 'A' });
+  });
+  it('cancels immediately and waits for the existing interval and quota before resuming', () => {
+    const pair = pairRow({ entryFloorBp: '0', lastMakerPlacementAt: 1000, pricePolicy: 'best', limitPrice: null });
+    const maker = order({ price: '2500' });
+    expect(decide(pair, project(pair, [maker]), 2000, { ...ctx, entryQuoteB: null })).toMatchObject({ type: 'cancel', order: maker });
+    const closed = order({ state: 'CLOSED', cancelRequested: 1, closeReason: 'cancelled' });
+    expect(decide(pair, project(pair, [closed]), 2000, { ...ctx, entryQuoteB: '2501' })).toMatchObject({ type: 'idle' });
+    expect(decide(pair, project(pair, [closed]), 61000, { ...ctx, entryQuoteB: '2501' })).toMatchObject({ type: 'place' });
+    const exhausted = { ...pair, repriceCount: 20 };
+    expect(decide(exhausted, project(exhausted, [closed]), 61000, { ...ctx, entryQuoteB: '2501' })).toMatchObject({ type: 'idle' });
+  });
+  it.each(['fixed', 'best'] as const)('fails closed for %s, cancels despite exhausted quota, and confirms a requested cancel', (pricePolicy) => {
+    const pair = pairRow({ entryFloorBp: '-1', pricePolicy, repriceCount: 20 });
+    for (const entryQuoteB of [null, '2499']) {
+      expect(decide(pair, project(pair, []), 1000, { ...ctx, entryQuoteB })).toEqual({ type: 'idle', reason });
+      const maker = order({});
+      expect(decide(pair, project(pair, [maker]), 1000, { ...ctx, entryQuoteB })).toMatchObject({ type: 'cancel' });
+    }
+    const cancelling = order({ cancelRequested: 1 });
+    expect(decide(pair, project(pair, [cancelling]), 1000, { ...ctx, entryQuoteB: '2600' })).toMatchObject({ type: 'cancel' });
+  });
+  it('uses the maker intent rather than the old resting price and computes both leg directions', () => {
+    const pair = pairRow({ entryFloorBp: '0', pricePolicy: 'best' });
+    expect(decide(pair, project(pair, [order({})]), 1000, { ...ctx, bestA: '2502', entryQuoteB: '2501' })).toMatchObject({ type: 'cancel' });
+    const sell = { ...pair, a: { ...pair.a, side: 'SELL' as const }, b: { ...pair.b!, side: 'BUY' as const } };
+    expect(decide(sell, project(sell, []), 1000, { ...ctx, bestA: '2501', entryQuoteB: '2500' })).toMatchObject({ type: 'place' });
+    expect(decide(sell, project(sell, []), 1000, { ...ctx, bestA: '2499', entryQuoteB: '2500' })).toEqual({ type: 'idle', reason });
+  });
+  it('keeps the post-only budget conversion path reachable while below the floor', () => {
+    const pair = pairRow({ entryFloorBp: '0', pricePolicy: 'best', postOnlyRejects: 20 });
+    expect(decide(pair, project(pair, []), 1000, { ...ctx, entryQuoteB: null })).toMatchObject({ type: 'setMode', mode: 'CONVERTING' });
+  });
+});

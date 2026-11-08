@@ -1,3 +1,4 @@
+import { exact } from '../core/funding/exact';
 /**
  * Deal creation: validate a DealRequest against live venue rules (and, for
  * reduce-only legs, live positions), snapshot the rules into a PairRow, and
@@ -44,6 +45,7 @@ export interface DealRequest {
   timeoutSec?: number;
   /** Max A-clip size during CONVERTING (bounds peak unhedged exposure). */
   maxClip?: string;
+  entryFloorBp?: string | null;
   /** A-clip marketable-limit protection band, percent (closes: slippagePct). */
   clipBandPct?: number;
   /** Leverage to set per leg BEFORE the deal is created (venue max from the UI). */
@@ -301,6 +303,8 @@ export async function resolveDeal(
     deadlineAt = now + Math.min(TIMEOUT_MAX_S, Math.max(TIMEOUT_MIN_S, t)) * 1000;
   }
 
+  const floor = req.entryFloorBp == null ? null : exact(req.entryFloorBp);
+  if (req.entryFloorBp != null && !floor) throw new CoreError('entryFloorBp must be a decimal string');
   const row: PairRow = {
     id: req.id,
     mode: req.execution === 'maker' ? 'OPENING' : 'CONVERTING',
@@ -325,6 +329,7 @@ export async function resolveDeal(
     bookOutageStartedAt: 0,
     maxClip,
     clipBandBp,
+    entryFloorBp: req.entryFloorBp ?? null,
     haltReason: null,
     reportJson: null,
     createdAt: now,

@@ -52,6 +52,7 @@ export class FakeVenue implements VenuePort {
   /** Every `bestQuote` call's contract, in order — lets a test assert the new
    * quote source is consulted ONLY by a 'best' deal (scope isolation). */
   bestQuoteCalls: string[] = [];
+  takerQuoteCalls: Array<{ contract: string; side: Side; qty: string }> = [];
   nextCreate: CreateDirective[] = []; // consumed per create; default 'ok'
   /** Fill ratio applied to the next IOC creates (1 = full fill, 0 = whiff). */
   nextIocFill: number[] = [];
@@ -203,6 +204,13 @@ export class FakeVenue implements VenuePort {
     const b = this.books.get(contract);
     if (!b) return null;
     return bestQuotePrice(topOf(b.bid, b.ask), side, contract, tick);
+  }
+
+  async takerQuote(contract: string, side: Side, _qty: string): Promise<string | null> {
+    this.takerQuoteCalls.push({ contract, side, qty: _qty });
+    if (this.readsFail || this.bookReadsFail) return null;
+    const book = this.books.get(contract);
+    return book ? (side === 'BUY' ? book.ask : book.bid) : null;
   }
 
   async refPrice(contract: string, requireQuotableBook = false): Promise<string | null> {

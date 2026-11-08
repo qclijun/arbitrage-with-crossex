@@ -4,6 +4,9 @@
  * single next action. No IO, no clocks, no randomness: this file plus the
  * submission protocol in loop.ts is the whole correctness review surface.
  */
+import { entrySpreadBelowFloor, openingQuoteQty } from './entry-spread';
+import type { DecideCtx } from './decide-context';
+export type { DecideCtx } from './decide-context';
 import { roundToStep, sigFigsDirectional, stripZeros } from '../core/numbers';
 import { leverageAction } from './leverage';
 import { fx, fxCeilToStep, fxFloorToStep, fxMax, fxMin, fxMul, fxStr, FX_DECIMALS, FX_ZERO, type Fx } from './fx';
@@ -94,28 +97,6 @@ export function sizeFor(raw: Fx, leg: LegSpec, refPrice: string | null): Fx | nu
   return floored;
 }
 
-export interface DecideCtx {
-  /** Fresh maker peg price on the maker contract — one bid–ask gap behind the
-   * same-side touch (null = book unavailable). The OLD `'touch'` policy. */
-  touchA: string | null;
-  /** Fresh BARE same-side best price on the maker contract for a `'best'` quote
-   * (best bid for BUY, best ask for SELL); null = book unavailable OR degenerate
-   * (one-sided, crossed, non-positive). There is deliberately NO fallback to a
-   * stored price: a `'best'` deal with no fresh, valid best places NOTHING. */
-  bestA: string | null;
-  /** Wall-clock ms at which a `'best'` deal's CURTAILED quote lookup for THIS
-   * tick was issued (the loop samples it BEFORE the slow book fetch). Also
-   * passed as `now`, so `bookOutageObservedAt - now` is exactly the local cost
-   * of the curtailed lookup. Combined with the persisted
-   * `pair.bookOutageStartedAt` it gives decide() the outage DURATION without a
-   * clock or IO of its own. null when this tick has no curtailed lookup. */
-  bookOutageObservedAt: number | null;
-  /** Reference price on the hedge contract for min-notional sizing (null = unavailable). */
-  refB: string | null;
-  /** Reference price on the maker contract for min-notional sizing of convert clips. */
-  refA: string | null;
-  maxClip: string;
-}
 
 /**
  * How many whole PRICE LEVELS a resting quote has fallen BEHIND the current
@@ -425,7 +406,13 @@ function decideCore(pair: PairRow, p: Projection, now: number, ctx: DecideCtx, d
         if (m && m.state === 'OPEN') return { type: 'cancel', order: m };
         return { type: 'idle', reason: 'acquisition paused: hedge failed, waiting out its backoff' };
       }
+      if (pair.entryFloorBp != null && m?.state === 'OPEN' && m.cancelRequested) return { type: 'cancel', order: m };
       if (deferMaker) return null;
+      const makerPrice = pair.pricePolicy === 'best' ? ctx.bestA
+        : pair.pricePolicy === 'touch' ? (ctx.touchA ?? pair.limitPrice) : pair.limitPrice;
+      const entryBlocked = pair.entryFloorBp != null && pair.b && fx(openingQuoteQty(pair, p)) > FX_ZERO &&
+        entrySpreadBelowFloor(pair.a.side, makerPrice, ctx.entryQuoteB, pair.entryFloorBp);
+      if (entryBlocked && m?.state === 'OPEN') return { type: 'cancel', order: m, reprice: true };
       if (m && m.state === 'OPEN') {
         // Re-peg is an intent edit: live maker price ≠ intent price → converge.
         if (pair.limitPrice !== null && m.price !== pair.limitPrice) {
@@ -548,6 +535,11 @@ function decideCore(pair: PairRow, p: Projection, now: number, ctx: DecideCtx, d
         // fix (the modal keys its try-again guidance off this text).
         const why = `the limit price kept crossing the market — the venue rejected the post-only maker ${TUNING.MAX_POC_REJECTS} times in a row`;
         return { type: 'setMode', mode: 'STOPPING', reason: why, haltReason: why };
+      }
+      if (entryBlocked) return { type: 'idle', reason: '入场价差超出下限，暂停挂单' };
+      if (pair.entryFloorBp != null && pair.b && m?.cancelRequested) {
+        if (pair.repriceCount >= TUNING.MAX_REPRICE_CYCLES) return { type: 'idle', reason: 'entry spread recovery: reprice quota exhausted' };
+        if (now - pair.lastMakerPlacementAt < TUNING.REPRICE_MIN_INTERVAL_MS) return { type: 'idle', reason: 'entry spread recovery: reprice interval' };
       }
       if (now < pair.makerNotBefore) return { type: 'idle', reason: 'maker backoff' };
       if (price === null || residual === null) {

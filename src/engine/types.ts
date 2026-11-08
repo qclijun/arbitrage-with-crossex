@@ -101,6 +101,8 @@ export interface PairRow {
    * Closes carry the user's slippage here — the clip becomes LIMIT IOC at
    * ref·(1 ± band), the close-protection semantics. */
   clipBandBp: number | null;
+  /** Minimum entry spread in bp; absent/null preserves legacy behavior. */
+  entryFloorBp?: string | null;
   haltReason: string | null;
   reportJson: string | null;
   createdAt: number;
@@ -258,6 +260,8 @@ export interface VenuePort {
   bestQuote(contract: string, side: Side, tick: string, evidence?: ObservationContext): Promise<string | null>;
   /** Reference price for min-notional checks; null when unavailable. Four-leg
    * deals require a valid positive, uncrossed two-sided book. */
+  /** Full-quantity taker VWAP, null for unavailable/insufficient depth. */
+  takerQuote(contract: string, side: Side, qty: string, evidence?: ObservationContext): Promise<string | null>;
   refPrice(contract: string, requireQuotableBook?: boolean, evidence?: ObservationContext): Promise<string | null>;
   /** Set one contract's position leverage — a wire mutation. */
   setLeverage(contract: string, leverage: string, evidence?: ObservationContext): Promise<LeverageOutcome>;

@@ -1,3 +1,4 @@
+import { depthQuote } from './depth-quote';
 /**
  * Gate CrossEx adapter for the VenuePort.
  *
@@ -308,6 +309,18 @@ export function gateVenue(getClients: () => Clients,
       } catch {
         return null;
       }
+      }, evidence);
+    },
+
+    async takerQuote(contract: string, side: Side, qty: string, evidence?: ObservationContext): Promise<string | null> {
+      return cachedPrice(`depth:${contract}:${side}:${qty}`, contract, async () => {
+        try {
+          const { exchange, base, quote } = parseSymbol(contract);
+          const book = await observeCall(evidence, 'public-book', { contract }, () => fetchVenueBook(exchange, base, quote));
+          return depthQuote(book, side, qty);
+        } catch {
+          return null;
+        }
       }, evidence);
     },
 

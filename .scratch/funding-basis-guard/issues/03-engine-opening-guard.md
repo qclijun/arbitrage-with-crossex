@@ -21,10 +21,24 @@ Status: ready-for-agent
 
 ## 验收标准
 
-- [ ] 下限为 null 的 pair 行为不变（现有测试不改）。
-- [ ] 'best' 与 'fixed' 两种 maker：价差 ≥ 下限时正常挂单；< 下限时不挂单；已挂则撤单；原因为「入场价差超出下限，暂停挂单」。
-- [ ] B 盘口缺失或深度不足时按超出处理。
-- [ ] 部分成交后超出：已成交部分照常对冲，剩余部分暂停；回到下限以内后重新挂剩余数量。
-- [ ] 暂停期间 maker 超时照常计时。
-- [ ] 深度加权均价的单测覆盖：单档、跨档、深度不足、买/卖方向。
-- [ ] `yarn verify` 通过。
+- [x] 下限为 null 的 pair 行为不变（现有测试不改）。
+- [x] 'best' 与 'fixed' 两种 maker：价差 ≥ 下限时正常挂单；< 下限时不挂单；已挂则撤单；原因为「入场价差超出下限，暂停挂单」。
+- [x] B 盘口缺失或深度不足时按超出处理。
+- [x] 部分成交后超出：已成交部分照常对冲，剩余部分暂停；回到下限以内后重新挂剩余数量。
+- [x] 暂停期间 maker 超时照常计时。
+- [x] 深度加权均价的单测覆盖：单档、跨档、深度不足、买/卖方向。
+- [ ] `yarn verify` 通过（由整合分支统一执行；本工单聚焦离线检查已通过）。
+
+## Comments
+
+2026-11-08：ticket_03 claimed。负责 nullable 下限、数量深度报价与 OPENING 保护；确认测试 seam 为 pure decide、venue depth quote、offline engine fake venue。
+
+## Answer
+
+Wayfinding: resolved
+
+已实现 nullable `entryFloorBp`（ledger v7，旧行 NULL）、全数量精确有理数深度报价，以及 OPENING 的固定价/最优价入场下限保护。缺失/不足深度暂停；保护取消立即执行并计入已有跟价配额，恢复服从 60 秒间隔和配额。对冲优先且不读取下限，暂停期间 maker 超时与 post-only 转换路径照常。部分成交按 maker 未成交数量报价，恢复只重挂余量；新挂深度数量按 lot 向下取整。
+
+复用入口：`entry-spread.ts` 的 `entrySpreadBelowFloor` / `openingQuoteQty(pair, projection)`，`VenuePort.takerQuote`，`DecideCtx.entryQuoteA/B`（从 `decide.ts` 兼容导出）。未实现 04 CONVERTING 保护；06 可复用报价输入，但当前报价尚无只读 getter。
+
+验证：聚焦 8 个离线文件 97 测试通过；`yarn typecheck` 通过；文件预算 1161 文件通过；`git diff --check` 通过。完整整合 `yarn verify` 与 UI bundle 由主代理最终执行。红绿证据与完整交接：`/tmp/funding-basis-guard-03-handoff.md`。

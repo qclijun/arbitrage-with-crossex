@@ -98,3 +98,11 @@ describe('maker-pair deadline default', () => {
     expect(row.deadlineAt).toBeNull();
   });
 });
+
+describe('optional entry spread floor', () => {
+  it('keeps a signed decimal floor and leaves existing requests unprotected', async () => {
+    expect((await resolveDeal(clients, makerPair({ entryFloorBp: '-12.345' }), NOW)).entryFloorBp).toBe('-12.345');
+    expect((await resolveDeal(clients, makerPair(), NOW)).entryFloorBp).toBeNull();
+    await expect(resolveDeal(clients, makerPair({ entryFloorBp: 'NaN' }), NOW)).rejects.toThrow('entryFloorBp');
+  });
+});

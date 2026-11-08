@@ -110,6 +110,12 @@ export const LEDGER_STEPS: readonly LedgerStep[] = [
     quiescent: false,
     apply: (db) => db.exec(CLAIM_SCHEMA),
   },
+  {
+    // Additive: legacy deals retain NULL and their existing execution behavior.
+    to: 7,
+    quiescent: false,
+    apply: (db) => db.exec('ALTER TABLE pair ADD COLUMN entry_floor_bp TEXT'),
+  },
 ];
 
 export const LEDGER_VERSION = LEDGER_STEPS.at(-1)!.to;
