@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 interface Props {
   onConfirm: () => void;
   disabled?: boolean;
+  /** A changed reviewed intent cancels an in-progress hold. */
+  confirmKey?: string;
   /** Hold duration. The product gate is 800ms; tests may shorten. */
   holdMs?: number;
   /** Side coloring: green (buy), red (sell), cyan (mixed/neutral). `buy` and
@@ -38,7 +40,7 @@ const CIRC = 2 * Math.PI * R;
  * cancels. Deliberately NO keyboard activation — Enter/Space are swallowed so a
  * stray keypress can never send an order.
  */
-export function HoldToConfirmButton({ onConfirm, disabled, holdMs = 800, tone = 'cyan', className, title, children }: Props) {
+export function HoldToConfirmButton({ onConfirm, disabled, confirmKey, holdMs = 800, tone = 'cyan', className, title, children }: Props) {
   const { t } = useTranslation();
   const [progress, setProgress] = useState(0);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -62,6 +64,8 @@ export function HoldToConfirmButton({ onConfirm, disabled, holdMs = 800, tone = 
   useEffect(() => {
     if (disabled) cancel();
   }, [disabled, cancel]);
+
+  useEffect(() => cancel(), [confirmKey, cancel]);
 
   const start = () => {
     if (disabled || timer.current !== null) return;

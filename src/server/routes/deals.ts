@@ -138,6 +138,12 @@ export function dealsRoutes(deps: AppDeps) {
       if (!declared.ok) {
         return refuse(reply, { code: declared.status, category: 'validation', label: declared.label, message: declared.message, retryable: false });
       }
+      if (declared.purpose === 'boros-strategy' && body.execution === 'maker' && body.b &&
+        !body.a?.reduceOnly && !body.b.reduceOnly) {
+        const floor = normalizeEntryFloorBp(body.entryFloorBp);
+        if (floor === null) throw new CoreError('entryFloorBp must be a decimal string', 'validation');
+        body.entryFloorBp = floor;
+      }
       const sliceId = body.slice === undefined ? null : body.slice?.id;
       if (sliceId !== null && (typeof sliceId !== 'string' || !sliceId)) throw new CoreError('slice must be {"id": "<slice id>"}', 'validation');
       const declaration = { purpose: declared.purpose, context: declared.context, sliceId };

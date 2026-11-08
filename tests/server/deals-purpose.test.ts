@@ -8,6 +8,7 @@
 import type { FastifyInstance } from 'fastify';
 import nock from 'nock';
 import { afterEach, describe, expect, it } from 'vitest';
+import { tickPair } from '../../src/engine/loop';
 import { Store } from '../../src/engine/db';
 import type { PairRow } from '../../src/engine/types';
 import { manualGate } from '../../src/server/manualConflicts';
@@ -28,11 +29,12 @@ function simRules(): unknown[] {
   return [row(A_CONTRACT), row(B_CONTRACT)];
 }
 
-function mkApp(): { store: Store; venue: FakeVenue } {
+function mkApp(): { store: Store; venue: FakeVenue; clock: VirtualClock } {
   const store = new Store(':memory:');
   const venue = new FakeVenue();
-  app = makeTestApp({ engine: { store, venue, clock: new VirtualClock() } });
-  return { store, venue };
+  const clock = new VirtualClock();
+  app = makeTestApp({ engine: { store, venue, clock } });
+  return { store, venue, clock };
 }
 
 const BOROS = { base: 'ETH', venues: ['BINANCE', 'OKX'], route: 'singles' };
@@ -118,7 +120,7 @@ describe('purpose gate', () => {
     const { store } = mkApp();
     mockCreate();
     capReads();
-    const res = await post(payload({ purpose: 'boros-strategy', boros: BOROS }));
+    const res = await post(payload({ purpose: 'boros-strategy', boros: BOROS, entryFloorBp: '0' }));
     expect(res.statusCode, res.body).toBe(202);
     const pair = store.getPair('deal-purpose-1')!;
     expect(pair.purpose).toBe('boros-strategy');
@@ -153,11 +155,68 @@ describe('purpose gate', () => {
     const { store } = mkApp();
     mockCreate();
     capReads();
-    expect((await post(payload({ purpose: 'boros-strategy', boros: BOROS }))).statusCode).toBe(202);
+    expect((await post(payload({ purpose: 'boros-strategy', boros: BOROS, entryFloorBp: '0' }))).statusCode).toBe(202);
     const retry = await post(payload());
     expect(retry.statusCode).toBe(202);
     expect(retry.json().data).toEqual({ id: 'deal-purpose-1', duplicate: true });
     expect(store.listPairs()).toHaveLength(1);
+  });
+});
+
+describe('Boros maker entry floor', () => {
+  it('accepts an explicit floor with unknown depth, pauses OPENING and CONVERTING, then resumes after a floor edit', async () => {
+    const w = mkApp();
+    mockCreate();
+    capReads();
+    w.venue.books.delete(B_CONTRACT);
+    const body = payload({ purpose: 'boros-strategy', boros: BOROS, entryFloorBp: '0' });
+    expect((await post(body)).statusCode).toBe(202);
+    expect(await tickPair(w, body.id)).toEqual({ type: 'idle', reason: '入场价差超出下限，暂停挂单' });
+    const view = await app.inject({ url: `/api/deals/${body.id}`, headers: HOST });
+    expect(view.json().data.pair.entryFloorBp).toBe('0');
+    expect(view.json().data.entrySpread).toMatchObject({ spreadBp: null, pauseReason: '入场价差超出下限，暂停挂单' });
+    expect((await app.inject({ method: 'POST', url: `/api/deals/${body.id}/convert`, headers: HOST })).statusCode).toBe(200);
+    expect(await tickPair(w, body.id)).toEqual({ type: 'idle', reason: '入场价差超出下限，暂停转 taker' });
+    expect(w.venue.createCalls).toEqual([]);
+    w.venue.books.set(B_CONTRACT, { bid: '2499.99', ask: '2500.01' });
+    expect((await app.inject({ method: 'POST', url: `/api/deals/${body.id}/entry-floor`, headers: HOST, payload: { entryFloorBp: '-1' } })).statusCode).toBe(200);
+    for (let i = 0; i < 5; i++) await tickPair(w, body.id);
+    const done = await app.inject({ url: `/api/deals/${body.id}`, headers: HOST });
+    expect(done.json().data.pair.mode).toBe('DONE');
+    expect(JSON.parse(done.json().data.pair.reportJson).actualEntrySpreadBp).toBeTypeOf('string');
+  });
+
+  it('keeps an ordinary maker pair unguarded and honors an immediate manual re-peg', async () => {
+    const w = mkApp();
+    mockCreate();
+    capReads();
+    const body = payload({ purpose: 'manual' });
+    expect((await post(body)).statusCode).toBe(202);
+    await tickPair(w, body.id);
+    expect((await app.inject({ method: 'POST', url: `/api/deals/${body.id}/repeg`, headers: HOST, payload: { price: '2470' } })).statusCode).toBe(200);
+    for (let i = 0; i < 3; i++) await tickPair(w, body.id);
+    expect(w.venue.liveOrder(A_CONTRACT)?.price).toBe('2470');
+    expect(w.store.getPair(body.id)?.entryFloorBp).toBeNull();
+  });
+
+  it.each([['+1', '1'], ['0', '0'], ['-.5', '-0.5']])('normalizes %s on creation and keeps it through an idempotent replay', async (entryFloorBp, expected) => {
+    const { store } = mkApp();
+    mockCreate();
+    capReads();
+    const body = payload({ purpose: 'boros-strategy', boros: BOROS, entryFloorBp });
+    expect((await post(body)).statusCode).toBe(202);
+    expect(store.getPair(body.id)?.entryFloorBp).toBe(expected);
+    expect((await post({ ...body, entryFloorBp: null })).json().data.duplicate).toBe(true);
+    expect(store.getPair(body.id)?.entryFloorBp).toBe(expected);
+  });
+
+  it.each([undefined, null, '', 'NaN', '1e2', 0])('refuses an invalid floor %s before any venue write', async (entryFloorBp) => {
+    const { store, venue } = mkApp();
+    const res = await post(payload({ purpose: 'boros-strategy', boros: BOROS, entryFloorBp }));
+    expect(res.statusCode, res.body).toBe(400);
+    expect(res.json().error.message).toMatch(/entryFloorBp/);
+    expect(store.listPairs()).toEqual([]);
+    expect(venue.createCalls).toEqual([]);
   });
 });
 

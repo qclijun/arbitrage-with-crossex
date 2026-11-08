@@ -1081,6 +1081,7 @@ export type DealPurposeSpec =
 /** POST /api/deals request (mirrors src/engine/create.ts DealRequest). */
 export interface DealRequest {
   id: string;
+  entryFloorBp?: string;
   a: { symbol: string; side: Side; reduceOnly?: boolean };
   b?: { symbol: string; side: Side; reduceOnly?: boolean } | null;
   qty: string;

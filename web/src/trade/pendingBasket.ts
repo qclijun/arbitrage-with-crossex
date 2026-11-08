@@ -41,6 +41,7 @@ const MAX_ENTRIES = 20;
 interface PendingEntry {
   id: string;
   ts: number;
+  entryFloorBp?: string;
 }
 
 /** intent (ExecuteControl's resetKey) -> the unresolved basket id for it. */
@@ -60,7 +61,7 @@ function asMap(p: unknown): PendingMap {
   for (const [intent, v] of Object.entries(rec)) {
     const e = v as Partial<PendingEntry> | null;
     if (e && typeof e === 'object' && typeof e.id === 'string' && typeof e.ts === 'number') {
-      out[intent] = { id: e.id, ts: e.ts };
+      out[intent] = { id: e.id, ts: e.ts, ...(typeof e.entryFloorBp === 'string' ? { entryFloorBp: e.entryFloorBp } : {}) };
     }
   }
   return out;
@@ -86,10 +87,10 @@ export function readPendingBasket(intent: string): string | null {
 
 /** Remember the id being submitted, so a remount or reload can resend the same
  * one. Touches ONLY this intent's entry — other tickets' pending ids survive. */
-export function writePendingBasket(intent: string, id: string): void {
+export function writePendingBasket(intent: string, id: string, entryFloorBp?: string): void {
   if (!intent) return;
   const map = readMap();
-  map[intent] = { id, ts: Date.now() };
+  map[intent] = { id, ts: Date.now(), ...(entryFloorBp === undefined ? {} : { entryFloorBp }) };
   const keys = Object.keys(map);
   if (keys.length > MAX_ENTRIES) {
     // Evict oldest-first, never the entry just written (it is the one live
@@ -112,4 +113,16 @@ export function clearPendingBasket(intent: string): void {
   const map = readMap();
   delete map[intent];
   writeJson(KEY, map);
+}
+
+/** Latest unresolved confirmation for this base intent, with its exact key.
+ * A manual floor is part of that key; recover both rather than recomputing it
+ * from a canonicalized display value after a remount. */
+export function readPendingEntryFloor(intent: string): { entryFloorBp: string; intentKey: string } | null {
+  const prefix = `${intent}|entry-floor:`;
+  const entries = Object.entries(readMap()).filter(([key, entry]) =>
+    key.startsWith(prefix) && entry.entryFloorBp !== undefined);
+  entries.sort((a, b) => b[1].ts - a[1].ts);
+  const entry = entries[0];
+  return entry ? { entryFloorBp: entry[1].entryFloorBp!, intentKey: entry[0] } : null;
 }

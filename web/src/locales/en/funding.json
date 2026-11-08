@@ -20,5 +20,6 @@
   "entrySpreadLabel": "Entry spread",
   "entryFloorLabel": "Entry spread floor (bp)",
   "entryFloorTip": "Defaults to the preview entry spread minus {{offset}} bp. Signed values are allowed.",
-  "entryBelowFloor": "The current entry spread is below the floor. You can still open the deal; maker orders pause until the spread returns to the floor or above."
+  "entryBelowFloor": "The current entry spread is below the floor. You can still open the deal; maker orders pause until the spread returns to the floor or above.",
+  "entryUnknownFloor": "The entry spread is UNKNOWN. You can confirm a valid floor; maker orders pause until a reliable book is available."
 }

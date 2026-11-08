@@ -87,6 +87,7 @@ const makerPayload = (over?: Record<string, unknown>) => ({
   b: { symbol: B_CONTRACT, side: 'SELL' },
   qty: '0.152',
   execution: 'maker',
+  entryFloorBp: '-100000', // preserve these execution fixtures' unguarded quote range
   price: '2500',
   pricePolicy: 'fixed',
   timeoutSec: 300,
@@ -160,7 +161,10 @@ describe('POST /api/deals', () => {
     expect(w.store.getPair('deal-000001')!.autoPricePolicy).toBe('best');
     const restore = await app.inject({ method: 'POST', url: '/api/deals/deal-000001/repeg', headers: HOST, payload: {} });
     expect(restore.statusCode, restore.body).toBe(200);
-    await tickPair(w.loop, 'deal-000001');
+    expect((await tickPair(w.loop, 'deal-000001')).type).toBe('cancel');
+    expect(w.venue.liveOrder(A_CONTRACT)).toBeUndefined();
+    expect(await tickPair(w.loop, 'deal-000001')).toEqual({ type: 'idle', reason: 'entry spread recovery: reprice interval' });
+    w.clock.advance(60_000); // enabling the floor retains protected reprice throttling
     await tickPair(w.loop, 'deal-000001');
     expect(w.venue.liveOrder(A_CONTRACT)!.price).toBe('2500');
     expect(w.store.getPair('deal-000001')!.repriceCount).toBe(0); // manual re-peg
@@ -1114,6 +1118,10 @@ describe('deal commands + alerts', () => {
     expect(pinned.limitPrice).toBe('2470');
     expect(pinned.pricePolicy).toBe('fixed'); // the user took manual control
 
+    expect((await tickPair(w.loop, w.id)).type).toBe('cancel');
+    expect(w.venue.liveOrder(A_CONTRACT)).toBeUndefined();
+    expect(await tickPair(w.loop, w.id)).toEqual({ type: 'idle', reason: 'entry spread recovery: reprice interval' });
+    w.clock.advance(60_000); // enabling the floor retains protected reprice throttling
     // Drive the loop: the maker is cancelled and re-placed AT THE USER'S PRICE.
     for (let i = 0; i < 6; i++) {
       await tickPair(w.loop, w.id);

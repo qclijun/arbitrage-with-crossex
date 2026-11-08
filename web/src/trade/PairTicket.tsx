@@ -13,13 +13,15 @@ import { ChevronRight } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAccount, usePositions, useSymbolDetail, useSymbolsByBase, useVenueBook } from '../api/queries';
-import type { ActionInput, PreviewResult, RestEstimate } from '../api/types';
+import type { ActionInput, PreviewResult } from '../api/types';
 import { SegmentedToggle } from '../components/SegmentedToggle';
 import { amountError } from '../lib/amount';
 import { sizeUnitForBase } from '../lib/boros';
 import { fieldValue, fmtUsd } from '../lib/fmt';
 import { uuid } from '../lib/uuid';
 import { ExecuteControl } from './ExecuteControl';
+import { PairEntryFloor, usePairEntryFloor } from './PairEntryFloor';
+import { restOffsetPrice } from './makerPrice';
 import { purposeFor, type BorosArm } from './purpose';
 import { estimateMargin } from './previewBits';
 import {
@@ -38,19 +40,6 @@ import { CoinCombobox, FieldLabel } from './SymbolCombobox';
 import { useTradeFlowOptional } from './TradeFlow';
 import { usePreviewDebounced } from './usePreview';
 import { TRACKED_PRICE_TOLERANCE, withinTrackedDrift } from './trackedPriceDrift';
-
-/** The default maker resting price: one bid–ask gap BEHIND the touch (BUY at
- * bid − gap, SELL at ask + gap). Both edges sit on the venue tick so the offset
- * does too; toFixed re-round kills FP noise. Degenerate books (one-sided,
- * crossed, or an offset that would go non-positive) fall back to the plain
- * same-side touch. Mirrors the engine's venueGate.touch. */
-function restOffsetPrice(rest: RestEstimate, isBuy: boolean): number {
-  const { bestBid: bid, bestAsk: ask } = rest;
-  const touch = isBuy ? bid : ask;
-  if (!Number.isFinite(bid) || !Number.isFinite(ask) || ask <= bid) return touch;
-  const px = isBuy ? 2 * bid - ask : 2 * ask - bid;
-  return px > 0 ? Number(px.toFixed(12)) : touch;
-}
 
 /** `onExecuted` fires once the pair is ACCEPTED (the 202 that opens the deal
  * view) — execution itself is asynchronous and tracked by the DealModal. */
@@ -346,6 +335,15 @@ export function PairTicket({ onExecuted }: { onExecuted?: () => void } = {}) {
         : a,
     );
 
+  const purpose = purposeFor(borosArm, pairLegs(longSym, shortSym));
+  // Tracking prices and fresh group IDs do not change the user's retry intent.
+  const intent = [longSym, shortSym, notionalStr, sizeUnit, mode, fourLeg, makerLegPick,
+    timeoutSec, pricePinned ? makerPriceStr : 'track'].join('|');
+  const entryFloor = usePairEntryFloor(purpose.purpose === 'boros-strategy' && mode === 'maker',
+    purpose.purpose === 'boros-strategy' ? `${intent}|${JSON.stringify(purpose.boros)}` : intent,
+    pairGroupId, actions, preview.estimating ? null : preview.previews,
+    trackingMaker ? fourLeg ? 'best' : 'touch' : 'fixed');
+
   const stageDone = () => {
     setNonce((n) => n + 1); // next pair gets a fresh group id
     onExecuted?.();
@@ -549,10 +547,12 @@ export function PairTicket({ onExecuted }: { onExecuted?: () => void } = {}) {
         />
       )}
 
+      <PairEntryFloor control={entryFloor} />
       <ExecuteControl
         scope="ticket-pair"
         actions={actions}
-        purpose={purposeFor(borosArm, pairLegs(longSym, shortSym))}
+        purpose={purpose}
+        entryFloorBp={entryFloor.floor ?? undefined}
         // A maker price that tracks the book moves every preview; within 5 bps
         // it is the same order (it goes out pegged to the live touch), so
         // Execute stays armed. A typed price re-previews as before.
@@ -568,41 +568,11 @@ export function PairTicket({ onExecuted }: { onExecuted?: () => void } = {}) {
         // The ticket's own estimate card reviews the legs — no hover card.
         hoverCard={false}
         decorate={decorate}
-        // The maker price auto-tracks the touch every preview cycle; exclude it
-        // (when unpinned) from the intent identity so an auto-tick never resets
-        // the basketId — otherwise a same-intent lost-response retry could
-        // double-execute. A pinned price IS part of the intent.
-        // pairGroupId is deliberately EXCLUDED: it is a fresh uuid on every
-        // mount, so including it made the key unique per mount and the
-        // persisted pending id could never be recovered after the Single/Pair
-        // toggle (a full remount) or a reload — a lost-response retry then
-        // minted a new id the server couldn't dedupe and opened a SECOND full
-        // pair. The group id still rides in the actions (it only labels the
-        // executed legs as one group); POST /deals dedupes on the deal id alone,
-        // so a recovered resend with a different group id is still a no-op.
-        // ⚠ `sizeUnit` is part of the intent, not presentation. It decides
-        // whether the SAME digits go on the wire as `qty` (base coin) or
-        // `notional` (USD) — a factor-of-the-coin-price difference — and the
-        // toggle deliberately keeps the figure. Without it here, a
-        // lost-response confirm followed by a unit flip produced a
-        // byte-identical key, so the recovered basketId was resent and the
-        // server deduped it: the user was shown "2000 ETH" while the ORIGINAL
-        // $2000 order stood.
-        intentKey={[
-          longSym,
-          shortSym,
-          notionalStr,
-          sizeUnit,
-          mode,
-          fourLeg,
-          makerLegPick,
-          timeoutSec,
-          pricePinned ? makerPriceStr : 'track',
-        ].join('|')}
+        intentKey={entryFloor.intentKey}
         // Block until BOTH venues' leverage caps are known (executing before they
         // load would open at the account's current leverage, not the venue max),
         // and, in maker mode, until the maker price has been tracked.
-        extraDisabled={(mode === 'maker' && !makerPriceStr) || levLong === undefined || levShort === undefined}
+        extraDisabled={(entryFloor.enabled && entryFloor.floor === null) || (mode === 'maker' && !makerPriceStr) || levLong === undefined || levShort === undefined}
         onExecuted={stageDone}
         detail={
           <div className="flex flex-col gap-0.5">

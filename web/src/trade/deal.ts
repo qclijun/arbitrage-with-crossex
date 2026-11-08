@@ -12,6 +12,7 @@
  * Returns null for shapes the engine does not model (confirm stays disabled).
  */
 import type { ActionInput, DealRequest, PreviewResult } from '../api/types';
+import { normalizeEntryFloorBp } from '../../../src/core/funding/entry-floor';
 import { parseSymbol } from '../lib/fmt';
 
 interface Zipped {
@@ -34,6 +35,7 @@ export function dealFromActions(
   id: string,
   actions: ActionInput[],
   previews: PreviewResult[],
+  entryFloorBp?: string,
 ): DealRequest | null {
   const legs = zip(actions, previews);
   if (!legs || legs.length === 0 || legs.length > 2) return null;
@@ -44,12 +46,15 @@ export function dealFromActions(
   if (maker || hedge) {
     if (!maker || !hedge || legs.length !== 2 || maker.action.kind !== 'open-limit') return null;
     if (!maker.preview.qty || !maker.preview.price) return null;
+    const floor = entryFloorBp === undefined ? undefined : normalizeEntryFloorBp(entryFloorBp);
+    if (floor === null) return null;
     return {
       id,
       a: { symbol: maker.preview.symbol, side: maker.preview.side },
       b: { symbol: hedge.preview.symbol, side: hedge.preview.side },
       qty: maker.preview.qty,
       execution: 'maker',
+      ...(floor === undefined ? {} : { entryFloorBp: floor }),
       price: maker.preview.price,
       // Pinning controls the live quote; the automatic policy is retained so
       // the existing re-peg command can restore this deal's same-side best.

@@ -71,6 +71,7 @@ interface Props {
   /** Caller-specific gate on top of the preview gating (e.g. maker price not yet
    * tracked) — blocks confirm without blocking the preview that fills it. */
   extraDisabled?: boolean;
+  entryFloorBp?: string;
   previewOpts?: { debounceMs?: number; refetchInterval?: number };
   /**
    * Keep Execute armed while the ONLY change is the auto-tracked maker price,
@@ -100,6 +101,7 @@ export function ExecuteControl({
   onExecuted,
   intentKey,
   extraDisabled = false,
+  entryFloorBp,
   previewOpts,
   trackedPriceTolerance,
   className,
@@ -205,14 +207,8 @@ export function ExecuteControl({
     },
   });
 
-  // A CHANGED intent must mint a fresh basketId: an id retained after a lost-
-  // response error would otherwise be reused with EDITED actions, which the
-  // server dedupes against the original — silently dropping the edit and
-  // surfacing the wrong basket. But the key must track the USER'S intent, not
-  // incidental churn: the maker price auto-tracks the touch every preview cycle,
-  // and if that reset the id, a genuine same-intent retry would mint a new id
-  // and DOUBLE-EXECUTE (the server can't dedupe two different ids). So callers
-  // with self-mutating actions pass an intentKey that excludes that churn.
+  // A changed user intent gets a new ID; auto-tracked prices must not change
+  // that key, or a lost-response retry could open a second deal.
   const resetKey = intentKey ?? (actions ? JSON.stringify(actions) : '');
   useEffect(() => {
     // Recover an id whose POST never resolved, so a remount (the Single/Pair
@@ -298,7 +294,7 @@ export function ExecuteControl({
     // Persist BEFORE the request leaves: the response is exactly what can go
     // missing, so the id has to survive independently of it.
     inflightIntentRef.current = resetKey;
-    writePendingBasket(resetKey, basketIdRef.current);
+    writePendingBasket(resetKey, basketIdRef.current, entryFloorBp);
     // Stamp resolver qty/price from the preview, apply confirm-time decorations
     // (pegToTouch), then map the confirmed intent onto the deal contract.
     const base = finalizeActions(previews);
@@ -309,7 +305,7 @@ export function ExecuteControl({
       const closes = Boolean(d.a.reduceOnly) && (!d.b || Boolean(d.b.reduceOnly));
       return { ...d, ...(closes ? { purpose: 'reduce' as const } : purpose) };
     };
-    const deal = withPurpose(dealFromActions(basketIdRef.current, decorated, previews));
+    const deal = withPurpose(dealFromActions(basketIdRef.current, decorated, previews, entryFloorBp));
     if (!deal && splitClose) {
       // Two single-leg deals under ONE basket: ids derived from the basket id
       // so a retry after a lost response re-sends the same two ids and the
@@ -355,7 +351,7 @@ export function ExecuteControl({
       onFocusCapture={() => setHovering(true)}
       onBlurCapture={() => setHovering(false)}
     >
-      <HoldToConfirmButton tone={tone} disabled={disabled} holdMs={holdMs} onConfirm={onConfirm} className={buttonClassName}>
+      <HoldToConfirmButton confirmKey={entryFloorBp === undefined ? undefined : resetKey} tone={tone} disabled={disabled} holdMs={holdMs} onConfirm={onConfirm} className={buttonClassName}>
         {execute.isPending || executeSplit.isPending ? (
           <span className="inline-flex items-center gap-1.5">
             <Spinner className="h-3.5 w-3.5" /> {t('trade.execute.executing')}

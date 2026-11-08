@@ -1,5 +1,5 @@
 Type: task
-Status: ready-for-agent
+Status: resolved
 
 # 02：四腿永续对冲 deal 的入场价差保护（v2）
 
@@ -22,6 +22,8 @@ Status: ready-for-agent
 
 用户授权继续实现 02；03–06 已 resolved。保护仅新增到 `purpose: boros-strategy` 的两腿 maker 永续开仓入口，包含四腿预填后手动固定 maker 价格的形态；归属不能只靠 best 报价方式判断。普通交易票据、纯 taker、单腿与平仓不扩展。已有 deal 保持原下限值。
 
+沿用 v1 稳定币平价约定，USD/USDT/USDC 之间不因 quote 不同判 UNKNOWN；非稳定币计价或价格单位未证实可比才 UNKNOWN。
+
 ### 入口与确认
 
 - 沿用 v1 公式、默认减 10 bp 的共享常量与有符号小数解析器。maker 用确认的意图价格；对冲用同一预览数量的完整深度加权吃单价。
@@ -32,10 +34,21 @@ Status: ready-for-agent
 
 ### 补充验收标准
 
-- [ ] 四腿 maker 默认价差与减 10 bp 下限正确，支持 BUY/SELL maker 与固定价格，用户可编辑且 0/负数有效。
-- [ ] 浅盘口外推/参考价/缺失报价显示 UNKNOWN，不生成虚假默认；有效手填下限可确认并安全暂停。
-- [ ] 下限透传到真实 deal pair；适用 API 请求缺失/null/非法下限被拒，合法规范化；幂等重放维持原 deal。
-- [ ] 自动报价刷新与丢响应重试保持已确认的下限和 ID；手改下限使旧确认失效。
-- [ ] 只覆盖声明为 Boros 策略的两腿 maker，普通 maker、纯 taker、单腿、平仓不受影响。
-- [ ] 复用引擎 OPENING/CONVERTING、对冲优先与 deal 弹窗展示/修改，并有离线端到端证据。
+- [x] 四腿 maker 默认价差与减 10 bp 下限正确，支持 BUY/SELL maker 与固定价格，用户可编辑且 0/负数有效。
+- [x] 浅盘口外推/参考价/缺失报价显示 UNKNOWN，不生成虚假默认；有效手填下限可确认并安全暂停。
+- [x] 下限透传到真实 deal pair；适用 API 请求缺失/null/非法下限被拒，合法规范化；幂等重放维持原 deal。
+- [x] 自动报价刷新与丢响应重试保持已确认的下限和 ID；手改下限使旧确认失效。
+- [x] 只覆盖声明为 Boros 策略的两腿 maker，普通 maker、纯 taker、单腿、平仓不受影响。
+- [x] 复用引擎 OPENING/CONVERTING、对冲优先与 deal 弹窗展示/修改，并有离线端到端证据。
 - [ ] 离线 unit/server/web 测试、`yarn verify` 和 `yarn --cwd web build` 通过；完成双轴审查。
+
+## Comments
+
+- 2026-11-08：ticket_02 在 `ticket/funding-basis-guard-02`（基线 `283f89f`）认领实现，覆盖 UI、请求映射、API 兜底与离线验证。
+
+## Answer
+
+- 已实现 Boros 两腿 maker 的可靠同数量 VWAP 入场价差与共享减 10 bp 默认下限。按 best/touch/fixed 意图取价；AssetCard 带 Boros 但无四腿标记的 touch 入口也保留原报价政策。USD/USDT/USDC 沿用平价；合约乘数仅规范化数量，不乱缩放价格。
+- 下限与用户意图、长按确认及 pending ID 绑定；自动刷新、丢响应和重挂载保留已确认下限/ID，真实编辑取消旧长按。服务端在 venue mutation 前验证并规范化必填下限，先保持已有 ID 的重放行为。
+- focused server/engine 109 tests、UI 相关套件与 root/web typecheck、文件预算检查通过。UI 15 个新增用例包含 BUY/SELL、固定价、UNKNOWN、0/负数、稳定币、重试/编辑与 AssetCard touch 形态；复用 API + fake engine 证明未知盘口建单暂停、CONVERTING 暂停、修改下限后完成并报告实际价差。
+- 未修改引擎保护与重挂节流；迁移受保护 maker fixtures 时明确验证撤旧单后等待 60 秒，并保留普通 manual 未保护 re-peg 的立即重挂回归。全量 verify、web build 和双轴审查由集成分支最后完成。证据日志 `/tmp/ticket02-*.log`；交接 `/tmp/funding-basis-guard-02-handoff.md`。
