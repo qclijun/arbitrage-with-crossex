@@ -24,7 +24,7 @@ Status: resolved
 - [x] 修改下限后引擎下一 tick 按新下限判断（服务端测试用 `app.inject()`）。
 - [x] 非法下限被拒。
 - [x] 下限为 null 的 deal 不显示该区块。
-- [ ] `yarn verify` 与 `yarn --cwd web build` 通过。
+- [x] `yarn verify` 与 `yarn --cwd web build` 通过。
 
 ## Comments
 
@@ -37,3 +37,7 @@ Status: resolved
 新增 signed decimal floor 意图编辑路由，0 有效，null/非法值拒绝，任意阶段可编辑并 wake。弹窗显示当前/下限/暂停/实际价差；null 下限隐藏整块；receipt deal 行与摘要同步显示 maker/taker 暂停。
 
 验证：整合 04/05 后七文件 180 离线引擎/服务端测试通过；UI 聚焦交互覆盖 null/0/UNKNOWN/actual/编辑/两阶段暂停；根与 web 类型检查、文件预算和生产 UI build 通过。完整 yarn verify 留主整合执行后勾选最后验收项。证据 /tmp/06-focused-merged.log、/tmp/06-green-7.log、/tmp/06-typecheck-merged.log、/tmp/06-web-typecheck-final.log、/tmp/06-web-build.log、/tmp/06-size-merged.log。
+
+## Comments — 最终集成验收（2026-11-08）
+
+已在集成分支完成全量验收：`yarn verify` 通过（234 个后端文件、4135 测试通过、8 跳过；143 个前端文件、2679 测试通过），`yarn --cwd web build` 通过。三项 Spec 问题、两项维护建议及两处迁移配套问题均由 `e07f621` 修复并复查通过。最终证据与关闭记录见 `../validation.md`；未执行 live 测试、未推送。

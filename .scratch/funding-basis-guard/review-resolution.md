@@ -16,8 +16,9 @@ quote. Live-order protection separately checks the order's executable price.
 Focused validation: 7 backend files / 64 tests; 3 browser files / 13 tests;
 root and browser typechecks; 1,180-file size check; whitespace check passed.
 Both original reviewers independently closed their scoped findings by source
-inspection. Full `yarn verify` and browser production build remain the integration
-owner's final gate; tracker acceptance checkboxes await that result.
+inspection. Final integration `yarn verify` passed: 4,135 backend tests and 2,679 browser
+tests, with 8 backend skips. Both typechecks, file-size check and production
+build passed. Tracker acceptance is complete; see [validation](validation.md).
 
 Local evidence: `/tmp/funding-basis-guard-fix-*-{red,green}.log`,
 `/tmp/funding-basis-guard-fix-focused.log`,

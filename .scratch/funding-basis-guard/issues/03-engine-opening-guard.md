@@ -1,5 +1,5 @@
 Type: task
-Status: ready-for-agent
+Status: resolved
 
 # 03：引擎——入场价差下限与 OPENING 保护
 
@@ -7,7 +7,7 @@ Status: ready-for-agent
 
 **Blocked by：** 无
 
-**Status：** ready-for-agent
+**Status：** resolved
 
 规格：`../spec.md`（「计算」「行为」两节）。
 
@@ -27,7 +27,7 @@ Status: ready-for-agent
 - [x] 部分成交后超出：已成交部分照常对冲，剩余部分暂停；回到下限以内后重新挂剩余数量。
 - [x] 暂停期间 maker 超时照常计时。
 - [x] 深度加权均价的单测覆盖：单档、跨档、深度不足、买/卖方向。
-- [ ] `yarn verify` 通过（由整合分支统一执行；本工单聚焦离线检查已通过）。
+- [x] `yarn verify` 通过（由整合分支统一执行；本工单聚焦离线检查已通过）。
 
 ## Comments
 
@@ -42,3 +42,7 @@ Wayfinding: resolved
 复用入口：`entry-spread.ts` 的 `entrySpreadBelowFloor` / `openingQuoteQty(pair, projection)`，`VenuePort.takerQuote`，`DecideCtx.entryQuoteA/B`（从 `decide.ts` 兼容导出）。未实现 04 CONVERTING 保护；06 可复用报价输入，但当前报价尚无只读 getter。
 
 验证：聚焦 8 个离线文件 97 测试通过；`yarn typecheck` 通过；文件预算 1161 文件通过；`git diff --check` 通过。完整整合 `yarn verify` 与 UI bundle 由主代理最终执行。红绿证据与完整交接：`/tmp/funding-basis-guard-03-handoff.md`。
+
+## Comments — 最终集成验收（2026-11-08）
+
+已在集成分支完成全量验收：`yarn verify` 通过（234 个后端文件、4135 测试通过、8 跳过；143 个前端文件、2679 测试通过），`yarn --cwd web build` 通过。三项 Spec 问题、两项维护建议及两处迁移配套问题均由 `e07f621` 修复并复查通过。最终证据与关闭记录见 `../validation.md`；未执行 live 测试、未推送。

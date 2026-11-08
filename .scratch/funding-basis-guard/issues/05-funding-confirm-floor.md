@@ -7,7 +7,7 @@ Status: resolved
 
 **Blocked by：** 03
 
-**Status：** ready-for-agent
+**Status：** resolved
 
 规格：`../spec.md`（「入口与展示」一节）。
 
@@ -36,3 +36,7 @@ Status: resolved
 2026-11-08 resolved。预览从正常开仓情景的全量 B 侧吃单 VWAP 计算入场价差；共用 `entrySpreadBp` 公式与 10 bp 默认偏移。请求支持有符号 decimal 下限，服务端缺省后在 minted request 中固定该值，哈希与 order terms 绑定下限，行情估算不参与 order terms。`accept.ts` 的真实 `PairRow` 建单路径写入已确认下限；低于下限可准入，原有执行及风险阻断保持。表单展示并允许编辑下限，改动撤销旧预览，未手改默认值随新预览更新；中英文暂停提示及 GLOSSARY 已补。
 
 验证：server 五文件 73 测试、web 五文件 33 测试及后续下限文件三测试、根与 web typecheck、生产 web build 通过；证据 `/tmp/05-{red-1,green-1,red-2,green-2,server-focused,web-focused,web-final-floor,typecheck,web-typecheck,web-build}.log`。完整 `yarn verify` 由整合主代理在全部工单合并后运行。未运行 live、未 push。
+
+## Comments — 最终集成验收（2026-11-08）
+
+已在集成分支完成全量验收：`yarn verify` 通过（234 个后端文件、4135 测试通过、8 跳过；143 个前端文件、2679 测试通过），`yarn --cwd web build` 通过。三项 Spec 问题、两项维护建议及两处迁移配套问题均由 `e07f621` 修复并复查通过。最终证据与关闭记录见 `../validation.md`；未执行 live 测试、未推送。
