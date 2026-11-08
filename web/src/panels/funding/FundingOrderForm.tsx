@@ -1,4 +1,6 @@
 import { useId } from 'react';
+import { useTranslation } from 'react-i18next';
+import { ENTRY_FLOOR_OFFSET_BP } from '../../../../src/server/funding/entry-floor';
 import type { HistoryDays } from '../../../../src/core/funding/history';
 import type { BoardRow } from '../../api/fundingOpportunities';
 import { useSymbolDetail, useVenueTouch } from '../../api/queries';
@@ -35,10 +37,11 @@ const maxHint = (max: number | undefined, value: string) => (max && value !== le
 type TextField = Exclude<keyof OrderDraft, 'makerLeg'>;
 
 /** The typed fields in form order; `makerLeg` is the radio pair below them. */
-const fieldsFor = (underlying: string): { key: TextField; label: string; placeholder?: string; tip?: string }[] => [
+const fieldsFor = (underlying: string, floorLabel: string, floorTip: string): { key: TextField; label: string; placeholder?: string; tip?: string }[] => [
   { key: 'quantity', label: `Quantity (${underlying})` },
   { key: 'leverageShort', label: 'Short leverage' },
   { key: 'leverageLong', label: 'Long leverage' },
+  { key: 'entryFloorBp', label: floorLabel, placeholder: 'preview', tip: floorTip },
   { key: 'makerPrice', label: 'Maker price', placeholder: 'best' },
   { key: 'timeoutSec', label: 'Maker timeout (s)', tip: `${TIMEOUT_RANGE.min}–${TIMEOUT_RANGE.max} s, ${TIMEOUT_RANGE.default} by default.` },
   { key: 'holdDays', label: 'Hold days', tip: 'Only shapes the cost scenarios below.' },
@@ -57,6 +60,7 @@ type FormProps = {
  * its id, in place of a new draft (ticket 14).
  */
 export function FundingOrderForm({ row, days, snapshotId, admissionOpen, holdMs, acceptTimeoutMs, now = Date.now }: FormProps) {
+  const { t } = useTranslation();
   const submissions = useFundingSubmissions();
   const sent = submissions.forCandidate(row.id);
   // The draft's state outlives a sent intent (a refusal returns to it), but its
@@ -78,7 +82,7 @@ export function FundingOrderForm({ row, days, snapshotId, admissionOpen, holdMs,
     return <p className={micro}>This pair cannot be opened: a leg has no proven CrossEx symbol.</p>;
   }
   const frozen = order.locked;
-  const fields = fieldsFor(row.underlying);
+  const fields = fieldsFor(row.underlying, t('funding.entryFloorLabel'), t('funding.entryFloorTip', { offset: ENTRY_FLOOR_OFFSET_BP }));
   const needs = fields.filter((f) => errors[f.key]).map((f) => `${f.label} — ${errors[f.key]}`);
   const qty = Number(draft.quantity);
   const hints: Partial<Record<keyof OrderDraft, string>> = {
