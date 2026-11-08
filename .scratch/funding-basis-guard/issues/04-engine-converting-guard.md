@@ -1,5 +1,5 @@
 Type: task
-Status: ready-for-agent
+Status: resolved
 
 # 04：引擎——CONVERTING 下的入场价差保护
 
@@ -7,7 +7,7 @@ Status: ready-for-agent
 
 **Blocked by：** 03
 
-**Status：** ready-for-agent
+**Status：** resolved（ticket_04，2026-11-08）
 
 规格：`../spec.md`（「计算」「行为」两节）。
 
@@ -20,8 +20,14 @@ Status: ready-for-agent
 
 ## 验收标准
 
-- [ ] 三条进入路径下，价差低于下限时都不发 A 腿 clip；回到下限以内后继续。
-- [ ] A 或 B 任一侧盘口缺失或深度不足时按超出处理。
-- [ ] 已成交的 A 照常对冲到位。
-- [ ] 下限为 null 的 pair 行为不变。
+- [x] 三条进入路径下，价差低于下限时都不发 A 腿 clip；回到下限以内后继续。
+- [x] A 或 B 任一侧盘口缺失或深度不足时按超出处理。
+- [x] 已成交的 A 照常对冲到位。
+- [x] 下限为 null 的 pair 行为不变。
 - [ ] `yarn verify` 通过。
+
+## Answer
+
+CONVERTING 的唯一 A clip 分支在精确价差低于下限时 idle，沿用原模式且不新增超时或告警。`convertingClipQty` 统一提交与报价数量，先应用 maxClip、lot、minSize、minNotional；`entry-quotes.ts` 在取得 refA 后按此数量读取 A/B 深度。优先撤单或欠对冲时跳过入场深度，已成交 A 的对冲不受下限约束。null 下限沿用旧行为。三个转换入口、恢复、两腿缺失/不足深度、精确 clip、最小名义限制、对冲与 legacy 路径均有离线覆盖。
+
+已通过 10 文件 195 测试、TypeScript、文件预算与 diff 检查。红绿证据 `/tmp/04-red-{1,2,3}.log`、`/tmp/04-green-{1,2,3}.log`；最终验证 `/tmp/04-focused-final.log`、`/tmp/04-typecheck.log`、`/tmp/04-size.log`。完整 `yarn verify` 和 web build 由集成阶段执行；未运行 live 测试。交接 `/tmp/funding-basis-guard-04-handoff.md`。

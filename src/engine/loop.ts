@@ -1,4 +1,5 @@
 import { openingQuoteQty } from './entry-spread';
+import { readEntryPrices } from './entry-quotes';
 /**
  * the reconcile loop: OBSERVE (resolve in-doubt orders, re-read open ones) →
  * PROJECT (pure folds) → DECIDE (pure) → ACT (at most ONE wire mutation).
@@ -712,8 +713,9 @@ async function tickPairCore(deps: LoopDeps, pairId: string): Promise<Action> {
     fx(proj.residualA) > 0n &&
     (fx(pair.a.minNotional) > 0n || pair.clipBandBp !== null);
 
-  const entryQuoteQty = openingQuoteQty(pair, proj);
-  const needEntryQuote = !frozen && pair.mode === 'OPENING' && pair.entryFloorBp != null && pair.b !== null && fx(entryQuoteQty) > 0n;
+  const makerQuoteQty = openingQuoteQty(pair, proj);
+  const needEntryQuote = !frozen && (pair.mode === 'OPENING' || pair.mode === 'CONVERTING') &&
+    pair.entryFloorBp != null && pair.b !== null && fx(makerQuoteQty) > 0n;
   const skipMaker = optimized && (needTouch || needBest || needRefA || needEntryQuote) && decideBeforeMakerPrices(pair, proj, deps.clock.now(), {
     touchA: null, bestA: null, bookOutageObservedAt: null,
     refB: earlyRefB === undefined ? '0' : earlyRefB, refA: '0',
@@ -749,16 +751,19 @@ async function tickPairCore(deps: LoopDeps, pairId: string): Promise<Action> {
   if (outageStart !== pair.bookOutageStartedAt) {
     deps.store.updatePair(pairId, { bookOutageStartedAt: outageStart });
   }
+  const touchA = fetchTouch ? await observeCall(deps.evidence, 'touch', { leg: 'A', contract: pair.a.contract }, () => deps.venue.touch(pair.a.contract, pair.a.side, pair.a.tick, deps.evidence)) : null;
+  const bestA = fetchBest ? await observeCall(deps.evidence, 'bestQuote', { leg: 'A', contract: pair.a.contract }, () => deps.venue.bestQuote(pair.a.contract, pair.a.side, pair.a.tick, deps.evidence)) : null;
+  const refB = needRefB ? (boundB ?? (earlyRefB === undefined ? await readRefB() : earlyRefB)) : '0';
+  const { entryQuoteQty, ...entryPrices } = await readEntryPrices(deps, pair, proj, {
+    refB,
+    maxClip: pair.maxClip ?? tuning(deps).MAX_CLIP,
+  }, fetchRefA, needEntryQuote && !skipMaker);
   const ctx: DecideCtx = {
-    touchA: fetchTouch ? await observeCall(deps.evidence, 'touch', { leg: 'A', contract: pair.a.contract }, () => deps.venue.touch(pair.a.contract, pair.a.side, pair.a.tick, deps.evidence)) : null,
-    bestA: fetchBest ? await observeCall(deps.evidence, 'bestQuote', { leg: 'A', contract: pair.a.contract }, () => deps.venue.bestQuote(pair.a.contract, pair.a.side, pair.a.tick, deps.evidence)) : null,
+    ...entryPrices,
+    touchA, bestA,
     bookOutageObservedAt: outageObservedAt,
-    entryQuoteB: needEntryQuote && !skipMaker
-      ? await observeCall(deps.evidence, 'takerQuote', { leg: 'B', contract: pair.b!.contract },
-        () => deps.venue.takerQuote(pair.b!.contract, pair.b!.side, entryQuoteQty, deps.evidence)) : null,
     // '0' (unused) when no hedge is owed; a real fetch only when one is.
-    refB: needRefB ? (boundB ?? (earlyRefB === undefined ? await readRefB() : earlyRefB)) : '0',
-    refA: fetchRefA ? await observeCall(deps.evidence, 'refPrice', { leg: 'A', contract: pair.a.contract }, () => deps.venue.refPrice(pair.a.contract, pair.autoPricePolicy === 'best', deps.evidence)) : '0',
+    refB,
     maxClip: pair.maxClip ?? tuning(deps).MAX_CLIP,
   };
   // Never mix pre-await prices with a Stop/Convert/quote-mode edit committed during IO.
