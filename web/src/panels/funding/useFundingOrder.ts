@@ -98,13 +98,14 @@ export function useFundingOrder(opts: {
   const edit = useCallback(<K extends keyof OrderDraft>(field: K, value: OrderDraft[K]) => {
     seq.current += 1;
     touched.current.add(field);
-    setDraft((d) => ({ ...d, [field]: value }));
+    setDraft((d) => ({ ...d, ...(!touched.current.has('entryFloorBp') ? { entryFloorBp: '' } : {}), [field]: value }));
     setStage((s) => (s.kind === 'preview' || s.kind === 'previewing' || s.kind === 'draft' ? { kind: 'draft' } : s));
   }, []);
 
   const show = (preview: FundingPreview, sentAt: number, notice?: string) => {
     const at = now();
     setClock(at);
+    if (!touched.current.has('entryFloorBp')) setDraft((d) => ({ ...d, entryFloorBp: preview.content.entryFloorBp ?? '' }));
     setStage({ kind: 'preview', preview, deadline: deadlineOf(preview, sentAt, at), notice });
   };
 
@@ -114,7 +115,7 @@ export function useFundingOrder(opts: {
     setStage({ kind: 'previewing' });
     const sentAt = now();
     try {
-      const preview = await previewFunding(previewRequest(row, days, snapshotId, draft));
+      const preview = await previewFunding(previewRequest(row, days, snapshotId, { ...draft, entryFloorBp: touched.current.has('entryFloorBp') ? draft.entryFloorBp : '' }));
       // A newer history snapshot was published: re-read the board so the next preview names it.
       if (preview.blockers.some((b) => b.code === 'history-snapshot-superseded')) void client.invalidateQueries({ queryKey: ['funding', 'opportunities'] });
       if (request === seq.current) show(preview, sentAt);

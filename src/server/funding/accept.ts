@@ -61,6 +61,7 @@ function origin(preview: Preview, intentId: string) {
 function dealRow(id: string, plan: DealPlan, preview: Preview, intentId: string, now: number): PairRow {
   return {
     id, mode: 'OPENING', a: plan.a, b: plan.b, targetQty: plan.qty, limitPrice: plan.price,
+    entryFloorBp: preview.judgement.content.entryFloorBp,
     // A typed price stays put; a re-peg without one returns to the same-side best.
     pricePolicy: preview.judgement.content.makerPricing, autoPricePolicy: 'best', deadlineAt: now + plan.timeoutSec * 1000,
     makerNotBefore: 0, hedgeNotBefore: 0, pocRejects: 0, hedgeRejectStreak: 0, repriceCount: 0,

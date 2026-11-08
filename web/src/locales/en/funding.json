@@ -16,5 +16,9 @@
   "code": "Error code: {{code}}",
   "failedAt": "Failed: {{time}}",
   "successAt": "Last successful read: {{time}}",
-  "unknownReason": "unknown reason"
+  "unknownReason": "unknown reason",
+  "entrySpreadLabel": "Entry spread",
+  "entryFloorLabel": "Entry spread floor (bp)",
+  "entryFloorTip": "Defaults to the preview entry spread minus {{offset}} bp. Signed values are allowed.",
+  "entryBelowFloor": "The current entry spread is below the floor. You can still open the deal; maker orders pause until the spread returns to the floor or above."
 }
