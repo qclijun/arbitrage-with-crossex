@@ -52,3 +52,7 @@ Status: resolved
 - 下限与用户意图、长按确认及 pending ID 绑定；自动刷新、丢响应和重挂载保留已确认下限/ID，真实编辑取消旧长按。服务端在 venue mutation 前验证并规范化必填下限，先保持已有 ID 的重放行为。
 - focused server/engine 109 tests、UI 相关套件与 root/web typecheck、文件预算检查通过。UI 15 个新增用例包含 BUY/SELL、固定价、UNKNOWN、0/负数、稳定币、重试/编辑与 AssetCard touch 形态；复用 API + fake engine 证明未知盘口建单暂停、CONVERTING 暂停、修改下限后完成并报告实际价差。
 - 未修改引擎保护与重挂节流；迁移受保护 maker fixtures 时明确验证撤旧单后等待 60 秒，并保留普通 manual 未保护 re-peg 的立即重挂回归。全量 verify、web build 和双轴审查由集成分支最后完成。证据日志 `/tmp/ticket02-*.log`；交接 `/tmp/funding-basis-guard-02-handoff.md`。
+
+- 2026-11-08：`ticket/funding-basis-guard-02-review-fixes` 认领唯一 P2 审查修复，处理较新下限成功后旧 uncertain intent 被下一阶段恢复的问题；TDD 验证阶段切换、重挂载与旧记录兼容。
+
+- 审查修复结论：唯一 P2 已由阶段确认键与同票 superseded recovery 规则关闭；未解决重试保留 ID/下限，跨票隔离及旧记录兼容通过。详细证据见 [02 审查修复结论](../review-resolution-02.md)。

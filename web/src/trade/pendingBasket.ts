@@ -42,6 +42,7 @@ interface PendingEntry {
   id: string;
   ts: number;
   entryFloorBp?: string;
+  entryFloorSuperseded?: true;
 }
 
 /** intent (ExecuteControl's resetKey) -> the unresolved basket id for it. */
@@ -61,7 +62,11 @@ function asMap(p: unknown): PendingMap {
   for (const [intent, v] of Object.entries(rec)) {
     const e = v as Partial<PendingEntry> | null;
     if (e && typeof e === 'object' && typeof e.id === 'string' && typeof e.ts === 'number') {
-      out[intent] = { id: e.id, ts: e.ts, ...(typeof e.entryFloorBp === 'string' ? { entryFloorBp: e.entryFloorBp } : {}) };
+      out[intent] = {
+        id: e.id, ts: e.ts,
+        ...(typeof e.entryFloorBp === 'string' ? { entryFloorBp: e.entryFloorBp } : {}),
+        ...(e.entryFloorSuperseded === true ? { entryFloorSuperseded: true } : {}),
+      };
     }
   }
   return out;
@@ -85,11 +90,23 @@ export function readPendingBasket(intent: string): string | null {
   return readMap()[intent]?.id ?? null;
 }
 
-/** Remember the id being submitted, so a remount or reload can resend the same
- * one. Touches ONLY this intent's entry — other tickets' pending ids survive. */
+/** Keep older exact IDs for safe retries, but never automatically select them
+ * after a newer floor was confirmed or this staged intent completed. */
+function supersedeEntryFloors(map: PendingMap, intent: string): void {
+  const marker = intent.lastIndexOf('|entry-floor:');
+  if (marker < 0) return;
+  const prefix = intent.slice(0, marker + '|entry-floor:'.length);
+  for (const [key, entry] of Object.entries(map)) {
+    if (key.startsWith(prefix) && entry.entryFloorBp !== undefined) entry.entryFloorSuperseded = true;
+  }
+}
+
+/** Remember the exact retry ID. A newer floor supersedes automatic recovery of
+ * older floors on this ticket; other tickets and all exact retry IDs survive. */
 export function writePendingBasket(intent: string, id: string, entryFloorBp?: string): void {
   if (!intent) return;
   const map = readMap();
+  if (entryFloorBp !== undefined) supersedeEntryFloors(map, intent);
   map[intent] = { id, ts: Date.now(), ...(entryFloorBp === undefined ? {} : { entryFloorBp }) };
   const keys = Object.keys(map);
   if (keys.length > MAX_ENTRIES) {
@@ -105,12 +122,15 @@ export function writePendingBasket(intent: string, id: string, entryFloorBp?: st
 }
 
 /** THIS intent's deal exists — its next confirm must mint a fresh id. Clears
- * only the named entry: an unconditional wipe here would let any other ticket's
+ * only the named entry and supersedes this ticket's older floor recovery.
+ * An unconditional wipe here would let any other ticket's
  * success destroy a different ticket's pending id mid-retry (the global-slot
  * bug this module's map shape exists to prevent). */
 export function clearPendingBasket(intent: string): void {
   if (!intent) return;
   const map = readMap();
+  const completed = map[intent];
+  if (completed?.entryFloorBp !== undefined && !completed.entryFloorSuperseded) supersedeEntryFloors(map, intent);
   delete map[intent];
   writeJson(KEY, map);
 }
@@ -121,7 +141,7 @@ export function clearPendingBasket(intent: string): void {
 export function readPendingEntryFloor(intent: string): { entryFloorBp: string; intentKey: string } | null {
   const prefix = `${intent}|entry-floor:`;
   const entries = Object.entries(readMap()).filter(([key, entry]) =>
-    key.startsWith(prefix) && entry.entryFloorBp !== undefined);
+    key.startsWith(prefix) && entry.entryFloorBp !== undefined && !entry.entryFloorSuperseded);
   entries.sort((a, b) => b[1].ts - a[1].ts);
   const entry = entries[0];
   return entry ? { entryFloorBp: entry[1].entryFloorBp!, intentKey: entry[0] } : null;

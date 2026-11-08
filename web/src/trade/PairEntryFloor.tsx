@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { normalizeEntryFloorBp } from '../../../src/core/funding/entry-floor';
 import { cmp, exact, sign } from '../../../src/core/funding/exact';
@@ -48,7 +48,10 @@ interface Draft { stage: string; value: string; intentKey: string }
  * Pending requests restore their exact confirmed floor alongside their dedup ID. */
 export function usePairEntryFloor(enabled: boolean, intent: string, stage: string, actions: ActionInput[] | null, previews: PreviewResult[] | null | undefined, pricing: MakerPricing) {
   const spread = enabled ? reliableSpread(actions, previews, pricing) : null;
-  const autoKey = `${intent}|entry-floor:auto`;
+  // All new confirmations belong to this stage. A remount of an unresolved
+  // request restores its complete persisted key instead of adopting this one.
+  const keyPrefix = useMemo(() => `${intent}|entry-floor:${crypto.randomUUID()}`, [intent, stage]);
+  const autoKey = `${keyPrefix}:auto`;
   const stageKey = `${intent}|${stage}`;
   const [draft, setDraft] = useState<Draft | null>(null);
   const current = draft?.stage === stageKey ? draft : null;
@@ -62,7 +65,7 @@ export function usePairEntryFloor(enabled: boolean, intent: string, stage: strin
     enabled, spread, value,
     floor: enabled ? normalizeEntryFloorBp(value) : null,
     intentKey,
-    edit: (next: string) => setDraft({ stage: stageKey, value: next, intentKey: `${intent}|entry-floor:${next}` }),
+    edit: (next: string) => setDraft({ stage: stageKey, value: next, intentKey: `${keyPrefix}:${next}` }),
   };
 }
 

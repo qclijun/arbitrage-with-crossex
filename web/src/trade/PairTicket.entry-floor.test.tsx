@@ -67,11 +67,13 @@ it('shows a native-coin quantity VWAP spread and sends its minus-10 bp floor for
   expect(state.requests[0]).toMatchObject({ purpose: 'boros-strategy', execution: 'maker', entryFloorBp: '1990' });
 });
 
-it('recovers a manually confirmed floor and ID after a lost response and remount', async () => {
+it.each([null, '-.5'])('recovers a confirmed floor %s and ID after a lost response and remount', async (manualFloor) => {
   const state = serve({ loseResponse: true });
   const first = renderWithClient(<Harness />);
   const floor = await arm();
-  fireEvent.change(floor, { target: { value: '-.5' } });
+  if (manualFloor !== null) fireEvent.change(floor, { target: { value: manualFloor } });
+  const confirmedFloor = manualFloor === null ? '1990' : '-0.5';
+  await waitFor(() => expect(floor).toHaveValue(manualFloor ?? confirmedFloor));
   await confirm();
   await waitFor(() => expect(state.requests).toHaveLength(1), { timeout: 2500 });
   await screen.findByText('lost response');
@@ -82,10 +84,58 @@ it('recovers a manually confirmed floor and ID after a lost response and remount
   renderWithClient(<Harness />);
   await userEvent.click(screen.getByRole('button', { name: 'Arm four legs' }));
   const recovered = await screen.findByLabelText('Entry spread floor (bp)');
-  await waitFor(() => expect(recovered).toHaveValue('-0.5'));
+  await waitFor(() => expect(recovered).toHaveValue(confirmedFloor));
   await confirm();
   await waitFor(() => expect(state.requests).toHaveLength(2), { timeout: 2500 });
-  expect(state.requests[1]).toMatchObject({ id: state.requests[0].id, entryFloorBp: '-0.5' });
+  expect(state.requests[1]).toMatchObject({ id: state.requests[0].id, entryFloorBp: confirmedFloor });
+});
+
+it.each([false, true])('starts a fresh stage after a newer manual floor succeeds without reviving an older lost response (repeat old floor: %s)', async (repeatOldFloor) => {
+  const options = { loseResponse: true };
+  const state = serve(options);
+  renderWithClient(<Harness />);
+  const floor = await arm();
+  fireEvent.change(floor, { target: { value: '-.5' } });
+  await confirm();
+  await screen.findByText('lost response');
+  fireEvent.change(floor, { target: { value: '5' } });
+  options.loseResponse = false;
+  await confirm();
+  await waitFor(() => expect(state.requests).toHaveLength(2), { timeout: 2500 });
+  expect(state.requests[1]).toMatchObject({ entryFloorBp: '5' });
+  expect(state.requests[1].id).not.toBe(state.requests[0].id);
+  await waitFor(() => expect(floor).toHaveValue('1990'));
+  if (repeatOldFloor) fireEvent.change(floor, { target: { value: '-.5' } });
+  await confirm();
+  await waitFor(() => expect(state.requests).toHaveLength(3), { timeout: 2500 });
+  expect(state.requests[2].entryFloorBp).toBe(repeatOldFloor ? '-0.5' : '1990');
+  expect(state.requests[2].id).not.toBe(state.requests[0].id);
+  expect(state.requests[2].id).not.toBe(state.requests[1].id);
+});
+
+it('uses a new ID after remount when an automatic floor lost its response before a manual floor succeeded', async () => {
+  const options = { loseResponse: true };
+  const state = serve(options);
+  const first = renderWithClient(<Harness />);
+  const floor = await arm();
+  await waitFor(() => expect(floor).toHaveValue('1990'));
+  await confirm();
+  await screen.findByText('lost response');
+  fireEvent.change(floor, { target: { value: '5' } });
+  options.loseResponse = false;
+  await confirm();
+  await waitFor(() => expect(state.requests).toHaveLength(2), { timeout: 2500 });
+  await waitFor(() => expect(floor).toHaveValue('1990'));
+  first.unmount();
+  first.queryClient.clear();
+  renderWithClient(<Harness />);
+  const freshFloor = await arm();
+  await waitFor(() => expect(freshFloor).toHaveValue('1990'));
+  await confirm();
+  await waitFor(() => expect(state.requests).toHaveLength(3), { timeout: 2500 });
+  expect(state.requests[2].entryFloorBp).toBe('1990');
+  expect(state.requests[2].id).not.toBe(state.requests[0].id);
+  expect(state.requests[2].id).not.toBe(state.requests[1].id);
 });
 
 it.each([
