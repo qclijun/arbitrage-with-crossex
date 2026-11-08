@@ -23,6 +23,17 @@ it('infers a stable eight-hour cadence and existence from settled records for ev
   expect(leg.events[0]!.intervalHours).toBeNull();
 });
 
+it('prefers observed cadence over a provided schedule and falls back only when samples are insufficient', () => {
+  const leg = raw();
+  leg.rules = [{ from: CUTOFF - 365 * D, until: CUTOFF + 1, everyHours: 4, anchor: 0, evidence: 'fixture schedule' }];
+  const inferred = inferFundingCadence(leg);
+  expect(inferred.cadence).toMatchObject({ basis: 'inferred', intervals: [8] });
+  expect(inferred.rules[0]!.everyHours).toBe(8);
+
+  leg.events = leg.events.slice(-3);
+  expect(inferFundingCadence(leg).cadence).toMatchObject({ basis: 'provided', intervals: [4] });
+});
+
 it.each([CUTOFF - 8 * H, CUTOFF - 365 * D + 8 * H, CUTOFF])('detects a missing settlement at %s without interpreting one gap as a new cadence', (drop) => {
   const leg = raw(); leg.events = leg.events.filter((event) => event.settledAt !== drop);
   const inferred = inferFundingCadence(leg);

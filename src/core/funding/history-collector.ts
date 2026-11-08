@@ -16,7 +16,7 @@ import {
   type HistoryVenueReport,
 } from './history-cache';
 import { lastSettlement, nextSettlement, snapshotCutoff, type FundingHistoryLeg, type FundingRuleSegment } from './history';
-import { collectLeg, placeholder, RoundStop, withTimeout, type CollectionProgress } from './history-collection';
+import { collectLeg, placeholder, RoundStop, safeHistoryErrorDetail, withTimeout, type CollectionProgress } from './history-collection';
 import { inferFundingCadence } from './cadence-inference';
 import { mergeHistoryLeg as merge, retainHistoryLeg } from './history-merge';
 
@@ -84,6 +84,8 @@ export interface FundingHistorySource {
   staged?: boolean;
   /** Optional first segment, at least 7 and at most 30 days; still proves the 7d window first. */
   initialReadDays?: number;
+  /** Split older target windows into bounded requests when a venue caps rows per page. */
+  maxSegmentDays?: number;
   /** Known contract context. Missing listing/cadence blocks eligibility, but not collection of actual rates. */
   context(contractId: string, call: HistoryCall): Promise<{ listing: FundingHistoryLeg['listing']; rules: FundingRuleSegment[];
     proofRejected?: 'historical-policy-changed' } | null>;
@@ -137,6 +139,7 @@ function makeCall(state: RoundState, venue: string, budget: HistoryBudget, rando
   };
   return async (_request, run) => {
     let failure: HistoryStopReason = 'error';
+    let detail: string | undefined;
     for (let attempt = 0; attempt <= budget.maxRetries; attempt += 1) {
       checkBudget();
       if (attempt > 0) {
@@ -172,9 +175,10 @@ function makeCall(state: RoundState, venue: string, budget: HistoryBudget, rando
           throw new RoundStop('rate-limited');
         }
         failure = err instanceof RoundStop ? err.reason : 'error';
+        detail = err instanceof RoundStop ? err.detail : safeHistoryErrorDetail(err);
       }
     }
-    throw new RoundStop(failure);
+    throw new RoundStop(failure, detail);
   };
 }
 
@@ -296,12 +300,12 @@ export function createFundingHistoryRefresher(deps: FundingHistoryRefresherDeps)
           progress.set(id, collected.progress);
         }
         if (staged && !recentOnly && tally.requests > before) backfilled.set(id, snapshotSeq + 1);
-        const { reason } = collected;
+        const { reason, detail } = collected;
         const leg = deps.inferCadence ? inferFundingCadence(collected.leg) : collected.leg;
         if (!reason && !recentOnly) tally.refreshed += 1;
         const previous = next.get(id) ?? prior?.get(id);
-        const entry = staged ? retainHistoryLeg(previous, leg, collected.progress.cutoff, Date.now(), reason, cutoff)
-          : merge(previous, leg, collected.progress.cutoff, Date.now(), reason);
+        const entry = staged ? retainHistoryLeg(previous, leg, collected.progress.cutoff, Date.now(), reason, cutoff, detail)
+          : merge(previous, leg, collected.progress.cutoff, Date.now(), reason, detail);
         const job = staged ? progress.get(id) : undefined;
         if (job) {
           const pending = job.ranges?.[job.segment];

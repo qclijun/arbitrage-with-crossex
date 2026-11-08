@@ -18,23 +18,40 @@ function keyword(feed: MarketFeedStatus) {
   return 'funding.failed' as const;
 }
 
-export function FundingFeedNotices({ feeds }: { feeds: MarketFeedStatus[] }) {
+function FeedNotice({ feed, recovered = false }: { feed: MarketFeedStatus; recovered?: boolean }) {
   const { t } = useTranslation();
-  return <>{feeds.filter((f) => !f.ok || f.lastFailure).map((f) => {
-    const failure = f.lastFailure;
-    const label = t(f.ok ? 'funding.recoveredLabel' : 'funding.failedLabel', {
-      venue: f.venue, keyword: t(keyword(f), { status: failure?.httpStatus }),
-    });
-    const title = [
-      label,
-      t('funding.reason', { reason: failure?.reason ?? f.error ?? t('funding.unknownReason') }),
-      ...(failure?.endpoint ? [t('funding.endpoint', { endpoint: failure.endpoint })] : []),
-      ...(failure?.code ? [t('funding.code', { code: failure.code })] : []),
-      t('funding.failedAt', { time: failure ? fmtTime(toDate(failure.at)) : t('common.unknown') }),
-      t('funding.successAt', { time: f.at !== null ? fmtTime(toDate(f.at)) : t('common.unknown') }),
-    ].join('\n');
-    return <span key={f.venue} tabIndex={0} title={title} className="inline-flex cursor-help rounded-sm focus-visible:outline focus-visible:outline-1 focus-visible:outline-ink-400">
-      <Chip sm tone={f.ok ? 'neutral' : 'amber'}>{label}</Chip>
-    </span>;
-  })}</>;
+  const failure = feed.lastFailure;
+  const label = t(recovered ? 'funding.recoveredLabel' : 'funding.failedLabel', {
+    venue: feed.venue, keyword: t(keyword(feed), { status: failure?.httpStatus }),
+  });
+  const title = [
+    label,
+    t('funding.reason', { reason: failure?.reason ?? feed.error ?? t('funding.unknownReason') }),
+    ...(failure?.endpoint ? [t('funding.endpoint', { endpoint: failure.endpoint })] : []),
+    ...(failure?.code ? [t('funding.code', { code: failure.code })] : []),
+    t('funding.failedAt', { time: failure ? fmtTime(toDate(failure.at)) : t('common.unknown') }),
+    t('funding.successAt', { time: feed.at !== null ? fmtTime(toDate(feed.at)) : t('common.unknown') }),
+  ].join('\n');
+  return <span tabIndex={0} title={title} className="inline-flex cursor-help rounded-sm focus-visible:outline focus-visible:outline-1 focus-visible:outline-ink-400">
+    <Chip sm tone={recovered ? 'neutral' : 'amber'}>{label}</Chip>
+  </span>;
+}
+
+export function FundingFeedNotices({ feeds }: { feeds: MarketFeedStatus[] }) {
+  const active = feeds.filter((feed) => !feed.ok);
+  const recovered = feeds.filter((feed) => feed.ok && feed.lastFailure);
+  const { t } = useTranslation();
+  return <>
+    {active.map((feed) => <FeedNotice key={feed.venue} feed={feed} />)}
+    {recovered.length > 0 && (
+      <details className="text-[11px] text-ink-400">
+        <summary className="cursor-pointer select-none hover:text-ink-200">
+          {t('funding.recoveredSummary', { count: recovered.length })}
+        </summary>
+        <div className="mt-1 flex flex-wrap gap-2">
+          {recovered.map((feed) => <FeedNotice key={feed.venue} feed={feed} recovered />)}
+        </div>
+      </details>
+    )}
+  </>;
 }

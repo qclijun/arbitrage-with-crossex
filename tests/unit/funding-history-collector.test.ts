@@ -77,13 +77,13 @@ describe('funding history refresher', () => {
     expect(cache.view(Date.now())).toMatchObject({ state: 'cold', lastRound: { outcome: 'failed', reason: 'leg-list-failed' } });
 
     const throwing = stubSource('BYBIT');
-    throwing.source.page = async () => { throw new Error('adapter bug outside call'); };
+    throwing.source.page = async () => { throw new Error('adapter bug https://venue.test/api?token=private'); };
     binance.source.context = async () => null;
     const gate = { venue: 'GATE', contractId: 'BTC_USDT' };
     const refresher = createFundingHistoryRefresher({ cache, sources: [binance.source, throwing.source],
       legs: async () => [BTC.binance, gate, BTC.bybit] });
     expect(await run(refresher)).toMatchObject({ outcome: 'published' });
-    expect(cache.evaluate(pair(7), Date.now())!.long.lastAttempt).toMatchObject({ reason: 'source-error' });
+    expect(cache.evaluate(pair(7), Date.now())!.long.lastAttempt).toMatchObject({ reason: 'source-error', detail: 'Error: adapter bug URL' });
     expect(binance.calls).toHaveLength(0);
     const result = cache.evaluate({ underlying: 'BTC', short: BTC.binance, long: gate, days: 7 }, Date.now())!;
     expect(result).toMatchObject({ coverage: 'unknown', historyEligible: false, netTotal: null });

@@ -23,9 +23,13 @@ it('shows only a keyword until hovering reveals the full failure details', () =>
   expect(tooltip).toHaveTextContent(/Failed: .*Last successful read:/);
 });
 
-it('keeps recovered failures compact and reveals details on keyboard focus', () => {
+it('keeps recovered failures collapsed until asked for, then reveals details on keyboard focus', () => {
   render(<><FundingFeedNotices feeds={[{ ...failed, ok: true, error: null, at: 1_120_000 }]} /><TooltipLayer /></>);
+  const summary = screen.getByText('Recovered feeds (1)');
   const label = screen.getByText('BINANCE · Rate limit (recovered)');
+  expect(label).not.toBeVisible();
+  fireEvent.click(summary);
+  expect(label).toBeVisible();
   expect(document.body.textContent).not.toContain('HTTP 429');
   fireEvent.focus(label.parentElement!);
   expect(screen.getByRole('tooltip')).toHaveTextContent('HTTP 429');

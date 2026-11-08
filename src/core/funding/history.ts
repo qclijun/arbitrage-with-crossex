@@ -48,7 +48,7 @@ export interface FundingHistoryLeg {
     status: 'verified' | 'unknown' | 'unsupported'; reason?: string };
   observedAt: number | null;
   verifiedAt: number | null;
-  lastAttempt: { at: number; outcome: 'success' | 'error'; reason?: string } | null;
+  lastAttempt: { at: number; outcome: 'success' | 'error'; reason?: string; detail?: string } | null;
   /** `listed-by` is an upper bound proved by an old settlement, not an exact listing date. */
   listing: { at: number; evidence: string; kind?: 'listed-at' | 'listed-by' | 'inferred' } | null;
   pages: HistoryPages;

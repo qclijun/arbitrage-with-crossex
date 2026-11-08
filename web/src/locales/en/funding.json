@@ -1,6 +1,8 @@
 {
   "failedLabel": "{{venue}} · {{keyword}}",
   "recoveredLabel": "{{venue}} · {{keyword}} (recovered)",
+  "recoveredSummary": "Recovered feeds ({{count}})",
+  "dataStatus": "Data status",
   "rateLimit": "Rate limit",
   "timeout": "Timeout",
   "dns": "DNS",

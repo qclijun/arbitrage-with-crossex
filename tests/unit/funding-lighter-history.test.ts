@@ -13,6 +13,8 @@ const s = (ms: number) => ms / 1_000;
 const call: HistoryCall = (_request, run) => run(new AbortController().signal);
 const host = 'https://mainnet.zklighter.elliot.ai';
 const listing = { at: 1_737_098_461_107, evidence: 'GET /api/v1/orderBooks#fixture created_at' };
+const hourlyRule = { from: listing.at, until: Number.MAX_SAFE_INTEGER, everyHours: 1, anchor: 0,
+  evidence: 'https://docs.lighter.xyz/trading/funding;payments-at-each-hour-mark' };
 const lighter = () => createOfficialHistorySources({ now: () => cutoff + 60_000,
   context: (venue) => (venue === 'LIGHTER' ? { listing, rules: [] } : null) }).find((x) => x.venue === 'LIGHTER')!;
 // Trimmed from GET /api/v1/orderBooks (2026-11-02): a spot book shares the ETH name.
@@ -28,7 +30,7 @@ afterEach(() => { nock.cleanAll(); nock.enableNetConnect(); });
 it('maps BTC to its perp market and reads hourly fundings with two hours of padding before the window', async () => {
   const source = lighter();
   nock(host).get('/api/v1/orderBooks').reply(200, books);
-  expect(await source.context('BTC', call)).toEqual({ listing, rules: [] });
+  expect(await source.context('BTC', call)).toEqual({ listing, rules: [hourlyRule] });
   const range = { start: cutoff - 30 * D, end: cutoff };
   nock(host).get('/api/v1/fundings').query({ market_id: 1, resolution: '1h', start_timestamp: s(range.start - 2 * H),
     end_timestamp: s(range.end) + 1, count_back: 0 }).reply(200, { code: 200, resolution: '1h',
@@ -36,6 +38,25 @@ it('maps BTC to its perp market and reads hourly fundings with two hours of padd
   const page = await source.page('BTC', range, null, call);
   expect(page).toMatchObject({ done: true, cursor: null, firstAt: range.start - H, lastAt: cutoff });
   expect(page.rows.at(-1)).toMatchObject({ market: 'BTC', market_id: 1, timestamp: s(cutoff), rate: '0.0003', direction: 'short' });
+});
+
+it('uses the official hourly settlement schedule only when native listing evidence exists', async () => {
+  const source = lighter();
+  nock(host).get('/api/v1/orderBooks').reply(200, books);
+  expect(await source.context('BTC', call)).toEqual({ listing, rules: [hourlyRule] });
+});
+
+it('does not infer a listing date from the current order book', async () => {
+  const source = createOfficialHistorySources({ now: () => cutoff + 60_000,
+    context: (venue) => (venue === 'LIGHTER' ? { listing: null, rules: [] } : null) }).find((x) => x.venue === 'LIGHTER')!;
+  nock(host).get('/api/v1/orderBooks').reply(200, books);
+  expect(await source.context('BTC', call)).toEqual({ listing: null, rules: [] });
+});
+
+it('does not read Lighter history outside the BTC/ETH scope', async () => {
+  const source = lighter();
+  expect(await source.context('SOL', call)).toBeNull();
+  expect(nock.isDone()).toBe(true);
 });
 
 it.each([
@@ -103,8 +124,10 @@ it('refuses a contract without exactly one perp book, and reads no fundings befo
   nock(host).get('/api/v1/orderBooks').reply(200, { ...books, order_books: [...books.order_books,
     { symbol: 'BTC', market_id: 7, market_type: 'perp', status: 'active', is_frozen: false }] });
   await expect(source.context('BTC', call)).rejects.toThrow('history-market-unmapped');
-  await expect(source.context('ETH/USDC', call)).rejects.toThrow('history-market-unmapped');
-  await expect(source.context('SOL', call)).rejects.toThrow('history-market-unmapped');
+  const missingEthSource = lighter();
+  nock(host).get('/api/v1/orderBooks').reply(200, { ...books,
+    order_books: books.order_books.filter((book) => book.symbol !== 'ETH') });
+  await expect(missingEthSource.context('ETH', call)).rejects.toThrow('history-market-unmapped');
 });
 
 it('ends at an empty page only where the listing proves nothing older settled', async () => {
@@ -124,7 +147,7 @@ it('does not keep an order-book error for the hour', async () => {
   nock(host).get('/api/v1/orderBooks').reply(200, { code: 500, message: 'busy' });
   await expect(source.context('BTC', call)).rejects.toThrow('invalid-instrument-response');
   nock(host).get('/api/v1/orderBooks').reply(200, books);
-  expect(await source.context('BTC', call)).toEqual({ listing, rules: [] });
+  expect(await source.context('BTC', call)).toEqual({ listing, rules: [hourlyRule] });
 });
 
 it('fails an API error rather than reading it as empty history', async () => {

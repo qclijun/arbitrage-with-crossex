@@ -21,13 +21,14 @@ function revised(prior: SettledFundingEvent[], fresh: SettledFundingEvent[], com
  * Legs from an older cutoff are dropped, never spliced into the new one.
  */
 export function mergeHistoryLeg(prior: CachedHistoryLeg | undefined, fresh: FundingHistoryLeg, cutoff: number,
-  at: number, reason: HistoryAttemptReason | null): CachedHistoryLeg {
+  at: number, reason: HistoryAttemptReason | null, detail?: string): CachedHistoryLeg {
   if (prior && fresh.source.reason === 'historical-policy-changed') {
     const reject = (leg: FundingHistoryLeg): FundingHistoryLeg => ({ ...leg, rules: leg.cadence?.basis === 'inferred' ? leg.rules : [],
       source: { ...leg.source, reason: 'historical-policy-changed' } });
     prior = { ...prior, leg: reject(prior.leg), ...(prior.wider ? { wider: reject(prior.wider) } : {}) };
   }
-  const lastAttempt: FundingHistoryLeg['lastAttempt'] = reason ? { at, outcome: 'error', reason } : { at, outcome: 'success' };
+  const lastAttempt: FundingHistoryLeg['lastAttempt'] = reason
+    ? { at, outcome: 'error', reason, ...(detail ? { detail } : {}) } : { at, outcome: 'success' };
   const priorWidest = prior?.cutoff === cutoff ? prior.wider ?? prior.leg : undefined;
   if (fresh.verifiedAt !== null) {
     const compareIntervals = fresh.cadence?.basis !== 'inferred' && prior?.leg.cadence?.basis !== 'inferred';
@@ -47,8 +48,9 @@ export function mergeHistoryLeg(prior: CachedHistoryLeg | undefined, fresh: Fund
 
 /** Keep one newest whole read per window, including older cutoffs during a rolling backfill. */
 export function retainHistoryLeg(prior: CachedHistoryLeg | undefined, fresh: FundingHistoryLeg, cutoff: number,
-  at: number, reason: HistoryAttemptReason | null, maximumCutoff = cutoff): CachedHistoryLeg {
-  const lastAttempt: FundingHistoryLeg['lastAttempt'] = reason ? { at, outcome: 'error', reason } : { at, outcome: 'success' };
+  at: number, reason: HistoryAttemptReason | null, maximumCutoff = cutoff, detail?: string): CachedHistoryLeg {
+  const lastAttempt: FundingHistoryLeg['lastAttempt'] = reason
+    ? { at, outcome: 'error', reason, ...(detail ? { detail } : {}) } : { at, outcome: 'success' };
   let reads = prior ? historyReads(prior).filter((read) => read.cutoff <= maximumCutoff) : [];
   const distinct = (events: SettledFundingEvent[]) => [...new Map(events.map((event) =>
     [JSON.stringify([event.settledAt, event.kind, event.status, event.rate, event.intervalHours]), event])).values()];

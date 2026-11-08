@@ -15,6 +15,7 @@ import { LIGHTER_HISTORY_API } from './history-sources';
 const HOUR_S = 3_600;
 const LIMIT = 750;
 const HOST = 'https://mainnet.zklighter.elliot.ai';
+const SUPPORTED_CONTRACTS = new Set(['BTC', 'ETH']);
 type Context = Awaited<ReturnType<FundingHistorySource['context']>>;
 interface Market { marketId: number; evidence: string }
 
@@ -32,10 +33,12 @@ export function lighterHistorySource(read: PublicRead, now: () => number,
   const markets = new Map<string, Market>();
   const listedAt = new Map<string, number | null>();
   return {
-    venue: 'LIGHTER', api: LIGHTER_HISTORY_API, version: 'official-v1', staged: true,
-    // A page holds 31 hourly days: the recent segment is one read.
+    venue: 'LIGHTER', api: LIGHTER_HISTORY_API, version: 'official-v2', staged: true,
+    // Pad each 30-day segment by two hours to stay below the 750-row API cap.
     initialReadDays: 30,
+    maxSegmentDays: 30,
     async context(contractId, call) {
+      if (!SUPPORTED_CONTRACTS.has(contractId)) return null;
       const cutoff = snapshotCutoff(now());
       if (books?.cutoff !== cutoff) {
         const url = `${HOST}/api/v1/orderBooks`;
@@ -48,10 +51,11 @@ export function lighterHistorySource(read: PublicRead, now: () => number,
       }
       const { data, evidence } = await books.pending;
       markets.set(contractId, perpMarket(data, contractId, evidence));
-      // Lighter settles hourly by its docs; the refresher still infers cadence from settled times.
       const native = await context(contractId, call);
       listedAt.set(contractId, native?.listing?.at ?? null);
-      return native;
+      if (!native || !native.listing || native.rules.length) return native;
+      return { ...native, rules: [{ from: native.listing.at, until: Number.MAX_SAFE_INTEGER, everyHours: 1, anchor: 0,
+        evidence: 'https://docs.lighter.xyz/trading/funding;payments-at-each-hour-mark' }] };
     },
     async page(contractId, range, cursor, call): Promise<HistorySourcePage> {
       const market = markets.get(contractId);

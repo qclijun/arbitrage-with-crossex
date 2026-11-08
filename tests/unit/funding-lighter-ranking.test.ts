@@ -30,9 +30,15 @@ it('collects a year of hourly Lighter BTC history as a bounded backfill and prov
   const { lighter, cache, refresher } = setup();
   const report = await run(refresher);
   expect(report.venues.LIGHTER).toMatchObject({ stopped: null });
-  // One order-book read, then 1 + 2 + 3 + 6 fundings pages for the 30/90/180/365-day segments.
+  // One order-book read, then one query per 30-day segment to stay below Lighter's 750-row page cap.
   expect(lighter.requests.filter((r) => r.includes('orderBooks'))).toHaveLength(1);
-  expect(lighter.requests.filter((r) => r.includes('fundings'))).toHaveLength(12);
+  const fundingRequests = lighter.requests.filter((r) => r.includes('fundings'));
+  expect(fundingRequests).toHaveLength(13);
+  expect(fundingRequests.every((request) => {
+    const url = new URL(request);
+    return Number(url.searchParams.get('end_timestamp')) - Number(url.searchParams.get('start_timestamp'))
+      <= 30 * 24 * 60 * 60 + 2 * 60 * 60 + 1;
+  })).toBe(true);
   expect(cache.snapshot()!.legs.get(legKey(btc))!.leg.cadence).toMatchObject({ basis: 'inferred', intervals: [1] });
   for (const days of [7, 30, 90, 180, 365] as const) {
     expect(window(cache, days)).toMatchObject({ coverage: 'complete', historyEligible: true, short: { total: TOTALS[days] } });
@@ -48,9 +54,9 @@ it('reads again only when the next hour settles, the recent pages first, inside 
   lighter.settle(CUTOFF + H);
   vi.setSystemTime(CUTOFF + H + 60_000);
   const report = await run(refresher);
-  // Evidence is never spliced across cutoffs, so the year is read again: the
-  // hour's order-book read, both legs' recent pages, then 11 backfill pages each.
-  expect(report.requests).toBe(25);
+  // Evidence is never spliced across cutoffs, so the year is read again: one
+  // order-book read, both recent pages, then 12 backfill queries per leg.
+  expect(report.requests).toBe(27);
   expect(lighter.requests.slice(before, before + 3).map((u) => new URL(u).searchParams.get('end_timestamp')))
     .toEqual([null, String((CUTOFF + H) / 1_000 + 1), String((CUTOFF + H) / 1_000 + 1)]);
 });

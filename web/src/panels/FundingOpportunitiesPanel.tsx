@@ -1,6 +1,8 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { useEffect, useState } from 'react';
 import { HISTORY_DAYS, type HistoryDays } from '../../../src/core/funding/history';
+import { FINAL_MODES } from '../api/fundingIntents';
 import { useFundingOpportunities, type BoardParams, type FundingBoard } from '../api/fundingOpportunities';
 import { Chip } from '../components/Chip';
 import { microLabelClass, TipLabel } from '../components/Th';
@@ -10,7 +12,7 @@ import { TableSkeleton } from '../components/Skeleton';
 import { fmtTime, toDate } from '../lib/fmt';
 import { CandidateDetail } from './funding/CandidateDetail';
 import { CandidateTable } from './funding/CandidateTable';
-import { HistoryDiagnostics } from './funding/HistoryDiagnostics';
+import { HistoryDiagnostics, historyDiagnostics } from './funding/HistoryDiagnostics';
 import { FundingFeedNotices } from './funding/FundingFeedNotices';
 import { dealSummary } from './funding/FundingReceiptView';
 import { FundingSubmissionsProvider, useFundingSubmissions } from './funding/FundingSubmissions';
@@ -21,41 +23,55 @@ import { VenueSettlementHistory } from './funding/VenueSettlementHistory';
 /** Why the page shows less than a full market, in the server's own terms. */
 function Notices({ board }: { board: FundingBoard }) {
   const { history, contracts } = board;
+  const { t } = useTranslation();
+  const diagnostics = historyDiagnostics(board);
+  const restoreOutcome = history.persistence.restore?.outcome;
+  const hasDataStatus = contracts.state !== 'ready' || contracts.lastAttempt?.ok === false
+    || history.state === 'cold' || !!history.restored || restoreOutcome === 'discarded' || restoreOutcome === 'unavailable'
+    || history.persistence.lastSave?.outcome === 'failed' || history.cutoffBehind || history.lastRound?.outcome === 'failed'
+    || diagnostics.observed > 0 || diagnostics.paused.length > 0 || board.feeds.some((feed) => !feed.ok || feed.lastFailure);
   return (
-    <div className="mb-3 flex flex-wrap gap-2 empty:hidden">
-      {!board.admission?.open && <Chip sm tone="amber">Manual opening is not enabled — previews can only be observed.</Chip>}
-      {contracts.state === 'unwired' && <Chip sm tone="amber">No proven contract mapping is wired yet — no candidates can be formed.</Chip>}
-      {contracts.state === 'cold' && (
-        <Chip sm tone="amber">
-          {contracts.lastAttempt ? 'The contract list could not be read — no candidates yet.' : 'The contract list has not been read yet.'}
-        </Chip>
+    <div className="mb-3 flex items-center gap-2 empty:hidden">
+      {!board.admission?.open && <Chip sm tone="amber">Opening off</Chip>}
+      {hasDataStatus && (
+        <details className="text-[11px] text-ink-400">
+          <summary className="cursor-pointer select-none hover:text-ink-200">{t('funding.dataStatus')}</summary>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {contracts.state === 'unwired' && <Chip sm tone="amber">No proven contract mapping is wired yet — no candidates can be formed.</Chip>}
+            {contracts.state === 'cold' && (
+              <Chip sm tone="amber">
+                {contracts.lastAttempt ? 'The contract list could not be read — no candidates yet.' : 'The contract list has not been read yet.'}
+              </Chip>
+            )}
+            {contracts.lastAttempt?.ok === false && contracts.at !== null && (
+              <Chip sm tone="amber">Contract list refresh failed — using the list read {fmtTime(toDate(contracts.at))}.</Chip>
+            )}
+            {history.state === 'cold' && <Chip sm tone="amber">No funding history has been published yet (cold start) — every row is UNKNOWN.</Chip>}
+            {history.restored && (
+              <Chip sm tone="amber">
+                重启前数据，待核验 — showing history saved {fmtTime(toDate(history.restored.savedAt))}; nothing ranks or opens from it until it is re-read.
+              </Chip>
+            )}
+            {(restoreOutcome === 'discarded' || restoreOutcome === 'unavailable') && (
+              <Chip sm tone="amber" title={history.persistence.restore?.reason}>
+                {restoreOutcome === 'discarded' ? 'The saved history could not be used and was discarded' : 'The history cache file is unavailable'}
+                {' '}— collecting from scratch.
+              </Chip>
+            )}
+            {history.persistence.lastSave?.outcome === 'failed' && (
+              <Chip sm tone="amber" title={history.persistence.lastSave.reason}>Saving history for the next restart failed — this page is unaffected.</Chip>
+            )}
+            {history.cutoffBehind && <Chip sm tone="amber">History is behind the current UTC hour — nothing ranks until it refreshes.</Chip>}
+            {history.lastRound?.outcome === 'failed' && (
+              <Chip sm tone="red">
+                The last history refresh failed{history.publishedAt !== null ? ` — showing history published ${fmtTime(toDate(history.publishedAt))}` : ''}.
+              </Chip>
+            )}
+            <HistoryDiagnostics board={board} />
+            <FundingFeedNotices feeds={board.feeds} />
+          </div>
+        </details>
       )}
-      {contracts.lastAttempt?.ok === false && contracts.at !== null && (
-        <Chip sm tone="amber">Contract list refresh failed — using the list read {fmtTime(toDate(contracts.at))}.</Chip>
-      )}
-      {history.state === 'cold' && <Chip sm tone="amber">No funding history has been published yet (cold start) — every row is UNKNOWN.</Chip>}
-      {history.restored && (
-        <Chip sm tone="amber">
-          重启前数据，待核验 — showing history saved {fmtTime(toDate(history.restored.savedAt))}; nothing ranks or opens from it until it is re-read.
-        </Chip>
-      )}
-      {(history.persistence.restore?.outcome === 'discarded' || history.persistence.restore?.outcome === 'unavailable') && (
-        <Chip sm tone="amber" title={history.persistence.restore.reason}>
-          {history.persistence.restore.outcome === 'discarded' ? 'The saved history could not be used and was discarded' : 'The history cache file is unavailable'}
-          {' '}— collecting from scratch.
-        </Chip>
-      )}
-      {history.persistence.lastSave?.outcome === 'failed' && (
-        <Chip sm tone="amber" title={history.persistence.lastSave.reason}>Saving history for the next restart failed — this page is unaffected.</Chip>
-      )}
-      {history.cutoffBehind && <Chip sm tone="amber">History is behind the current UTC hour — nothing ranks until it refreshes.</Chip>}
-      {history.lastRound?.outcome === 'failed' && (
-        <Chip sm tone="red">
-          The last history refresh failed{history.publishedAt !== null ? ` — showing history published ${fmtTime(toDate(history.publishedAt))}` : ''}.
-        </Chip>
-      )}
-      <HistoryDiagnostics board={board} />
-      <FundingFeedNotices feeds={board.feeds} />
     </div>
   );
 }
@@ -93,13 +109,14 @@ function Filters({ board, params, set }: { board: FundingBoard | undefined; para
   );
 }
 
-/** Every intent this page has sent, whichever pair is selected. */
+/** Keep unresolved intents and running deals visible until they reach DONE. */
 function SentIntents() {
   const { all } = useFundingSubmissions();
-  if (!all.length) return null;
+  const current = all.filter(({ state }) => state.kind !== 'accepted' || !FINAL_MODES.has(state.receipt.deal.mode));
+  if (!current.length) return null;
   return (
     <ul aria-label="Sent intents" className={`mb-3 ${micro}`}>
-      {all.map(({ record, state }) => (
+      {current.map(({ record, state }) => (
         <li key={record.body.intentId} className="num">
           {record.body.intentId} · {candidateLabel(record.candidateId)} ·{' '}
           {state.kind === 'accepted' ? dealSummary(state.receipt) : 'result not known yet'}

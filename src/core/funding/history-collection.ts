@@ -8,9 +8,20 @@ const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
 export class RoundStop extends Error {
-  constructor(readonly reason: HistoryStopReason) {
+  constructor(readonly reason: HistoryStopReason, readonly detail?: string) {
     super(reason);
   }
+}
+
+/** Keep useful error codes while removing URLs and unbounded or secret-bearing messages. */
+export function safeHistoryErrorDetail(err: unknown): string {
+  if (!(err instanceof Error)) return 'non-error-throwable';
+  const cause = typeof err.cause === 'object' && err.cause !== null ? err.cause as { code?: unknown } : null;
+  const code = typeof cause?.code === 'string' ? cause.code.replace(/[^A-Za-z0-9_.:-]/g, '?').slice(0, 40) : undefined;
+  const message = err.message.replace(/(?:https?:\/\/|\/)\S+/gi, 'URL')
+    .replace(/\b(authorization|token|secret|api[_-]?key)\b\s*[:=]\s*(?:bearer\s+)?\S+/gi, '$1=[redacted]')
+    .replace(/[^A-Za-z0-9._: -]/g, '?').replace(/\s+/g, ' ').trim();
+  return `${err.name}${code ? `(${code})` : ''}: ${message}`.slice(0, 160);
 }
 
 
@@ -45,8 +56,10 @@ export function placeholder(key: HistoryLegKey, source: FundingHistorySource | u
 }
 
 /** Window segments newest first, so a budget cut still proves the short windows. */
-function segments(cutoff: number, maxDays: number, listingAt: number | null, initialDays = 7): Array<{ start: number; end: number }> {
+function segments(cutoff: number, maxDays: number, listingAt: number | null, initialDays = 7,
+  maxSegmentDays = maxDays): Array<{ start: number; end: number }> {
   if (!Number.isSafeInteger(initialDays) || initialDays < 7 || initialDays > 30) throw new Error('invalid-initial-history-days');
+  if (!Number.isSafeInteger(maxSegmentDays) || maxSegmentDays < 1) throw new Error('invalid-history-segment-days');
   const out: Array<{ start: number; end: number }> = [];
   let end = cutoff;
   const windows = [...new Set([Math.min(initialDays, maxDays), ...HISTORY_DAYS.slice(1)])];
@@ -54,7 +67,12 @@ function segments(cutoff: number, maxDays: number, listingAt: number | null, ini
     if (maxDays < 7) break;
     if (days > maxDays) break;
     const start = cutoff - days * DAY;
-    out.push({ start, end });
+    let segmentEnd = end;
+    while (segmentEnd > start) {
+      const segmentStart = Math.max(start, segmentEnd - maxSegmentDays * DAY);
+      out.push({ start: segmentStart, end: segmentEnd });
+      segmentEnd = segmentStart;
+    }
     if (listingAt !== null && listingAt > start) break;
     end = start;
   }
@@ -83,6 +101,7 @@ export async function collectLeg(key: HistoryLegKey, source: FundingHistorySourc
     segment: 0, cursor: null, pageNo: 0, covered: state.cutoff, events: [], pages: [],
     observedAt: null, verifiedAt: null, done: false };
   let reason: HistoryAttemptReason | null = null;
+  let detail: string | undefined;
   try {
     const bounded = <T>(run: () => Promise<T>) => withTimeout(run, Math.max(0, state.hardStop - Date.now()), 'deadline');
     const context = await bounded(() => source.context(key.contractId, call));
@@ -90,7 +109,8 @@ export async function collectLeg(key: HistoryLegKey, source: FundingHistorySourc
     work.leg.listing = context.listing;
     work.leg.rules = context.rules;
     work.leg.source = { ...work.leg.source, reason: context.proofRejected };
-    work.ranges ??= segments(work.cutoff, source.maxDays ?? 365, context.listing?.at ?? null, source.initialReadDays);
+    work.ranges ??= segments(work.cutoff, source.maxDays ?? 365, context.listing?.at ?? null,
+      source.initialReadDays, source.maxSegmentDays ?? source.maxDays ?? 365);
     const ruleAt = (t: number) => context.rules.find((r) => r.from <= t && t < r.until);
     const ref = { venue: source.venue, api: source.api, contractId: key.contractId };
     const stop = recentOnly ? Math.min(1, work.ranges.length) : work.ranges.length;
@@ -129,8 +149,15 @@ export async function collectLeg(key: HistoryLegKey, source: FundingHistorySourc
     }
     work.done = work.segment === work.ranges.length;
   } catch (err) {
-    reason = err instanceof RoundStop ? err.reason : err instanceof Error && err.message === 'schedule-unverified'
-      ? 'schedule-unverified' : 'source-error';
+    if (err instanceof RoundStop) {
+      reason = err.reason;
+      detail = err.detail;
+    } else if (err instanceof Error && err.message === 'schedule-unverified') {
+      reason = 'schedule-unverified';
+    } else {
+      reason = 'source-error';
+      detail = safeHistoryErrorDetail(err);
+    }
   }
   const leg = work.verifiedAt === null ? { ...work.leg, observedAt: work.observedAt, events: [...work.events],
     pages: { ...work.leg.pages, pages: [...work.pages] } } : {
@@ -139,5 +166,5 @@ export async function collectLeg(key: HistoryLegKey, source: FundingHistorySourc
     pages: { complete: true, rangeStart: work.covered, rangeEnd: work.cutoff, pages: [...work.pages],
       termination: reason ? `stopped:${reason}` : recentOnly ? 'recent-segment-done' : 'all-segments-done' },
   };
-  return { leg, reason, progress: work };
+  return { leg, reason, detail, progress: work };
 }

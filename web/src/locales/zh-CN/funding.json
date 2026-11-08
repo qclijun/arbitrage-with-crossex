@@ -1,6 +1,8 @@
 {
   "failedLabel": "{{venue}} · {{keyword}}",
   "recoveredLabel": "{{venue}} · {{keyword}}（已恢复）",
+  "recoveredSummary": "已恢复数据源（{{count}}）",
+  "dataStatus": "数据状态",
   "rateLimit": "限频",
   "timeout": "超时",
   "dns": "DNS",

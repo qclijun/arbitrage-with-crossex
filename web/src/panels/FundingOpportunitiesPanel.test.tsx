@@ -73,7 +73,7 @@ describe('FundingOpportunitiesPanel', () => {
     expect(d).toHaveTextContent(/read (\d\d-\d\d )?\d\d:\d\d:\d\d/);
     expect(d).toHaveTextContent('a hint only');
     expect(within(d).getByTitle(/Costs, sizing and admission are known only from a preview/)).toBeInTheDocument();
-    expect(screen.getByText(/Manual opening is not enabled/)).toBeInTheDocument();
+    expect(screen.getByText('Opening off')).toBeInTheDocument();
     // Opening goes only through the preview form of this exact pair, in a modal; nothing is holdable before a preview.
     fireEvent.click(within(d).getByRole('button', { name: /Open this pair/ }));
     expect(within(screen.getByRole('dialog')).getByRole('group', { name: 'Open this pair' })).toBeInTheDocument();
@@ -275,10 +275,12 @@ describe('FundingOpportunitiesPanel', () => {
     const [first, second] = board.rows;
     seedSubmission('intent-1', first.id, 1);
     seedSubmission('intent-2', second.id, 2);
+    seedSubmission('intent-done', first.id, 3);
     server.use(
       http.get('/api/funding/intents/:id', ({ params }) => (params.id === 'intent-1'
         ? HttpResponse.json({ ok: false, error: { category: 'validation', label: 'intent-unknown', message: 'no intent', retryable: false } }, { status: 404 })
-        : HttpResponse.json(env(fundingReceipt('intent-2', { mode: 'OPENING', aFilled: '0.002' }))))),
+        : params.id === 'intent-done' ? HttpResponse.json(env(fundingReceipt('intent-done', { mode: 'DONE' })))
+          : HttpResponse.json(env(fundingReceipt('intent-2', { mode: 'OPENING', aFilled: '0.002' }))))),
       http.get('/api/funding/intents', () => HttpResponse.json(env([]))),
     );
     renderWithClient(<FundingOpportunitiesPanel />);
@@ -286,6 +288,7 @@ describe('FundingOpportunitiesPanel', () => {
     const sent = await screen.findByRole('list', { name: 'Sent intents' });
     await waitFor(() => expect(sent).toHaveTextContent(/intent-2 .* OPENING · maker 0.002/));
     expect(sent).toHaveTextContent(/intent-1 .* result not known yet/);
+    expect(sent).not.toHaveTextContent('intent-done');
     expect(within(detail()).getByText(/Intent intent-1 has no known result yet: not accepted so far/)).toBeInTheDocument();
     fireEvent.click(within(table()).getByRole('button', { name: /BYBIT.*BINANCE/ }));
     expect(await within(detail()).findByText(/Accepted as intent intent-2/)).toBeInTheDocument();
