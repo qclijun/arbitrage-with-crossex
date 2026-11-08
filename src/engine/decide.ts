@@ -4,7 +4,7 @@
  * single next action. No IO, no clocks, no randomness: this file plus the
  * submission protocol in loop.ts is the whole correctness review surface.
  */
-import { entrySpreadBelowFloor, openingQuoteQty } from './entry-spread';
+import { ENTRY_MAKER_PAUSE_REASON, ENTRY_TAKER_PAUSE_REASON, entrySpreadBelowFloor, makerIntentPrice, openingQuoteQty } from './entry-spread';
 import type { DecideCtx } from './decide-context';
 export type { DecideCtx } from './decide-context';
 import { roundToStep, sigFigsDirectional, stripZeros } from '../core/numbers';
@@ -359,7 +359,7 @@ function decideCore(pair: PairRow, p: Projection, now: number, ctx: DecideCtx, d
       if (clip > FX_ZERO) {
         if (pair.entryFloorBp != null && pair.b &&
           entrySpreadBelowFloor(pair.a.side, ctx.entryQuoteA, ctx.entryQuoteB, pair.entryFloorBp)) {
-          return { type: 'idle', reason: '入场价差超出下限，暂停转 taker' };
+          return { type: 'idle', reason: ENTRY_TAKER_PAUSE_REASON };
         }
         // With a band set (closes carry the user's slippage as clipBandBp) the
         // clip is a MARKETABLE LIMIT at ref·(1 ± band) — this is what the close
@@ -416,11 +416,12 @@ function decideCore(pair: PairRow, p: Projection, now: number, ctx: DecideCtx, d
       }
       if (pair.entryFloorBp != null && m?.state === 'OPEN' && m.cancelRequested) return { type: 'cancel', order: m };
       if (deferMaker) return null;
-      const makerPrice = pair.pricePolicy === 'best' ? ctx.bestA
-        : pair.pricePolicy === 'touch' ? (ctx.touchA ?? pair.limitPrice) : pair.limitPrice;
+      const makerPrice = makerIntentPrice(pair, ctx);
       const entryBlocked = pair.entryFloorBp != null && pair.b && fx(openingQuoteQty(pair, p)) > FX_ZERO &&
         entrySpreadBelowFloor(pair.a.side, makerPrice, ctx.entryQuoteB, pair.entryFloorBp);
-      if (entryBlocked && m?.state === 'OPEN') return { type: 'cancel', order: m, reprice: true };
+      const restingEntryBlocked = pair.entryFloorBp != null && pair.b && m?.state === 'OPEN' &&
+        entrySpreadBelowFloor(pair.a.side, m.price, ctx.entryQuoteB, pair.entryFloorBp);
+      if ((entryBlocked || restingEntryBlocked) && m?.state === 'OPEN') return { type: 'cancel', order: m, reprice: true };
       if (m && m.state === 'OPEN') {
         // Re-peg is an intent edit: live maker price ≠ intent price → converge.
         if (pair.limitPrice !== null && m.price !== pair.limitPrice) {
@@ -544,7 +545,7 @@ function decideCore(pair: PairRow, p: Projection, now: number, ctx: DecideCtx, d
         const why = `the limit price kept crossing the market — the venue rejected the post-only maker ${TUNING.MAX_POC_REJECTS} times in a row`;
         return { type: 'setMode', mode: 'STOPPING', reason: why, haltReason: why };
       }
-      if (entryBlocked) return { type: 'idle', reason: '入场价差超出下限，暂停挂单' };
+      if (entryBlocked) return { type: 'idle', reason: ENTRY_MAKER_PAUSE_REASON };
       if (pair.entryFloorBp != null && pair.b && m?.cancelRequested) {
         if (pair.repriceCount >= TUNING.MAX_REPRICE_CYCLES) return { type: 'idle', reason: 'entry spread recovery: reprice quota exhausted' };
         if (now - pair.lastMakerPlacementAt < TUNING.REPRICE_MIN_INTERVAL_MS) return { type: 'idle', reason: 'entry spread recovery: reprice interval' };

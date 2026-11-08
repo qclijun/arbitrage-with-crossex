@@ -8,6 +8,7 @@
  */
 import { createHash } from 'node:crypto';
 import { CoreError } from '../../core/errors';
+import { normalizeEntryFloorBp } from '../../core/funding/entry-floor';
 import { exact, sign } from '../../core/funding/exact';
 import { HISTORY_DAYS, type HistoryDays } from '../../core/funding/history';
 import type { Side } from '../../core/funding/scenario';
@@ -59,10 +60,11 @@ const positive = (v: unknown, what: string): string => {
 };
 
 function signedDecimal(v: unknown): string {
-  if (typeof v !== 'string' || v.length > 80 || !/^-?\d+(\.\d{1,18})?$/.test(v) || !exact(v)) {
-    bad('entryFloorBp must be a signed decimal string of at most 18 decimals');
+  const floor = normalizeEntryFloorBp(v);
+  if (floor === null) {
+    return bad('entryFloorBp must be a signed decimal string of at most 18 decimals');
   }
-  return v as string;
+  return floor;
 }
 
 function leg(raw: unknown, side: Side): RequestLeg {

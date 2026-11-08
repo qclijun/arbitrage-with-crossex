@@ -34,7 +34,12 @@ describe('claim migration and restart', () => {
     store.claims.confirm('one');
     store.close();
     db = new DatabaseSync(file);
-    expect(['pair', 'orders', 'alert_log'].map((table) => db.prepare(`SELECT * FROM ${table}`).all())).toEqual(old);
+    const migrated = ['pair', 'orders', 'alert_log'].map((table) => db.prepare(`SELECT * FROM ${table}`).all());
+    expect(migrated[0]!.map(({ entry_floor_bp, ...history }) => {
+      expect(entry_floor_bp).toBeNull();
+      return history;
+    })).toEqual(old[0]);
+    expect(migrated.slice(1)).toEqual(old.slice(1));
     expect(() => prepareLedger(db, { file, now: 30, steps: LEDGER_STEPS.filter((s) => s.to <= 5) })).toThrow(/newer/);
     db.close();
     store = new Store(file);

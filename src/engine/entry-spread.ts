@@ -1,7 +1,21 @@
 /** Exact entry spread comparison: prices and the floor never pass through Number. */
 import { cmp, decimal, div, exact, mul, sign, sub } from '../core/funding/exact';
 import { fx, fxFloorToStep, fxStr } from './fx';
+import type { DecideCtx } from './decide-context';
 import type { PairRow, Projection, Side } from './types';
+
+export const ENTRY_MAKER_PAUSE_REASON = '入场价差超出下限，暂停挂单';
+export const ENTRY_TAKER_PAUSE_REASON = '入场价差超出下限，暂停转 taker';
+
+export function isEntrySpreadPauseReason(reason: string | undefined): reason is typeof ENTRY_MAKER_PAUSE_REASON | typeof ENTRY_TAKER_PAUSE_REASON {
+  return reason === ENTRY_MAKER_PAUSE_REASON || reason === ENTRY_TAKER_PAUSE_REASON;
+}
+
+/** New placements use the prescribed intent quote, independently of a resting order. */
+export function makerIntentPrice(pair: PairRow, ctx: Pick<DecideCtx, 'bestA' | 'touchA'>): string | null {
+  return pair.pricePolicy === 'best' ? ctx.bestA
+    : pair.pricePolicy === 'touch' ? ctx.touchA ?? pair.limitPrice : pair.limitPrice;
+}
 
 /** Signed opening basis in bp; B is always the hedge-price denominator. */
 export function entrySpreadBp(

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { normalizeEntryFloorBp } from '../../../src/core/funding/entry-floor';
 import { useDealCommand } from '../api/queries';
 import type { DealPair, DealReport, DealView } from '../api/types';
 
@@ -21,8 +22,8 @@ export function DealEntrySpread({ pair, snapshot, report }: {
     {snapshot?.pauseReason && <p role="status" className="mt-2 text-amber-300">{t(pair.mode === 'CONVERTING' ? 'trade.deal.entrySpreadConvertPaused' : 'trade.deal.entrySpreadPaused')}</p>}
     <form className="mt-2 flex flex-wrap items-center gap-2" onSubmit={event => {
       event.preventDefault();
-      const value = floor.trim();
-      if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(value)) { setInvalid(true); return; }
+      const value = normalizeEntryFloorBp(floor.trim());
+      if (value === null) { setInvalid(true); return; }
       setInvalid(false);
       edit.mutate({ id: pair.id, body: { entryFloorBp: value } }, { onSuccess: () => setDraft(null) });
     }}>

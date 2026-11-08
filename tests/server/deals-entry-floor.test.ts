@@ -2,6 +2,19 @@ import { expect, it, vi } from 'vitest';
 import { mkWorld, A_CONTRACT, B_CONTRACT } from '../unit/engine-sim';
 import { HOST, makeTestApp } from './helpers/gate-nock';
 
+it.each([['+1', '1'], ['.5', '0.5'], ['1.', '1']])('saves %s as an engine-readable floor and uses it on the next tick', async (input, expected) => {
+  const w = mkWorld();
+  const app = makeTestApp({ engine: w });
+  try {
+    const result = await app.inject({ method: 'POST', url: `/api/deals/${w.pairId}/entry-floor`, headers: HOST, payload: { entryFloorBp: input } });
+    expect(result.statusCode).toBe(200);
+    expect(w.store.getPair(w.pairId)?.entryFloorBp).toBe(expected);
+    w.venue.books.set(B_CONTRACT, { bid: '2501', ask: '2502' });
+    await w.step();
+    expect(w.venue.liveOrder(A_CONTRACT)).toBeDefined();
+  } finally { await app.close(); w.store.close(); }
+});
+
 it('edits the floor as an intent in every phase, wakes the loop, and next tick uses it', async () => {
   const w = mkWorld();
   const wake = vi.fn();
@@ -11,7 +24,7 @@ it('edits the floor as an intent in every phase, wakes the loop, and next tick u
     await w.step();
     expect(w.venue.liveOrder(A_CONTRACT)).toBeUndefined();
     const edit = (entryFloorBp: unknown) => app.inject({ method: 'POST', url: `/api/deals/${w.pairId}/entry-floor`, headers: HOST, payload: { entryFloorBp } });
-    for (const invalid of [null, '', 'NaN', 'Infinity', 1, '1e2']) expect((await edit(invalid)).statusCode).toBe(400);
+    for (const invalid of [null, '', 'NaN', 'Infinity', 1, '1e2', '.', '+', '0.1234567890123456789', '1'.repeat(81)]) expect((await edit(invalid)).statusCode).toBe(400);
     expect((await edit('-100')).statusCode).toBe(200);
     expect(wake).toHaveBeenCalledOnce();
     await w.step();
@@ -74,6 +87,25 @@ it('does not mislabel a hedge-priority tick as an entry-spread pause', async () 
     await w.step();
     const view = (await app.inject({ url: `/api/deals/${w.pairId}`, headers: HOST })).json().data;
     expect(view.entrySpread.pauseReason).toBeNull();
+  } finally { await app.close(); w.store.close(); }
+});
+
+it('reports the protective pause when the resting maker is unsafe but the current intent is safe', async () => {
+  const w = mkWorld({ pricePolicy: 'best' });
+  const app = makeTestApp({ engine: w });
+  try {
+    w.store.updatePair(w.pairId, { entryFloorBp: '0', limitPrice: null });
+    w.venue.books.set(A_CONTRACT, { bid: '2500', ask: '2502' });
+    w.venue.books.set(B_CONTRACT, { bid: '2501', ask: '2502' });
+    await w.step();
+    expect(w.venue.liveOrder(A_CONTRACT)).toBeDefined();
+    w.venue.books.set(A_CONTRACT, { bid: '2499', ask: '2502' });
+    w.venue.books.set(B_CONTRACT, { bid: '2499.5', ask: '2502' });
+    await w.step();
+    expect(w.venue.liveOrder(A_CONTRACT)).toBeUndefined();
+    const snapshot = (await app.inject({ url: `/api/deals/${w.pairId}`, headers: HOST })).json().data.entrySpread;
+    expect(Number(snapshot.spreadBp)).toBeGreaterThan(0);
+    expect(snapshot.pauseReason).toBe('入场价差超出下限，暂停挂单');
   } finally { await app.close(); w.store.close(); }
 });
 

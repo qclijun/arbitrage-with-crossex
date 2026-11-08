@@ -65,4 +65,14 @@ describe('OPENING entry spread floor', () => {
     const pair = pairRow({ entryFloorBp: '0', pricePolicy: 'best', postOnlyRejects: 20 });
     expect(decide(pair, project(pair, []), 1000, { ...ctx, entryQuoteB: null })).toMatchObject({ type: 'setMode', mode: 'CONVERTING' });
   });
+  it.each(['BUY', 'SELL'] as const)('cancels an unsafe resting %s immediately even when its new intent quote is safe', (side) => {
+    for (const pricePolicy of ['best', 'touch'] as const) {
+      const safePrice = side === 'BUY' ? '100' : '101';
+      const base = pairRow({ entryFloorBp: '0', pricePolicy, limitPrice: null, lastMakerPlacementAt: 1000, repriceCount: 20 });
+      const pair = { ...base, a: { ...base.a, side }, b: { ...base.b!, side: side === 'BUY' ? 'SELL' as const : 'BUY' as const } };
+      const maker = order({ side, price: side === 'BUY' ? '101' : '100' });
+      const prices = { ...ctx, bestA: safePrice, touchA: safePrice, entryQuoteB: '100.5' };
+      expect(decide(pair, project(pair, [maker]), 2000, prices)).toMatchObject({ type: 'cancel', order: maker, reprice: true });
+    }
+  });
 });

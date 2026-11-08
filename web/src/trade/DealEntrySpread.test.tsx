@@ -16,7 +16,7 @@ beforeEach(() => server.use(
   }),
 ));
 
-it('shows a zero floor with unknown current spread, pause and actual, and submits signed floor edits', async () => {
+it.each([['-5', '-5'], ['+1', '1'], ['.5', '0.5'], ['1.', '1']])('shows spread evidence and submits canonical floor edit %s', async (input, expected) => {
   const view = makeDealView();
   Object.assign(view.pair, { entryFloorBp: '0', reportJson: JSON.stringify({ aFilled: '1', bFilled: '1', unhedged: '0', reason: 'target reached', actualEntrySpreadBp: '12.5' }) });
   Object.assign(view, { entrySpread: { observedAt: 1, quantity: '1', spreadBp: null, pauseReason: '入场价差超出下限，暂停挂单' } });
@@ -37,9 +37,9 @@ it('shows a zero floor with unknown current spread, pause and actual, and submit
   fireEvent.click(screen.getByRole('button', { name: 'Save floor' }));
   expect(await screen.findByText('Enter a decimal floor in bp')).toBeInTheDocument();
   expect(sent).toBeUndefined();
-  fireEvent.change(floor, { target: { value: '-5' } });
+  fireEvent.change(floor, { target: { value: input } });
   fireEvent.click(screen.getByRole('button', { name: 'Save floor' }));
-  await waitFor(() => expect(sent).toEqual({ entryFloorBp: '-5' }));
+  await waitFor(() => expect(sent).toEqual({ entryFloorBp: expected }));
 });
 
 it('hides the whole entry spread section for a legacy null floor', async () => {

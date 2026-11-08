@@ -16,7 +16,7 @@ export async function readEntryPrices(
   sizing: Pick<DecideCtx, 'refB' | 'maxClip'>, fetchRefA: boolean, fetchEntry: boolean,
 ): Promise<Pick<DecideCtx, 'refA' | 'entryQuoteA' | 'entryQuoteB'> & { entryQuoteQty: string }> {
   // Entry-depth IO must never delay an existing hedge or a risk-reducing cancel.
-  const skipEntry = fetchEntry && pair.mode === 'CONVERTING' && decideBeforeMakerPrices(pair, p, deps.clock.now(), {
+  const skipEntry = fetchEntry && decideBeforeMakerPrices(pair, p, deps.clock.now(), {
     touchA: null, bestA: null, bookOutageObservedAt: null, refA: '0', ...sizing,
   }) !== null;
   const refA = fetchRefA && !skipEntry

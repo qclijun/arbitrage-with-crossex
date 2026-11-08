@@ -4,6 +4,15 @@ import { confirm, fundingWorld, SHORT_SYMBOL, type FundingWorld } from '../helpe
 let w: FundingWorld;
 afterEach(async () => { await w?.app.close(); });
 
+it.each([['+1', '1'], ['.5', '0.5'], ['1.', '1']])('normalizes preview floor %s before confirmation and persistence', async (entryFloorBp, expected) => {
+  w = fundingWorld();
+  const preview = await w.preview({ entryFloorBp });
+  expect(preview.status).toBe(200);
+  expect(preview.body.data.content.entryFloorBp).toBe(expected);
+  expect((await w.accept(confirm(preview))).status).toBe(202);
+  expect(w.store.getPair('fi-intent-001')?.entryFloorBp).toBe(expected);
+});
+
 it('previews the full hedge depth basis and defaults the floor ten bp below it', async () => {
   w = fundingWorld();
   w.state.books[SHORT_SYMBOL] = { book: { bids: [[2500, 0.05], [2485, 0.1]], asks: [[2503, 10]], ts: 0 }, failure: null };

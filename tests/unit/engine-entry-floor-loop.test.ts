@@ -1,8 +1,36 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { fxStr } from '../../src/engine/fx';
 import { mkWorld, A_CONTRACT, B_CONTRACT } from './engine-sim';
 
 describe('entry floor engine lifecycle', () => {
+  it.each([undefined, false])('hedges a partial fill without waiting for stalled entry depth with optimization %s', async (skipUnrelatedMakerWait) => {
+    const w = mkWorld();
+    let release!: (quote: string | null) => void;
+    let pending: Promise<void> | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      w.deps.skipUnrelatedMakerWait = skipUnrelatedMakerWait;
+      w.store.updatePair(w.pairId, { entryFloorBp: '0' });
+      w.venue.books.set(B_CONTRACT, { bid: '2501', ask: '2502' });
+      await w.step();
+      w.venue.fill(w.venue.liveOrder(A_CONTRACT)!.clientText, '0.05');
+      const stalled = new Promise<string | null>(resolve => { release = resolve; });
+      const quote = vi.spyOn(w.venue, 'takerQuote').mockReturnValue(stalled);
+      pending = w.step();
+      const completed = await Promise.race([
+        pending.then(() => true),
+        new Promise<boolean>(resolve => { timer = setTimeout(() => resolve(false), 100); }),
+      ]);
+      expect(completed).toBe(true);
+      expect(quote).not.toHaveBeenCalled();
+      expect([...w.venue.orders.values()].filter(o => o.contract === B_CONTRACT).map(o => fxStr(o.cum))).toEqual(['0.05']);
+    } finally {
+      if (timer) clearTimeout(timer);
+      release?.(null);
+      await pending;
+      w.store.close();
+    }
+  });
   it('persists the floor and pauses before sending a maker', async () => {
     const w = mkWorld();
     try {

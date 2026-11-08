@@ -8,6 +8,7 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { COIN_NOT_SUPPORTED_TEXT, isSupportedCoin } from '../../core/coins';
 import { CoreError } from '../../core/errors';
+import { normalizeEntryFloorBp } from '../../core/funding/entry-floor';
 import { formatRestPrice, parseSymbol } from '../../core/numbers';
 import { setLeverage } from '../../core/orders';
 import { LIMIT_NOTE } from '../../core/positionLimit';
@@ -314,8 +315,8 @@ export function dealsRoutes(deps: AppDeps) {
 
     app.post('/deals/:id/entry-floor', async (req, reply) => {
       const pair = requireDeal((req.params as { id: string }).id);
-      const floor = (req.body as { entryFloorBp?: unknown } | null)?.entryFloorBp;
-      if (typeof floor !== 'string' || !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(floor)) {
+      const floor = normalizeEntryFloorBp((req.body as { entryFloorBp?: unknown } | null)?.entryFloorBp);
+      if (floor === null) {
         throw new CoreError('entryFloorBp must be a decimal string');
       }
       deps.engine!.store.updatePair(pair.id, { entryFloorBp: floor });

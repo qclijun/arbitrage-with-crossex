@@ -6,6 +6,7 @@
  * A value out of range is an error, never clamped.
  */
 import type { HistoryDays } from '../../../../src/core/funding/history';
+import { normalizeEntryFloorBp } from '../../../../src/core/funding/entry-floor';
 import type { Side } from '../../../../src/core/funding/scenario';
 import { TIMEOUT_DEFAULT_S, TIMEOUT_MAX_S, TIMEOUT_MIN_S } from '../../../../src/server/funding/timeouts';
 import type { FundingPreviewRequest } from '../../api/fundingIntents';
@@ -64,7 +65,7 @@ export function draftErrors(d: OrderDraft): Partial<Record<keyof OrderDraft, str
   if (!LEVERAGE.test(d.leverageShort)) out.leverageShort = 'a whole number from 1';
   if (!LEVERAGE.test(d.leverageLong)) out.leverageLong = 'a whole number from 1';
   if (d.makerPrice !== '' && !positive(d.makerPrice)) out.makerPrice = 'blank, or a positive decimal';
-  if (d.entryFloorBp !== '' && (d.entryFloorBp.length > 80 || !/^-?\d+(\.\d{1,18})?$/.test(d.entryFloorBp))) out.entryFloorBp = 'blank, or a signed decimal of at most 18 decimals';
+  if (d.entryFloorBp !== '' && normalizeEntryFloorBp(d.entryFloorBp) === null) out.entryFloorBp = 'blank, or a signed decimal of at most 18 decimals';
   const t = /^\d+$/.test(d.timeoutSec) ? Number(d.timeoutSec) : NaN;
   if (!(t >= TIMEOUT_RANGE.min && t <= TIMEOUT_RANGE.max)) out.timeoutSec = `whole seconds from ${TIMEOUT_RANGE.min} to ${TIMEOUT_RANGE.max}`;
   if (!positive(d.holdDays)) out.holdDays = 'a positive number of days (scenario only)';
@@ -84,7 +85,7 @@ export function previewRequest(row: BoardRow, days: HistoryDays, snapshotId: str
     leverage: { short: d.leverageShort, long: d.leverageLong },
     makerPrice: d.makerPrice === '' ? null : d.makerPrice,
     timeoutSec: Number(d.timeoutSec),
-    ...(d.entryFloorBp === '' ? {} : { entryFloorBp: d.entryFloorBp }),
+    ...(d.entryFloorBp === '' ? {} : { entryFloorBp: normalizeEntryFloorBp(d.entryFloorBp)! }),
     holdDays: d.holdDays,
   };
 }
