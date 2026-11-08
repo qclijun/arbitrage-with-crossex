@@ -15,3 +15,7 @@ TDD 证据：旧 manual floor 回流、旧 auto ID、再次手填旧 raw floor�
 - 原始标准与规格审查：`/tmp/funding-basis-guard-02-review-{standards,spec}.md`。
 
 双轴窄复核通过，无剩余发现；最终全量 verify 与生产构建由集成分支统一执行。无 live、推送或交易操作。
+
+## 全量门禁后的测试时间预算
+
+集成全量验证 backend 4146 与生产构建通过，web 唯一失败是三次真实确认并重挂载的回归超过默认 5 秒（5049ms）；其余 2702 测试通过。三个确认各需真实 800ms 长按，另有 400ms 预览 debounce 与重挂载，外层预算没有充分覆盖默认并发调度。仅将三类三确认场景的单测试预算设为 10 秒，保留各次 waitFor 界限、全部断言、真实长按与默认套件并发；无产品改动或全局 timeout 调整。复验：`/tmp/funding-basis-guard-02-fix-timeout-focused.log`；原始失败：`/tmp/funding-basis-guard-02-verify-final.log`。

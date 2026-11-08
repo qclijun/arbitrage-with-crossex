@@ -90,6 +90,8 @@ it.each([null, '-.5'])('recovers a confirmed floor %s and ID after a lost respon
   expect(state.requests[1]).toMatchObject({ id: state.requests[0].id, entryFloorBp: confirmedFloor });
 });
 
+// These three-confirm scenarios use real 800ms holds and preview debounces.
+// Give the full-suite scheduler room without extending individual wait bounds.
 it.each([false, true])('starts a fresh stage after a newer manual floor succeeds without reviving an older lost response (repeat old floor: %s)', async (repeatOldFloor) => {
   const options = { loseResponse: true };
   const state = serve(options);
@@ -111,7 +113,7 @@ it.each([false, true])('starts a fresh stage after a newer manual floor succeeds
   expect(state.requests[2].entryFloorBp).toBe(repeatOldFloor ? '-0.5' : '1990');
   expect(state.requests[2].id).not.toBe(state.requests[0].id);
   expect(state.requests[2].id).not.toBe(state.requests[1].id);
-});
+}, 10_000);
 
 it('uses a new ID after remount when an automatic floor lost its response before a manual floor succeeded', async () => {
   const options = { loseResponse: true };
@@ -136,7 +138,7 @@ it('uses a new ID after remount when an automatic floor lost its response before
   expect(state.requests[2].entryFloorBp).toBe('1990');
   expect(state.requests[2].id).not.toBe(state.requests[0].id);
   expect(state.requests[2].id).not.toBe(state.requests[1].id);
-});
+}, 10_000);
 
 it.each([
   { source: 'reference+spread' as const },
@@ -200,7 +202,7 @@ it('freezes an automatic default across quote polling, lost-response retry, and 
   await confirm();
   await waitFor(() => expect(state.requests).toHaveLength(3), { timeout: 2500 });
   expect(state.requests[2]).toMatchObject({ id: state.requests[0].id, entryFloorBp: '1990' });
-});
+}, 10_000);
 
 it('cancels a hold when the floor changes and gives an edited retry a fresh ID', async () => {
   const state = serve({ loseResponse: true });
