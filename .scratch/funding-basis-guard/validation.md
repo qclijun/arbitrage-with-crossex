@@ -1,4 +1,6 @@
-# 最终验收
+# v1 最终验收（历史记录）
+
+本页保留 v1 关闭时的记录；四腿入口后续验收见 [02 最终验收](validation-02.md)。
 
 集成分支：`integration/funding-basis-guard`。开发基线：`6d5d6db`，功能与修复头：`e07f621`。
 

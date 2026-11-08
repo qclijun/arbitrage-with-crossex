@@ -40,7 +40,7 @@ Status: resolved
 - [x] 自动报价刷新与丢响应重试保持已确认的下限和 ID；手改下限使旧确认失效。
 - [x] 只覆盖声明为 Boros 策略的两腿 maker，普通 maker、纯 taker、单腿、平仓不受影响。
 - [x] 复用引擎 OPENING/CONVERTING、对冲优先与 deal 弹窗展示/修改，并有离线端到端证据。
-- [ ] 离线 unit/server/web 测试、`yarn verify` 和 `yarn --cwd web build` 通过；完成双轴审查。
+- [x] 离线 unit/server/web 测试、`yarn verify` 和 `yarn --cwd web build` 通过；完成双轴审查。
 
 ## Comments
 
@@ -56,3 +56,8 @@ Status: resolved
 - 2026-11-08：`ticket/funding-basis-guard-02-review-fixes` 认领唯一 P2 审查修复，处理较新下限成功后旧 uncertain intent 被下一阶段恢复的问题；TDD 验证阶段切换、重挂载与旧记录兼容。
 
 - 审查修复结论：唯一 P2 已由阶段确认键与同票 superseded recovery 规则关闭；未解决重试保留 ID/下限，跨票隔离及旧记录兼容通过。详细证据见 [02 审查修复结论](../review-resolution-02.md)。
+
+
+## Comments — 最终集成验收（2026-11-08）
+
+02 全部验收完成。实现 `3429a82`、重试生命周期修复 `ce411bf`、多确认测试局部预算 `530ea58` 均已合入 `integration/funding-basis-guard`。最终 `yarn verify` 退出 0：234 个后端文件、4146 测试通过、8 跳过；145 个前端文件、2703 测试通过；类型与文件预算通过。生产构建通过。Standards 无发现；Spec 唯一 P2 及阶段身份、旧响应乱序边界均已修复并复查通过。详见 [02 最终验收](../validation-02.md)。未实盘、未推送。

@@ -14,7 +14,7 @@ TDD 证据：旧 manual floor 回流、旧 auto ID、再次手填旧 raw floor�
 - 红灯：`/tmp/funding-basis-guard-02-fix-red{,-auto,-manual,-late}.log`。
 - 原始标准与规格审查：`/tmp/funding-basis-guard-02-review-{standards,spec}.md`。
 
-双轴窄复核通过，无剩余发现；最终全量 verify 与生产构建由集成分支统一执行。无 live、推送或交易操作。
+双轴窄复核通过，无剩余发现。最终集成 `yarn verify` 退出 0：4146 个后端测试、2703 个前端测试通过；类型与预算检查通过，生产构建通过。详见 [02 最终验收](validation-02.md)。无 live、推送或交易操作。
 
 ## 全量门禁后的测试时间预算
 
