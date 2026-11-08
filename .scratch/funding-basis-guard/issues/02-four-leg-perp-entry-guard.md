@@ -1,5 +1,5 @@
 Type: task
-Status: needs-triage
+Status: ready-for-agent
 
 # 02：四腿永续对冲 deal 的入场价差保护（v2）
 
@@ -7,7 +7,7 @@ Status: needs-triage
 
 **Blocked by：** 03, 04, 05, 06
 
-**Status：** needs-triage
+**Status：** ready-for-agent
 
 ## 背景
 
@@ -16,4 +16,26 @@ Status: needs-triage
 
 ## 验收标准
 
-- [ ] 待 01 的 `spec.md` 定稿后细化。
+- [x] 已按定稿的 v1 规格补充以下实施范围与验收标准。
+
+## 2026-11-08 实施补充（沿用 v1）
+
+用户授权继续实现 02；03–06 已 resolved。保护仅新增到 `purpose: boros-strategy` 的两腿 maker 永续开仓入口，包含四腿预填后手动固定 maker 价格的形态；归属不能只靠 best 报价方式判断。普通交易票据、纯 taker、单腿与平仓不扩展。已有 deal 保持原下限值。
+
+### 入口与确认
+
+- 沿用 v1 公式、默认减 10 bp 的共享常量与有符号小数解析器。maker 用确认的意图价格；对冲用同一预览数量的完整深度加权吃单价。
+- 显示「入场价差」「入场价差下限 (bp)」，允许编辑；未知、参考价回退或深度外推不能伪装成有效入场价差或默认下限。未知时显示 UNKNOWN，默认保持缺失；用户明确提供有效下限后可建单并由引擎 fail closed。
+- 下限必须随确认请求写入 pair；确认控制绑定该下限，编辑后不能沿用旧确认。默认值属于本次意图；自动报价刷新不能改写已经确认/待重试的下限或幂等 ID。真实用户编辑或新一阶段可重新取默认。
+- 普通 deals API 没有资金费预览哈希，沿用现有 finalized preview + intentKey/幂等 ID 协议绑定下限，不另造资金费 admission 流程。服务端对适用的 Boros 两腿 maker 新建请求校验下限必填且有效，缺失/null/非法在任何 venue mutation 前拒绝；重放已有 ID 仍保持既有幂等行为。
+- 下限已低于当前价差时正常建单；当前价差低于下限或盘口未知时也允许明确确认有效下限的请求建单，提示暂停起步。复用既有引擎与 deal 弹窗，不新增状态或写入者。
+
+### 补充验收标准
+
+- [ ] 四腿 maker 默认价差与减 10 bp 下限正确，支持 BUY/SELL maker 与固定价格，用户可编辑且 0/负数有效。
+- [ ] 浅盘口外推/参考价/缺失报价显示 UNKNOWN，不生成虚假默认；有效手填下限可确认并安全暂停。
+- [ ] 下限透传到真实 deal pair；适用 API 请求缺失/null/非法下限被拒，合法规范化；幂等重放维持原 deal。
+- [ ] 自动报价刷新与丢响应重试保持已确认的下限和 ID；手改下限使旧确认失效。
+- [ ] 只覆盖声明为 Boros 策略的两腿 maker，普通 maker、纯 taker、单腿、平仓不受影响。
+- [ ] 复用引擎 OPENING/CONVERTING、对冲优先与 deal 弹窗展示/修改，并有离线端到端证据。
+- [ ] 离线 unit/server/web 测试、`yarn verify` 和 `yarn --cwd web build` 通过；完成双轴审查。
