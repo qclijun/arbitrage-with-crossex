@@ -3,6 +3,31 @@ import { decide, project } from '../../src/engine/decide';
 import { ctx, order, pairRow } from './engine-decide-fixtures';
 
 const reason = '入场价差超出下限，暂停挂单';
+describe('CONVERTING entry spread floor', () => {
+  it.each([[null, '2501'], ['2500', null], [undefined, '2501'], ['2500', '0']])('fails closed when either clip quote is unavailable or invalid (%s, %s)', (entryQuoteA, entryQuoteB) => {
+    const pair = pairRow({ mode: 'CONVERTING', entryFloorBp: '-100' });
+    expect(decide(pair, project(pair, []), 1000, { ...ctx, entryQuoteA, entryQuoteB }))
+      .toEqual({ type: 'idle', reason: '入场价差超出下限，暂停转 taker' });
+  });
+  it('uses SELL A as the short leg and leaves unprotected conversion unchanged', () => {
+    const base = pairRow({ mode: 'CONVERTING', entryFloorBp: '0' });
+    const pair = { ...base, a: { ...base.a, side: 'SELL' as const }, b: { ...base.b!, side: 'BUY' as const } };
+    expect(decide(pair, project(pair, []), 1000, { ...ctx, entryQuoteA: '2499', entryQuoteB: '2500' }))
+      .toMatchObject({ type: 'idle' });
+    expect(decide(pair, project(pair, []), 1000, { ...ctx, entryQuoteA: '2501', entryQuoteB: '2500' }))
+      .toMatchObject({ type: 'place', leg: 'A' });
+    const legacy = { ...pair, entryFloorBp: null };
+    expect(decide(legacy, project(legacy, []), 1000, ctx)).toMatchObject({ type: 'place', leg: 'A' });
+  });
+  it('pauses A clips below the floor indefinitely and resumes at equality', () => {
+    const pair = pairRow({ mode: 'CONVERTING', entryFloorBp: '0' });
+    const p = project(pair, []);
+    expect(decide(pair, p, 999_999_999, { ...ctx, entryQuoteA: '2500', entryQuoteB: '2499' }))
+      .toEqual({ type: 'idle', reason: '入场价差超出下限，暂停转 taker' });
+    expect(decide(pair, p, 999_999_999, { ...ctx, entryQuoteA: '2500', entryQuoteB: '2500' }))
+      .toMatchObject({ type: 'place', leg: 'A', kind: 'taker' });
+  });
+});
 describe('OPENING entry spread floor', () => {
   it('pauses a fixed maker below its floor and accepts equality', () => {
     const pair = pairRow({ entryFloorBp: '0' });

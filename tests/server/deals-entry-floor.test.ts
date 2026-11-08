@@ -76,3 +76,16 @@ it('does not mislabel a hedge-priority tick as an entry-spread pause', async () 
     expect(view.entrySpread.pauseReason).toBeNull();
   } finally { await app.close(); w.store.close(); }
 });
+
+it('reports the exact capped and lot-rounded conversion quantity read by the loop', async () => {
+  const w = mkWorld({ mode: 'CONVERTING', maxClip: '0.149', a: { lot: '0.1', minNotional: '200' } });
+  const app = makeTestApp({ engine: w });
+  try {
+    w.store.updatePair(w.pairId, { entryFloorBp: '0' });
+    await w.step();
+    const current = (await app.inject({ url: `/api/deals/${w.pairId}`, headers: HOST })).json().data.entrySpread;
+    expect(current.quantity).toBe('0.1');
+    expect(current.pauseReason).toBe('入场价差超出下限，暂停转 taker');
+    expect(w.venue.takerQuoteCalls.map(call => call.qty)).toEqual(['0.1', '0.1']);
+  } finally { await app.close(); w.store.close(); }
+});

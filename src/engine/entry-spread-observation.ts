@@ -25,7 +25,7 @@ export function recordEntrySpreadSnapshot(store: Store, pair: PairRow, ctx: Deci
   if (!entries) latest.set(store, entries = new Map());
   entries.set(pair.id, {
     observedAt: now, quantity, spreadBp,
-    pauseReason: action.type === 'idle' && action.reason.startsWith('入场价差超出下限') ? action.reason
+    pauseReason: action.type === 'idle' && action.reason?.startsWith('入场价差超出下限') ? action.reason
       : blocked && action.type === 'cancel' && action.reprice ? '入场价差超出下限，暂停挂单' : null,
     floor: pair.entryFloorBp, mode: pair.mode,
   });

@@ -32,6 +32,7 @@ export interface PreviewRequest {
    * so a re-read keeps them without turning a blank price into a typed one. */
   boundPrice?: string | null;
   timeoutSec: number;
+  entryFloorBp?: string;
   holdDays: string;
 }
 
@@ -56,6 +57,13 @@ const positive = (v: unknown, what: string): string => {
   if (!value || sign(value) <= 0) bad(`${what} must be a positive decimal string of at most 12 decimals`);
   return v as string;
 };
+
+function signedDecimal(v: unknown): string {
+  if (typeof v !== 'string' || v.length > 80 || !/^-?\d+(\.\d{1,18})?$/.test(v) || !exact(v)) {
+    bad('entryFloorBp must be a signed decimal string of at most 18 decimals');
+  }
+  return v as string;
+}
 
 function leg(raw: unknown, side: Side): RequestLeg {
   const l = (raw ?? {}) as Record<string, unknown>;
@@ -86,6 +94,7 @@ export function parsePreviewRequest(body: unknown): PreviewRequest {
     leverage: { short: lev.short as string, long: lev.long as string },
     makerPrice: b.makerPrice === undefined || b.makerPrice === null ? null : positive(b.makerPrice, 'makerPrice'),
     timeoutSec: timeoutSec as number,
+    ...(b.entryFloorBp === undefined ? {} : { entryFloorBp: signedDecimal(b.entryFloorBp) }),
     holdDays: positive(b.holdDays, 'holdDays'),
   };
 }
@@ -108,6 +117,8 @@ export interface PreviewContent {
   quantity: string | null;
   rounding: string | null;
   makerPrice: string | null;
+  entrySpreadBp: string | null;
+  entryFloorBp: string | null;
   /** 'best': the maker rests at, and follows, the same-side best, so `makerPrice` and the
    * costs are estimates; 'fixed': it rests at the typed price. Blank price ⇒ 'best'. */
   makerPricing: 'best' | 'fixed';
@@ -130,7 +141,7 @@ export const contentHash = (content: PreviewContent): string =>
 /** Market-dependent estimates are not execution limits. Fresh admission still
  * checks execution evidence, margin and risk. Borrow carry is informational. */
 function orderTerms(content: PreviewContent) {
-  const { amounts: _amounts, payback: _payback, borrow: _borrow, warnings, legs, ...terms } = content;
+  const { entrySpreadBp: _entrySpreadBp, amounts: _amounts, payback: _payback, borrow: _borrow, warnings, legs, ...terms } = content;
   const { margin: _shortMargin, ...short } = legs.short;
   const { margin: _longMargin, ...long } = legs.long;
   return { ...terms, legs: { short, long }, warnings: warnings.filter((warning) =>

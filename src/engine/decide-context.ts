@@ -23,4 +23,3 @@ export interface DecideCtx {
   entryQuoteA?: string | null;
   entryQuoteB?: string | null;
 }
-

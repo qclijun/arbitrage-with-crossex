@@ -20,11 +20,12 @@ export interface OrderDraft {
   /** Blank: rest at the maker leg's own-side best, read and bound by the preview. */
   makerPrice: string;
   timeoutSec: string;
+  entryFloorBp: string;
   holdDays: string;
 }
 
 export const DEFAULT_DRAFT: OrderDraft = {
-  quantity: '', makerLeg: 'short', leverageShort: '', leverageLong: '', makerPrice: '', timeoutSec: String(TIMEOUT_DEFAULT_S), holdDays: '30',
+  quantity: '', makerLeg: 'short', leverageShort: '', leverageLong: '', makerPrice: '', entryFloorBp: '', timeoutSec: String(TIMEOUT_DEFAULT_S), holdDays: '30',
 };
 
 /** The notional per leg a fresh draft is sized at — the Opportunities page's default. */
@@ -63,6 +64,7 @@ export function draftErrors(d: OrderDraft): Partial<Record<keyof OrderDraft, str
   if (!LEVERAGE.test(d.leverageShort)) out.leverageShort = 'a whole number from 1';
   if (!LEVERAGE.test(d.leverageLong)) out.leverageLong = 'a whole number from 1';
   if (d.makerPrice !== '' && !positive(d.makerPrice)) out.makerPrice = 'blank, or a positive decimal';
+  if (d.entryFloorBp !== '' && (d.entryFloorBp.length > 80 || !/^-?\d+(\.\d{1,18})?$/.test(d.entryFloorBp))) out.entryFloorBp = 'blank, or a signed decimal of at most 18 decimals';
   const t = /^\d+$/.test(d.timeoutSec) ? Number(d.timeoutSec) : NaN;
   if (!(t >= TIMEOUT_RANGE.min && t <= TIMEOUT_RANGE.max)) out.timeoutSec = `whole seconds from ${TIMEOUT_RANGE.min} to ${TIMEOUT_RANGE.max}`;
   if (!positive(d.holdDays)) out.holdDays = 'a positive number of days (scenario only)';
@@ -82,6 +84,7 @@ export function previewRequest(row: BoardRow, days: HistoryDays, snapshotId: str
     leverage: { short: d.leverageShort, long: d.leverageLong },
     makerPrice: d.makerPrice === '' ? null : d.makerPrice,
     timeoutSec: Number(d.timeoutSec),
+    ...(d.entryFloorBp === '' ? {} : { entryFloorBp: d.entryFloorBp }),
     holdDays: d.holdDays,
   };
 }

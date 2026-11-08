@@ -97,6 +97,11 @@ export function sizeFor(raw: Fx, leg: LegSpec, refPrice: string | null): Fx | nu
   return floored;
 }
 
+/** The quoted CONVERTING quantity must be identical to the submitted clip. */
+export function convertingClipQty(pair: PairRow, p: Projection, refA: string | null, maxClip: string): Fx | null {
+  return sizeFor(fxMin(fx(p.residualA), fx(maxClip)), pair.a, refA);
+}
+
 
 /**
  * How many whole PRICE LEVELS a resting quote has fallen BEHIND the current
@@ -349,10 +354,13 @@ function decideCore(pair: PairRow, p: Projection, now: number, ctx: DecideCtx, d
       if (hedgeOwed) return { type: 'idle', reason: 'convert paused: hedge owed first' };
       if (now < pair.makerNotBefore) return { type: 'idle', reason: 'clip backoff' };
       if (deferMaker) return null;
-      const clipRaw = fxMin(fx(p.residualA), fx(ctx.maxClip));
-      const clip = sizeFor(clipRaw, pair.a, ctx.refA);
+      const clip = convertingClipQty(pair, p, ctx.refA, ctx.maxClip);
       if (clip === null) return { type: 'idle', reason: 'clip deferred: no reference price' };
       if (clip > FX_ZERO) {
+        if (pair.entryFloorBp != null && pair.b &&
+          entrySpreadBelowFloor(pair.a.side, ctx.entryQuoteA, ctx.entryQuoteB, pair.entryFloorBp)) {
+          return { type: 'idle', reason: '入场价差超出下限，暂停转 taker' };
+        }
         // With a band set (closes carry the user's slippage as clipBandBp) the
         // clip is a MARKETABLE LIMIT at ref·(1 ± band) — this is what the close
         // UI promises verbatim: "a reduce-only IOC limit at mid ± slippage".
