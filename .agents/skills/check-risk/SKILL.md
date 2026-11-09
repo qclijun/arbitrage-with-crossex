@@ -21,6 +21,8 @@ python3 scripts/risk_report.py
 python3 scripts/risk_report.py --json
 ```
 
+输出约百行、自带截断，直接完整运行：不要接 `| head`/`| tail` 等管道（会吞掉退出码，zsh 下 `PIPESTATUS` 也取不到），在命令末尾加 `; echo EXIT=$?` 读取真实退出码。同时问盈亏时，与下文 `attribute:carry` 并行运行。
+
 项目根目录是本 SKILL.md 向上四级的目录（含 package.json 与 scripts/risk_report.py）。脚本默认读取 data/risk-monitor/config.json，可用 --config 指定与终端配置一致的文件。
 
 脚本复用 Collector.collect_report，认证请求 GET /api/risk/report?fresh=1，并读取既有 state.json 提交此前严重状态与恢复证据。只在内存处理结果：不取得监控锁、不改写状态/心跳/队列、不发送通知。不要用 risk_monitor.py 的命令行模式代替，它会取得锁并保存状态。
@@ -46,7 +48,7 @@ python3 scripts/risk_report.py --json
 
 ```bash
 yarn -s attribute:carry                              # 默认 24h / 72h / 168h
-yarn -s attribute:carry --equity 3813                # 追加折权益年化
+yarn -s attribute:carry --equity <Gate+Boros权益>    # 追加折权益年化，权益取本次风险报告
 yarn -s attribute:carry --hours 24 --json            # 单窗口 + 结构化
 ```
 
@@ -56,7 +58,7 @@ yarn -s attribute:carry --hours 24 --json            # 单窗口 + 结构化
 - Boros 侧读 `data/boros-ledger-<root>.json` 的 `settlementToken`，它已含费用，**不得二次扣费**。
 - USDT/USDC 按 1:1；ETH/BTC 用 Gate 现货最新价，与风险报告（Boros 抵押品价）会有小数级差异，属正常。
 - `TRANSFER_IN/OUT` 是本金移动，脚本已排除，报数时不要算成收益。
-- 退出码 0 正常、2 存在覆盖缺口（看输出里的 ⚠）、1 查询失败。
+- 退出码 0 正常、2 存在覆盖缺口（看输出里的 ⚠）、1 查询失败；同样不接管道，末尾加 `; echo EXIT=$?`。
 
 不要用单日 Boros 结算给成本定性：它在正负之间切换，必须并列多窗口。折权益年化与折名义年化相差一个杠杆倍数，报数时指明用的是哪个。
 
