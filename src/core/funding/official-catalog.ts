@@ -7,6 +7,9 @@ import type { FundingHistoryLeg, FundingRuleSegment } from './history';
 export function createOfficialFundingCatalog(opts: { rules: () => Promise<FundingRuleSymbol[]>; read?: PublicRead }) {
   const read = opts.read ?? createOfficialPublicReader();
   let native: NativeFundingContract[] = [];
+  // Each venue's last successful read, for history context only: a failed read (often the shared
+  // public quota, busy with a history round) is not a delisting, and must not fail that round's legs.
+  const lastRead = new Map<string, NativeFundingContract[]>();
   return {
     async contracts() {
       const rules = await opts.rules();
@@ -15,6 +18,7 @@ export function createOfficialFundingCatalog(opts: { rules: () => Promise<Fundin
         && (r.delistTime === '0' || r.delistTime == null)).map((r) => r.exchangeType))];
       const results = await Promise.allSettled(venues.map((venue) => readOfficialInstruments(venue, read)));
       native = results.flatMap((r) => r.status === 'fulfilled' ? r.value : []);
+      results.forEach((r, i) => { if (r.status === 'fulfilled') lastRead.set(venues[i]!, r.value); });
       const discovery = mapFundingContracts(rules, native);
       for (const rejection of discovery.rejected) {
         const venue = rules.find((r) => r.symbol === rejection.symbol)?.exchangeType;
@@ -26,7 +30,7 @@ export function createOfficialFundingCatalog(opts: { rules: () => Promise<Fundin
       return discovery;
     },
     historyContext(venue: string, contractId: string): { listing: FundingHistoryLeg['listing']; rules: FundingRuleSegment[] } | null {
-      const hits = native.filter((n) => n.venue === venue && n.contractId === contractId && n.live);
+      const hits = (lastRead.get(venue) ?? []).filter((n) => n.contractId === contractId && n.live);
       if (hits.length !== 1) return null;
       // Current instrument descriptions do not establish historical cadence.
       // The official history source adds separately reviewed policies after
