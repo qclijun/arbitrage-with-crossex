@@ -110,6 +110,11 @@ export function CandidateDetail({ row, days, snapshotId, admissionOpen }: {
 }) {
   const selectedLegs = row.windows.find((w) => w.days === days)?.legs;
   const unranked = row.windows.filter((w) => w.reasons.length > 0);
+  // The venue read behind a window that cannot rank, when it is failing now (e.g. a backfill page it keeps refusing).
+  const failedReads = (['short', 'long'] as const).flatMap((side) => {
+    const attempt = unranked.at(-1)?.legs?.[side].lastAttempt;
+    return attempt?.outcome === 'error' ? [`${side}: last history read failed (${attempt.detail ?? attempt.reason ?? 'unknown'})`] : [];
+  });
   return (
     <aside aria-label="Candidate detail" className="min-w-0 rounded border border-ink-800 p-3 text-[12px]">
       <div className="flex items-baseline gap-2">
@@ -150,6 +155,7 @@ export function CandidateDetail({ row, days, snapshotId, admissionOpen }: {
           {unranked.map((w) => (
             <li key={w.days}>{w.days}d not ranked: {w.reasons.map((r) => reasonText(r, row.underlying)).join('; ')}</li>
           ))}
+          {failedReads.map((text) => <li key={text}>{text}</li>)}
         </ul>
       )}
       {selectedLegs && (

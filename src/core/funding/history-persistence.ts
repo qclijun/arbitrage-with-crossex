@@ -1,6 +1,6 @@
 /**
  * What the funding history cache keeps across a restart: the last published
- * snapshot and the Hyperliquid backfill jobs. It is rebuildable evidence, not a
+ * snapshot and the staged (Hyperliquid, Lighter) backfill jobs. It is rebuildable evidence, not a
  * system of record. Restored reads keep their original timestamps and are marked
  * `restored`, so they are shown but never fresh until this process re-reads them.
  * The port is implemented outside core; core never touches the filesystem.

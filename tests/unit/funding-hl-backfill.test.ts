@@ -51,6 +51,18 @@ it.each(['timeout', 'rate-limited'] as const)('preserves old long-window evidenc
   for (const coin of ['BTC', 'ETH']) expect(w.result(coin, 365)).toMatchObject({ cutoff, coverage: 'complete' });
 }, 30_000);
 
+it('restarts a backfill job whose page keeps failing on its content, so the long windows still complete', async () => {
+  const w = hlBackfillWorld();
+  const first = snapshotCutoff(Date.now());
+  w.control.corrupt = (range) => range.start === first - 365 * D;
+  for (let round = 0; round < 30 && w.result('BTC', 365)?.coverage !== 'complete'; round += 1) {
+    await run(w.services);
+    vi.setSystemTime(Date.now() + H);
+  }
+  expect(w.result('BTC', 365)).toMatchObject({ coverage: 'complete' });
+  expect(w.result('BTC', 365)!.cutoff).toBeGreaterThan(first);
+}, 30_000);
+
 it('keeps newly returned and retained conflicting rates quarantined after a cutoff change', async () => {
   const w = hlBackfillWorld();
   for (let i = 0; i < 6; i += 1) await run(w.services);

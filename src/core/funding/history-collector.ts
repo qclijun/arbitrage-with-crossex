@@ -19,6 +19,7 @@ import { lastSettlement, nextSettlement, snapshotCutoff, type FundingHistoryLeg,
 import { collectLeg, placeholder, RoundStop, safeHistoryErrorDetail, withTimeout, type CollectionProgress } from './history-collection';
 import { inferFundingCadence } from './cadence-inference';
 import { mergeHistoryLeg as merge, retainHistoryLeg } from './history-merge';
+import { backfillStallTracker } from './history-stall';
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
@@ -46,6 +47,8 @@ export const HISTORY_BUDGET = {
   maxRetries: 1,
   retryJitterMs: [250, 1_000] as const,
   maxPagesPerSegment: 50,
+  /** Rounds a backfill job may fail on the same page's content before it restarts at a new cutoff. */
+  stalledRounds: 3,
 };
 export type HistoryBudget = typeof HISTORY_BUDGET;
 
@@ -242,6 +245,7 @@ export function createFundingHistoryRefresher(deps: FundingHistoryRefresherDeps)
   const sources = new Map(deps.sources.map((s) => [s.venue, s]));
   const progress = new Map<string, CollectionProgress>();
   const backfilled = new Map<string, number>();
+  const stalled = backfillStallTracker(budget.stalledRounds);
   let snapshotSeq = 0;
   let inflight: Promise<HistoryRoundReport> | null = null;
 
@@ -301,6 +305,7 @@ export function createFundingHistoryRefresher(deps: FundingHistoryRefresherDeps)
         }
         if (staged && !recentOnly && tally.requests > before) backfilled.set(id, snapshotSeq + 1);
         const { reason, detail } = collected;
+        if (staged && !recentOnly && stalled(id, progress.get(id)!, reason)) progress.delete(id);
         const leg = deps.inferCadence ? inferFundingCadence(collected.leg) : collected.leg;
         if (!reason && !recentOnly) tally.refreshed += 1;
         const previous = next.get(id) ?? prior?.get(id);
