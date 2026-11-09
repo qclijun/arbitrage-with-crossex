@@ -11,6 +11,7 @@ import { snapshotCutoff } from './history';
 import type { FundingHistorySource, HistoryCall, HistorySourcePage } from './history-collector';
 import type { PublicRead } from './official-public';
 import { LIGHTER_HISTORY_API } from './history-sources';
+import { FUNDING_ASSETS } from '../coins';
 
 const HOUR_S = 3_600;
 const LIMIT = 750;
@@ -18,7 +19,6 @@ const LIMIT = 750;
 // them shifted 47 s with zero rates (probed 2026-11-09), so a request spans at most 740.
 const MAX_SPAN_S = 740 * HOUR_S;
 const HOST = 'https://mainnet.zklighter.elliot.ai';
-const SUPPORTED_CONTRACTS = new Set(['BTC', 'ETH']);
 type Context = Awaited<ReturnType<FundingHistorySource['context']>>;
 interface Market { marketId: number; evidence: string }
 
@@ -41,7 +41,7 @@ export function lighterHistorySource(read: PublicRead, now: () => number,
     initialReadDays: 30,
     maxSegmentDays: 30,
     async context(contractId, call) {
-      if (!SUPPORTED_CONTRACTS.has(contractId)) return null;
+      if (!FUNDING_ASSETS.includes(contractId)) return null;
       const cutoff = snapshotCutoff(now());
       if (books?.cutoff !== cutoff) {
         const url = `${HOST}/api/v1/orderBooks`;

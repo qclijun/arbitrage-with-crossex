@@ -1,6 +1,7 @@
 /** Cross-basis funding pairs: rates compare as fractions; cash is valued with stablecoins at par. */
 import type { LiveFundingContract } from './ranking';
 import { nativeFundingId } from './contract-evidence';
+import { FUNDING_ASSETS } from '../coins';
 import type { FxRate } from './scenario';
 
 export interface FundingRateEstimate {
@@ -8,10 +9,13 @@ export interface FundingRateEstimate {
   long: { price: 'oracle' | 'index' | 'mark'; settlement: 'USDC' | 'USDT' };
 }
 
-/** Only the explicitly reviewed native BTC/ETH products, across two different price bases. */
+/**
+ * Only explicitly reviewed native HL/Lighter products, across two different price bases
+ * (SOL/XRP/DOGE reviewed 2026-11-09, .scratch/funding-hyperliquid-pairs/evidence/).
+ */
 export function fundingRateEstimate(short: LiveFundingContract, long: LiveFundingContract): FundingRateEstimate | null {
   const coin = short.underlying?.id;
-  if ((coin !== 'BTC' && coin !== 'ETH') || long.underlying?.id !== coin) return null;
+  if (!coin || !FUNDING_ASSETS.includes(coin) || long.underlying?.id !== coin) return null;
   const basis = (leg: LiveFundingContract): FundingRateEstimate['short'] | null => {
     if (leg.venue === 'HYPERLIQUID' && leg.contractId === coin && leg.rateBasis?.id === 'linear-oracle-notional-fraction') {
       return { price: 'oracle', settlement: 'USDC' };

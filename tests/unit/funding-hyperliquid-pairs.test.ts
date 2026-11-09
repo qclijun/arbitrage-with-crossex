@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { enumerateFundingCandidates } from '../../src/core/funding/ranking';
 import { nativeFundingListings } from '../helpers/funding-hyperliquid-fixture';
 
-it.each(['BTC', 'ETH'] as const)('includes twelve distinct directed %s pairs and labels HL rate estimates', (coin) => {
+it.each(['BTC', 'ETH', 'SOL', 'XRP', 'DOGE'] as const)('includes twelve distinct directed %s pairs and labels HL rate estimates', (coin) => {
   const listings = nativeFundingListings(coin);
   const result = enumerateFundingCandidates(listings);
   expect(result.unpaired).toEqual([]);
@@ -35,4 +35,16 @@ it('does not pair an exact HL ticker with an unproved or incompatible basis', ()
     expect(result.candidates).toHaveLength(6);
     expect(result.unpaired[0]?.reason).toBe(rateBasis ? 'rate-basis-mismatch' : 'rate-basis-unverified');
   }
+});
+
+it('labels reviewed Lighter SOL pairs as index-basis estimates against CEX mark', () => {
+  const listings = nativeFundingListings('SOL');
+  const hl = listings.find((l) => l.venue === 'HYPERLIQUID')!;
+  const lighter = { ...hl, venue: 'LIGHTER', symbol: 'LIGHTER_FUTURE_SOL_USDC',
+    rateBasis: { id: 'linear-index-notional-fraction', evidence: 'synthetic Lighter index basis' } };
+  const result = enumerateFundingCandidates([...listings.filter((l) => l !== hl), lighter]);
+  expect(result.unpaired).toEqual([]);
+  expect(result.candidates).toHaveLength(12);
+  expect(result.candidates.find((c) => c.short.venue === 'LIGHTER' && c.long.venue === 'BINANCE'))
+    .toMatchObject({ rateEstimate: { short: { price: 'index', settlement: 'USDC' }, long: { price: 'mark', settlement: 'USDT' } } });
 });

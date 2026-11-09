@@ -21,6 +21,7 @@ const lighter = () => createOfficialHistorySources({ now: () => cutoff + 60_000,
 const books = { code: 200, order_books: [
   { symbol: 'ETH', market_id: 0, market_type: 'perp', status: 'active', is_frozen: false },
   { symbol: 'BTC', market_id: 1, market_type: 'perp', status: 'active', is_frozen: false },
+  { symbol: 'SOL', market_id: 2, market_type: 'perp', status: 'active', is_frozen: false },
   { symbol: 'ETH/USDC', market_id: 2048, market_type: 'spot', status: 'active', is_frozen: false },
 ] };
 const row = (at: number, rate = '0.0012', direction = 'long') => ({ timestamp: s(at), value: '0.93354960', rate, direction });
@@ -40,10 +41,10 @@ it('maps BTC to its perp market and reads hourly fundings with two hours of padd
   expect(page.rows.at(-1)).toMatchObject({ market: 'BTC', market_id: 1, timestamp: s(cutoff), rate: '0.0003', direction: 'short' });
 });
 
-it('uses the official hourly settlement schedule only when native listing evidence exists', async () => {
+it.each(['BTC', 'SOL'])('uses the official hourly settlement schedule for %s only when native listing evidence exists', async (coin) => {
   const source = lighter();
   nock(host).get('/api/v1/orderBooks').reply(200, books);
-  expect(await source.context('BTC', call)).toEqual({ listing, rules: [hourlyRule] });
+  expect(await source.context(coin, call)).toEqual({ listing, rules: [hourlyRule] });
 });
 
 it('does not infer a listing date from the current order book', async () => {
@@ -53,9 +54,9 @@ it('does not infer a listing date from the current order book', async () => {
   expect(await source.context('BTC', call)).toEqual({ listing: null, rules: [] });
 });
 
-it('does not read Lighter history outside the BTC/ETH scope', async () => {
+it('reads Lighter history for the funding assets only', async () => {
   const source = lighter();
-  expect(await source.context('SOL', call)).toBeNull();
+  expect(await source.context('PEPE', call)).toBeNull();
   expect(nock.isDone()).toBe(true);
 });
 

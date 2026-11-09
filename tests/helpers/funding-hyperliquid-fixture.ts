@@ -1,11 +1,11 @@
-/** Exact native BTC/ETH products, corroborated by synthetic CrossEx rules. */
+/** Exact native products, corroborated by synthetic CrossEx rules. */
 import { OKX_ARCHIVE_API } from '../../src/core/funding/history-sources';
 import { inferFundingCadence } from '../../src/core/funding/cadence-inference';
 import { CUTOFF, D, H, flat, historyLeg } from './funding-ranking-fixture';
 import { mapFundingContracts } from '../../src/core/funding/contract-identity';
 import type { FundingContractListing } from '../../src/core/funding/market';
 
-export function nativeFundingListings(coin: 'BTC' | 'ETH'): FundingContractListing[] {
+export function nativeFundingListings(coin: 'BTC' | 'ETH' | 'SOL' | 'XRP' | 'DOGE'): FundingContractListing[] {
   const products = ['BINANCE', 'BYBIT', 'OKX', 'HYPERLIQUID'].map((venue) => ({
     venue, base: coin, quote: venue === 'HYPERLIQUID' ? 'USDC' : 'USDT',
     contractId: venue === 'HYPERLIQUID' ? coin : venue === 'OKX' ? `${coin}-USDT-SWAP` : `${coin}USDT`,
