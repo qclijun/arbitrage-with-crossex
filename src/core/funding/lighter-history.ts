@@ -14,6 +14,9 @@ import { LIGHTER_HISTORY_API } from './history-sources';
 
 const HOUR_S = 3_600;
 const LIMIT = 750;
+// Past 750 hours the venue trims to its newest rows and, at some ends, returns
+// them shifted 47 s with zero rates (probed 2026-11-09), so a request spans at most 740.
+const MAX_SPAN_S = 740 * HOUR_S;
 const HOST = 'https://mainnet.zklighter.elliot.ai';
 const SUPPORTED_CONTRACTS = new Set(['BTC', 'ETH']);
 type Context = Awaited<ReturnType<FundingHistorySource['context']>>;
@@ -63,9 +66,10 @@ export function lighterHistorySource(read: PublicRead, now: () => number,
       if (!Number.isSafeInteger(range.start) || !Number.isSafeInteger(range.end) || range.start >= range.end
         || range.start % 1_000 || range.end % 1_000) throw new Error('invalid-history-range');
       // Two padding hours: the oldest match the venue may drop is never one the window needs.
-      const start = range.start / 1_000 - 2 * HOUR_S;
+      const floor = range.start / 1_000 - 2 * HOUR_S;
       const end = cursor === null ? range.end / 1_000 + 1 : Number(cursor);
-      if (!Number.isSafeInteger(end) || end <= start || end > range.end / 1_000 + 1) throw new Error('invalid-history-range');
+      if (!Number.isSafeInteger(end) || end <= floor || end > range.end / 1_000 + 1) throw new Error('invalid-history-range');
+      const start = Math.max(floor, end - MAX_SPAN_S);
       const url = new URL(`${HOST}${LIGHTER_HISTORY_API}`);
       for (const [key, value] of Object.entries({ market_id: market.marketId, resolution: '1h',
         start_timestamp: start, end_timestamp: end, count_back: 0 })) url.searchParams.set(key, String(value));

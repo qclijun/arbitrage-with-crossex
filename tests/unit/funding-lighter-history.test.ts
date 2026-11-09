@@ -83,23 +83,27 @@ it.each([
   expect(normalizeOfficialSettlement(ref, { ...row(cutoff), market: 'BTC', market_id: 1, ...change }, 1, 'e')).toBeNull();
 });
 
-it('pages back from the oldest row, so a match the venue drops is read on the next page', async () => {
+it('pages back from the oldest row in requests of at most 740 hours, so a match the venue drops is read next', async () => {
   const source = lighter();
   nock(host).get('/api/v1/orderBooks').reply(200, books);
   await source.context('ETH', call);
-  const range = { start: cutoff - 90 * D, end: cutoff - 30 * D };
-  // 1440 hours match; the venue keeps the newest 750 and drops their oldest.
-  const first = Array.from({ length: 749 }, (_, i) => row(range.end - (748 - i) * H));
-  nock(host).get('/api/v1/fundings').query((q) => q.market_id === '0' && Number(q.end_timestamp) === s(range.end) + 1)
-    .reply(200, { code: 200, resolution: '1h', fundings: first });
-  const page = await source.page('ETH', range, null, call);
-  expect(page).toMatchObject({ done: false, cursor: String(s(range.end - 748 * H)) });
-  const rest = Array.from({ length: 693 }, (_, i) => row(range.start - H + i * H));
-  nock(host).get('/api/v1/fundings').query((q) => Number(q.end_timestamp) === s(range.end - 748 * H))
-    .reply(200, { code: 200, resolution: '1h', fundings: rest });
-  const tail = await source.page('ETH', range, page.cursor, call);
-  expect(tail).toMatchObject({ done: true, cursor: null });
-  expect(tail.rows.at(-1)).toMatchObject({ timestamp: s(range.end - 749 * H) });
+  const range = { start: cutoff - 120 * D, end: cutoff - 30 * D };
+  const hours = (from: number, to: number) => Array.from({ length: (to - from) / H + 1 }, (_, i) => row(from + i * H));
+  // Past 750 hours the venue can answer with shifted zero-rate rows, so each request spans 740 hours at most.
+  const expectRead = (start: number, end: number, fundings: unknown[]) => nock(host).get('/api/v1/fundings')
+    .query({ market_id: 0, resolution: '1h', start_timestamp: start, end_timestamp: end, count_back: 0 })
+    .reply(200, { code: 200, resolution: '1h', fundings });
+  // Each page drops its oldest match, which the next page (ending there) reads.
+  expectRead(s(range.end) + 1 - 740 * 3_600, s(range.end) + 1, hours(range.end - 738 * H, range.end));
+  const first = await source.page('ETH', range, null, call);
+  expect(first).toMatchObject({ done: false, cursor: String(s(range.end - 738 * H)) });
+  expectRead(s(range.end - 1478 * H), s(range.end - 738 * H), hours(range.end - 1477 * H, range.end - 739 * H));
+  const second = await source.page('ETH', range, first.cursor, call);
+  expect(second).toMatchObject({ done: false, cursor: String(s(range.end - 1477 * H)) });
+  expectRead(s(range.start - 2 * H), s(range.end - 1477 * H), hours(range.start - H, range.end - 1478 * H));
+  const tail = await source.page('ETH', range, second.cursor, call);
+  expect(tail).toMatchObject({ done: true, cursor: null, firstAt: range.start - H });
+  expect(nock.isDone()).toBe(true);
 });
 
 it.each([
