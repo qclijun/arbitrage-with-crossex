@@ -56,5 +56,12 @@ export default defineConfig(() => ({
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
     css: false,
+    // 2026-11-10: 限并发。默认按 CPU 线程数起 worker，实测一次跑出 15 个、
+    // 合计约 10.5GB，把 paseo.service 的 cgroup（MemoryHigh 8G）顶爆，
+    // 内核连带节流同组的 Paseo daemon，导致远端客户端 55 分钟连不上。
+    // 4 个 worker 约 3GB，可控。
+    maxWorkers: 4,
+    // Vitest 2 defaults minWorkers from the CPU count; above 4 it rejects the run.
+    minWorkers: 1,
   },
 }));
