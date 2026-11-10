@@ -17,7 +17,7 @@ export const T = Date.UTC(2026, 9, 1, 10);
 export type Fail = 'rate-limited' | 'error' | 'hang';
 
 /** One venue serving settled 8-hour history; `fail` and `pageSize` script its behavior. */
-export function stubSource(venue: 'BINANCE' | 'BYBIT', opts: { pageSize?: number; fail?: () => Fail | null; drop?: number; delayMs?: number } = {}) {
+export function stubSource(venue: 'BINANCE' | 'BYBIT', opts: { pageSize?: number; fail?: () => Fail | null; drop?: number | number[]; delayMs?: number } = {}) {
   const calls: string[] = [];
   /** Every page request, in order: its range and cursor. */
   const reads: Array<{ contractId: string; start: number; end: number; cursor: string | null }> = [];
@@ -48,7 +48,7 @@ export function stubSource(venue: 'BINANCE' | 'BYBIT', opts: { pageSize?: number
         if (failure === 'error') throw new Error('boom');
         const from = cursor === null ? range.start : Number(cursor);
         const times: number[] = [];
-        for (let t = Math.floor(from / (8 * H)) * 8 * H + 8 * H; t <= range.end; t += 8 * H) if (t > from && t !== opts.drop) times.push(t);
+        for (let t = Math.floor(from / (8 * H)) * 8 * H + 8 * H; t <= range.end; t += 8 * H) if (t > from && ![opts.drop].flat().includes(t)) times.push(t);
         const size = opts.pageSize ?? times.length;
         const rows = times.slice(0, size);
         const done = rows.length === times.length;

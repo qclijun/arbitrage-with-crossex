@@ -178,7 +178,8 @@ function annualized(value: Decimal, days: number): string {
   return divideRounded(scale(value, places) * 365n, BigInt(days), places);
 }
 
-function schedule(rules: FundingRuleSegment[], start: number, cutoff: number): number[] | null {
+/** The settlements `rules` expect in (start, cutoff], oldest first; null when the rules do not cover it. */
+export function schedule(rules: FundingRuleSegment[], start: number, cutoff: number): number[] | null {
   const sorted = [...rules].sort((a, b) => a.from - b.from);
   if (!sorted.length || sorted[0].from > start) return null;
   const expected: number[] = [];

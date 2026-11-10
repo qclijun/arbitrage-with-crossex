@@ -4,7 +4,7 @@
  * settlement in it has a record; the records may come from different reads.
  * Spec: .scratch/funding-history-records/spec.md (tickets 01, 04).
  */
-import { nextSettlement, parseDecimal, scale, type FundingHistoryLeg, type HistoryCarry,
+import { nextSettlement, parseDecimal, scale, schedule, type FundingHistoryLeg, type FundingRuleSegment, type HistoryCarry,
   type HistoryPages, type SettledFundingEvent } from './history';
 import { inferFundingCadence } from './cadence-inference';
 
@@ -173,6 +173,22 @@ export function recordsLeg(meta: FundingHistoryLeg, table: LegRecords, cutoff: n
   const next = head.cutoff < cutoff ? nextSettlement(leg, head.cutoff) : null;
   const carry = next !== null && next > cutoff ? { from: head.cutoff, next } : undefined;
   return { cutoff: head.cutoff >= cutoff || carry ? cutoff : head.cutoff, leg, ...(carry ? { carry } : {}) };
+}
+
+/**
+ * Expected settlements inside proven ranges that have no regular record: what
+ * leaves a window `partial`. Each comes with its expected neighbours (or the
+ * range's bounds), so a refill reads only (before, after]. Rules that do not
+ * cover a range explain nothing there; the evaluator reports them instead.
+ */
+export function missingSettlements(table: LegRecords, rules: FundingRuleSegment[]):
+  Array<{ settledAt: number; before: number; after: number }> {
+  const from = Math.min(...rules.map((r) => r.from));
+  return table.covered.flatMap((range) => {
+    const times = schedule(rules, Math.max(range.start, from), range.end) ?? [];
+    return times.flatMap((settledAt, i) => table.records.has(`${settledAt}:regular`) ? []
+      : [{ settledAt, before: times[i - 1] ?? range.start, after: times[i + 1] ?? range.end }]);
+  });
 }
 
 /** Whether (start, end] reaches past what reads of this process proved: shown, never fresh. */

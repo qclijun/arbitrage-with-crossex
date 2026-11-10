@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { appendRead, EMPTY_RECORDS, recordsFromReads, recordsLeg, RECORD_RETENTION_MS, type LegRecords } from '../../src/core/funding/history-records';
+import { appendRead, EMPTY_RECORDS, missingSettlements, recordsFromReads, recordsLeg, RECORD_RETENTION_MS, type LegRecords } from '../../src/core/funding/history-records';
 import { recordEvidence } from '../../src/core/funding/history-cache';
 import { evaluateFundingLeg, type FundingHistoryLeg, type HistoryDays } from '../../src/core/funding/history';
 import { CUTOFF as C, NOW, historyLeg } from '../helpers/funding-ranking-fixture';
@@ -88,3 +88,20 @@ describe('settlement records', () => {
   });
 });
 
+describe('missing settlements', () => {
+  const gap = C - 10 * D;
+  const table = fold([slice(C - 30 * D, C, C, C + M, historyLeg('BINANCE', 'BTCUSDT', () => '0.0001', { drop: gap }))]);
+
+  it('lists the expected settlements the records lack, only inside proven ranges, with their neighbours', () => {
+    expect(missingSettlements(table, full.rules)).toEqual([{ settledAt: gap, before: gap - 8 * H, after: gap + 8 * H }]);
+  });
+
+  it('follows the cadence segments: settlements a rule no longer expects are not missing', () => {
+    const fourHourly = [{ ...full.rules[0]!, until: C - 20 * D }, { from: C - 20 * D, until: C + H, everyHours: 4, anchor: 0, evidence: 'x' }];
+    const missing = missingSettlements(table, fourHourly).map((m) => m.settledAt);
+    expect(missing).toHaveLength(20 * 3 + 1);
+    expect(missing).toContain(gap);
+    expect(missing).toContain(C - 4 * H);
+    expect(missingSettlements(table, [])).toEqual([]);
+  });
+});

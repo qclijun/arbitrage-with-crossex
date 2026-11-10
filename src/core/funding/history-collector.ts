@@ -14,7 +14,7 @@ import {
   type HistorySnapshot,
 } from './history-cache';
 import { snapshotCutoff, type FundingHistoryLeg } from './history';
-import { legDue, type SettlementHint } from './history-due';
+import { gapDue, legDue, registerGaps, type SettlementHint } from './history-due';
 import { legContext, placeholder, readRange, RoundStop, safeHistoryErrorDetail, segmentBefore, withTimeout,
   type LegContext } from './history-collection';
 import { inferFundingCadence } from './cadence-inference';
@@ -46,7 +46,7 @@ export interface FundingHistoryRefresherDeps {
   persist?(snapshot: HistorySnapshot): void;
 }
 
-type Phase = 'incremental' | 'backfill' | 'review';
+type Phase = 'incremental' | 'refill' | 'backfill' | 'review';
 
 function failure(err: unknown): { reason: HistoryAttemptReason; detail?: string } {
   if (err instanceof RoundStop) return { reason: err.reason, ...(err.detail ? { detail: err.detail } : {}) };
@@ -57,7 +57,8 @@ function failure(err: unknown): { reason: HistoryAttemptReason; detail?: string 
 /**
  * Each round reads, per venue and in this order, and across venues one phase at
  * a time, so a budget or deadline cut drops the last first: (1) every due leg
- * from a day before its newest record to the cutoff; (3) one older segment at a
+ * from a day before its newest record to the cutoff; (2) each gap whose backoff
+ * is up, from the settlement expected before it to the one after; (3) one older segment at a
  * time, newest first, until each leg's confirmed records reach a year (or its
  * listing); (4) one segment of rolling review per leg each `reviewEveryMs`.
  * Nothing but the records carries over: a cut read is simply made again.
@@ -80,6 +81,11 @@ export function createFundingHistoryRefresher(deps: FundingHistoryRefresherDeps)
 
   async function round(): Promise<HistoryRoundReport> {
     const startedAt = Date.now();
+    /** The leg with its gaps registered at this round; the same object when they did not change, so its evaluation stays cached. */
+    const withGaps = (was: CachedHistoryLeg): CachedHistoryLeg => {
+      const gaps = registerGaps(was, startedAt);
+      return JSON.stringify(gaps) === JSON.stringify(was.gaps ?? []) ? was : { ...was, gaps };
+    };
     const cutoff = snapshotCutoff(startedAt);
     const deadline = startedAt + budget.deadlineMs;
     const hardStop = deadline + (budget.maxRetries + 1) * budget.timeoutMs + budget.maxRetries * budget.retryJitterMs[1];
@@ -160,7 +166,7 @@ export function createFundingHistoryRefresher(deps: FundingHistoryRefresherDeps)
      * nothing more, except with `all`: each due leg still records why it was not read
      * (no request is sent), and a venue's revoked policy still reaches it.
      */
-    const each = (step: (v: Venue, key: HistoryLegKey) => Promise<boolean | void>, pick: (v: Venue) => HistoryLegKey[], all = false) =>
+    const each = <T = HistoryLegKey>(step: (v: Venue, item: T) => Promise<boolean | void>, pick: (v: Venue) => T[], all = false) =>
       Promise.all(venues.map(async (v) => {
         const queue = pick(v);
         const worker = async () => {
@@ -184,6 +190,34 @@ export function createFundingHistoryRefresher(deps: FundingHistoryRefresherDeps)
       snapshotSeq += 1;
       deps.cache.publish({ id: `fh-${cutoff}-${startedAt}-${snapshotSeq}`, cutoff, publishedAt: Date.now(), legs: new Map(next) });
     }
+
+    // (2) Refill: each leg's gaps found in an earlier round whose backoff is up, newest first; due gaps
+    // whose ranges touch share one read. A failed read the venue's stop cut is not counted; one that
+    // landed without the settlement is.
+    type Refill = { key: HistoryLegKey; start: number; end: number; at: number[] };
+    const refills = (key: HistoryLegKey): Refill[] => {
+      const was = current(legKey(key));
+      if (was?.records.head) next.set(legKey(key), withGaps(was));
+      const due = (next.get(legKey(key))?.gaps ?? []).filter((gap) => gapDue(gap, startedAt, budget.intervalMs));
+      return due.reduceRight<Refill[]>((out, gap) => {
+        const last = out.at(-1);
+        if (last && gap.after >= last.start) {
+          last.start = gap.before;
+          last.at.push(gap.settledAt);
+        } else out.push({ key, start: gap.before, end: gap.after, at: [gap.settledAt] });
+        return out;
+      }, []);
+    };
+    const recorded = (id: string, at: number) => current(id)!.records.records.has(`${at}:regular`);
+    await each<Refill>(async (v, refill) => {
+      const id = legKey(refill.key);
+      if (refill.at.every((at) => recorded(id, at))) return;
+      const ok = await read(v, refill.key, 'refill', { start: refill.start, end: refill.end });
+      if (!ok && v.tally.stopped) return;
+      const was = current(id)!;
+      next.set(id, { ...was, gaps: was.gaps?.map((g) => refill.at.includes(g.settledAt) && !recorded(id, g.settledAt)
+        ? { ...g, triedAt: startedAt, attempts: g.attempts + 1 } : g) });
+    }, (v) => v.queue.flatMap(refills));
 
     // (3) Backfill and confirmation: one segment per leg per pass, newest first. A leg
     // whose read fails or does not move its frontier waits for the next round.
@@ -220,6 +254,7 @@ export function createFundingHistoryRefresher(deps: FundingHistoryRefresherDeps)
         && (was.review?.at ?? -Infinity) + budget.reviewEveryMs <= Date.now();
     }));
 
+    for (const [id, was] of next) if (was.records.head) next.set(id, withGaps(was));
     // A new leg its venue stopped before reaching still shows why it has no history.
     for (const v of venues) for (const key of v.queue) if (!next.has(legKey(key))) next.set(legKey(key), failed(key, v.tally.stopped ?? 'budget-exhausted'));
     const report = Object.fromEntries([...state.venues].map(([venue, { left: _l, nextAt: _n, ...tally }]) => [venue, tally]));

@@ -14,6 +14,7 @@ import {
   type HistoryDays,
 } from './history';
 import { recordsLeg, restoredBetween, type LegRecords } from './history-records';
+import type { HistoryGap } from './history-due';
 
 export interface HistoryLegKey {
   venue: string;
@@ -34,8 +35,10 @@ export interface CachedHistoryLeg {
   records: LegRecords;
   /** Rolling re-read: the next one ends at `end` (null: start again at the newest read), after `at` plus the review interval. */
   review?: { at: number; end: number | null };
-  /** The last backfill or review read: its time and why it failed, if it did. */
+  /** The last backfill, refill or review read: its time and why it failed, if it did. */
   background?: { at: number; reason?: string; detail?: string };
+  /** Missing settlements and their refill backoff; in memory only, so a restart finds them afresh. */
+  gaps?: HistoryGap[];
 }
 
 const DAY = 24 * 60 * 60_000;
