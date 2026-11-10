@@ -3,6 +3,7 @@
   "limit": 5000,
   "ignore": [
     ".scratch/**/evidence/**",
+    ".scratch/**/reconciliation/*.json",
     "docs/validation/**/*.json",
     ".agents/skills/binance-agentic-wallet/**"
   ],
