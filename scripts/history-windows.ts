@@ -11,7 +11,7 @@ import * as os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync, backup } from 'node:sqlite';
 import { openFundingHistoryStore } from '../src/server/funding/history-store';
-import { windowEvidence } from '../src/core/funding/history-cache';
+import { recordEvidence } from '../src/core/funding/history-cache';
 import { evaluateFundingLeg, HISTORY_DAYS } from '../src/core/funding/history';
 
 const file = process.argv[2];
@@ -39,8 +39,8 @@ try {
     legs: legs.map((cached) => ({
       venue: cached.leg.venue, contractId: cached.leg.contractId,
       windows: Object.fromEntries(HISTORY_DAYS.map((days) => {
-        const read = windowEvidence(cached, days);
-        const r = evaluateFundingLeg(read.leg, read.cutoff, days, Math.max(savedAt, read.cutoff));
+        const read = recordEvidence(cached, days, snapshot.cutoff);
+        const r = evaluateFundingLeg(read.leg, read.cutoff, days, Math.max(savedAt, read.cutoff), read.carry);
         return [days, { cutoff: read.cutoff, coverage: r.coverage, total: r.total, annualized: r.annualized,
           reasons: r.reasons, verifiedAt: r.verifiedAt }];
       })),

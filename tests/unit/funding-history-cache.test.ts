@@ -128,7 +128,7 @@ describe('funding history cache reads', () => {
     expect(cache.evaluate(pair(), Date.now())!.long.verifiedAt).toBeGreaterThanOrEqual(T + 6 * H + M);
   });
 
-  it('never splices legs from different cutoffs, and keeps wider old evidence over a narrower retry', async () => {
+  it('proves a window from records of several reads, and binds a pair to the older cutoff a leg stops at', async () => {
     let binanceFail: (n: number) => boolean = (n) => n >= 4; // the 365-day segment fails
     let bybitFails = false;
     let binanceCalls = 0;
@@ -139,7 +139,7 @@ describe('funding history cache reads', () => {
     await run(refresher);
     expect(cache.evaluate(pair(180), Date.now())!.short).toMatchObject({ coverage: 'complete', lastAttempt: { outcome: 'error' } });
 
-    // Same cutoff: the failed attempt is retried; it reads only the 7-day segment before failing, and the wider read stays.
+    // Same cutoff: the failed attempt is retried; it reads only the 7-day segment before failing, and the wider read's records stay.
     vi.setSystemTime(T + 5 * M);
     const start = binanceCalls;
     binanceFail = (n) => n > start;
@@ -147,7 +147,8 @@ describe('funding history cache reads', () => {
     const reread = cache.evaluate(pair(7), Date.now())!.short;
     expect(reread).toMatchObject({ coverage: 'complete', fresh: true, lastAttempt: { outcome: 'error', reason: 'error' } });
     expect(reread.verifiedAt).toBeGreaterThanOrEqual(T + 5 * M);
-    expect(cache.evaluate(pair(180), Date.now())!.short).toMatchObject({ coverage: 'complete', fresh: true, verifiedAt: T + M,
+    // The newest read proves the window end, so it is the window's verification time.
+    expect(cache.evaluate(pair(180), Date.now())!.short).toMatchObject({ coverage: 'complete', fresh: true, verifiedAt: reread.verifiedAt,
       lastAttempt: { outcome: 'error', reason: 'error' } });
     expect(cache.recheck({ snapshotId: cache.view(Date.now()).snapshotId!, ...pair(7) }, Date.now())).toMatchObject({ admitted: true });
 
@@ -162,14 +163,16 @@ describe('funding history cache reads', () => {
     expect(cache.view(Date.now()).cutoff).toBe(T + 6 * H);
     expect(cache.recheck({ snapshotId, ...pair() }, Date.now())).toMatchObject({ admitted: false, reason: 'history-ineligible' });
 
-    // Binance recovers, Bybit does not: evaluated at the new cutoff, never spliced with Bybit's old one.
+    // Binance recovers, Bybit does not: Bybit's records stop at the old cutoff, so the pair is bound there, stale.
     vi.setSystemTime(T + 7 * H + M);
     binanceFail = () => false;
     await run(refresher);
     const split = cache.evaluate(pair(), Date.now())!;
-    expect(split).toMatchObject({ cutoff: T + 7 * H, coverage: 'unknown', historyEligible: false, netTotal: null });
-    expect(split.short).toMatchObject({ coverage: 'complete', fresh: true });
+    expect(split).toMatchObject({ cutoff: T, coverage: 'complete', fresh: false, historyEligible: false });
+    expect(split.short).toMatchObject({ coverage: 'complete', fresh: false });
     expect(split.long).toMatchObject({ verifiedAt: T + M, lastAttempt: { outcome: 'error' } });
+    expect(cache.recheck({ snapshotId: cache.view(Date.now()).snapshotId!, ...pair() }, Date.now()))
+      .toMatchObject({ admitted: false, reason: 'history-ineligible' });
   });
 
   it('rejects a preview bound to a superseded snapshot even when the new one is eligible', async () => {

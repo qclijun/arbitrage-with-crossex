@@ -204,14 +204,14 @@ describe('observation rows', () => {
   });
 });
 
-it('ranks long windows from the wider older read and short ones from the narrower re-read at the same cutoff', () => {
+it('ranks long windows from the records of a wider older read, verified by the newer re-read', () => {
   const pair = btc.filter((c) => c.short.venue !== 'ASTER' && c.long.venue !== 'ASTER');
   const leg = (venue: string) => historyLeg(venue, 'BTCUSDT', flat('0.0001'));
   const history = publish(['BINANCE', 'BYBIT'].map((venue) => ({ leg: reread(leg(venue), 7, C + 10 * M), wider: leg(venue) })));
   const later = C + 59 * M;
   const month = rankFundingCandidates({ candidates: pair, history, now: later });
   expect(month.rankedCount).toBe(2);
-  expect(windowOf(month.rows[0], 30).result!.short.verifiedAt).toBe(leg('BINANCE').verifiedAt);
+  expect(windowOf(month.rows[0], 30).result!.short.verifiedAt).toBe(C + 10 * M);
   const week = rankFundingCandidates({ candidates: pair, history, now: later, days: 7 });
   expect(week.rankedCount).toBe(2);
   expect(windowOf(week.rows[0], 7).result!.short.verifiedAt).toBe(C + 10 * M);

@@ -9,7 +9,7 @@ import { HOST } from './helpers/gate-nock';
 let app: BoardWorld | undefined;
 afterEach(async () => { await app?.app.close(); vi.restoreAllMocks(); vi.useRealTimers(); });
 
-it('serves each window at its own retained cutoff with freshness, attempt and backfill status from memory only', async () => {
+it('serves long windows at the new cutoff from older records, with attempt and backfill status from memory only', async () => {
   const w = hlBackfillWorld();
   for (let i = 0; i < 6; i += 1) await run(w.services);
   const old = w.result('BTC', 365)!;
@@ -27,10 +27,9 @@ it('serves each window at its own retained cutoff with freshness, attempt and ba
     expect(response.statusCode).toBe(200);
     const row = response.json().data.rows.find((r: { assetCode: string }) => r.assetCode === 'BTC');
     expect(row.windows[0]).toMatchObject({ cutoff, coverage: 'complete', fresh: true });
-    expect(row.windows[4]).toMatchObject({ cutoff: old.cutoff, coverage: 'complete', fresh: false,
-      verifiedAt: old.short.verifiedAt, lastAttempt: { outcome: 'error', reason: 'timeout' } });
-    expect(row.windows[4].reasons).toContain('timeout');
-    expect(row.windows[4].reasons).toContain('history-cutoff-behind');
+    expect(row.windows[4]).toMatchObject({ cutoff, coverage: 'complete', fresh: true,
+      lastAttempt: { outcome: 'error', reason: 'timeout' } });
+    expect(row.windows[4].reasons).not.toContain('history-cutoff-behind');
     // The finished job is not restarted within its hour; the new hour's job is the one backfilling.
     expect(row.backfill).toMatchObject({ cutoff, pendingDays: expect.any(Number) });
   }

@@ -1,0 +1,163 @@
+/**
+ * A leg's append-only settlement records, kept across reads and cutoffs. A
+ * window is proven when proven read ranges cover it and every expected
+ * settlement in it has a record; the records may come from different reads.
+ * Spec: .scratch/funding-history-records/spec.md (tickets 01, 04).
+ */
+import { nextSettlement, parseDecimal, scale, type FundingHistoryLeg, type HistoryCarry,
+  type HistoryPages, type SettledFundingEvent } from './history';
+import { inferFundingCadence } from './cadence-inference';
+
+const DAY = 24 * 3_600_000;
+/** Kept before the newest read's cutoff: the 365-day window still has its whole basis. */
+export const RECORD_RETENTION_MS = 366 * DAY;
+
+export interface SettlementRecord {
+  event: SettledFundingEvent;
+  /** Observation time of the first read that returned this value. */
+  firstSeenAt: number;
+  /** Verification time and cutoff of the newest read that returned it. */
+  confirmedAt: number;
+  confirmedCutoff: number;
+  /** Only restored reads have returned it: shown, never fresh. */
+  restored?: true;
+}
+
+export interface RecordRevision { settledAt: number; kind: SettledFundingEvent['kind']; from: string[]; to: string; adoptedAt: number }
+
+export interface LegRecords {
+  /** The newest verified read: it binds freshness and the window end. */
+  head: { cutoff: number; observedAt: number; verifiedAt: number; pages: HistoryPages['pages']; restored?: true } | null;
+  /** Merged proven ranges (start, end], oldest first. */
+  covered: Array<{ start: number; end: number }>;
+  /** By `settledAt:kind`: one variant, or several while their conflict is unresolved. */
+  records: ReadonlyMap<string, SettlementRecord[]>;
+  /** Per conflicting key: the value consecutive independent reads returned alone, and how many reads. */
+  streaks: ReadonlyMap<string, { event: SettledFundingEvent; count: number; verifiedAt: number }>;
+  revisions: RecordRevision[];
+}
+
+export const EMPTY_RECORDS: LegRecords = { head: null, covered: [], records: new Map(), streaks: new Map(), revisions: [] };
+
+const key = (event: SettledFundingEvent) => `${event.settledAt}:${event.kind}`;
+
+function sameValue(a: SettledFundingEvent, b: SettledFundingEvent, compareIntervals: boolean): boolean {
+  const x = parseDecimal(a.rate);
+  const y = parseDecimal(b.rate);
+  const places = Math.max(x?.places ?? 0, y?.places ?? 0);
+  const rate = x && y ? scale(x, places) === scale(y, places) : a.rate === b.rate;
+  return rate && a.status === b.status && (!compareIntervals || a.intervalHours === null || b.intervalHours === null
+    || a.intervalHours === b.intervalHours);
+}
+
+/** A complete, verified read with valid page evidence; anything less proves nothing. */
+function proven(leg: FundingHistoryLeg): boolean {
+  const { pages } = leg;
+  return leg.verifiedAt !== null && leg.observedAt !== null && leg.verifiedAt >= leg.observedAt && pages.complete
+    && !!pages.termination && pages.rangeStart <= pages.rangeEnd && pages.pages.length > 0
+    && pages.pages.every((page) => page.request && page.rawHash && Number.isSafeInteger(page.count) && page.count >= 0);
+}
+
+const newer = (a: { cutoff: number; verifiedAt: number; restored?: true }, b: typeof a) =>
+  a.cutoff - b.cutoff || Number(b.restored === true) - Number(a.restored === true) || a.verifiedAt - b.verifiedAt;
+
+/**
+ * Appends one read. A value that differs from the record is kept beside it as a
+ * conflict; it replaces the record only once two consecutive independent reads
+ * return it alone, leaving a revision. A record a complete read omits stays.
+ */
+export function appendRead(table: LegRecords, read: { cutoff: number; leg: FundingHistoryLeg }, compareIntervals = true): LegRecords {
+  const { leg } = read;
+  if (!proven(leg)) return table;
+  const verifiedAt = leg.verifiedAt!;
+  const restored = leg.restored === true;
+  const { rangeStart, rangeEnd } = leg.pages;
+  const records = new Map(table.records);
+  const streaks = new Map(table.streaks);
+  const revisions = [...table.revisions];
+  const returned = new Map<string, SettledFundingEvent[]>();
+  for (const event of leg.events) {
+    if (event.settledAt <= rangeStart || event.settledAt > rangeEnd) continue;
+    const values = returned.get(key(event)) ?? [];
+    if (!values.some((v) => sameValue(v, event, compareIntervals))) values.push(event);
+    returned.set(key(event), values);
+  }
+  const confirm = (record: SettlementRecord, event: SettledFundingEvent): SettlementRecord => {
+    const { restored: _r, ...rest } = record;
+    return { ...rest, event: record.event.intervalHours === null && event.intervalHours !== null ? event : record.event,
+      confirmedAt: Math.max(record.confirmedAt, verifiedAt), confirmedCutoff: Math.max(record.confirmedCutoff, read.cutoff),
+      ...(restored && record.restored ? { restored: true as const } : {}) };
+  };
+  const fresh = (event: SettledFundingEvent): SettlementRecord => ({ event, firstSeenAt: leg.observedAt!, confirmedAt: verifiedAt,
+    confirmedCutoff: read.cutoff, ...(restored ? { restored: true as const } : {}) });
+  for (const [k, values] of returned) {
+    const variants = [...(records.get(k) ?? [])];
+    for (const event of values) {
+      const i = variants.findIndex((r) => sameValue(r.event, event, compareIntervals));
+      if (i >= 0) variants[i] = confirm(variants[i]!, event);
+      else variants.push(fresh(event));
+    }
+    const streak = streaks.get(k);
+    const alone = values.length === 1 ? values[0]! : null;
+    if (variants.length < 2 || !alone) streaks.delete(k);
+    else if (streak && sameValue(streak.event, alone, compareIntervals) && streak.verifiedAt !== verifiedAt) {
+      streaks.set(k, { event: alone, count: streak.count + 1, verifiedAt });
+    } else if (!streak || !sameValue(streak.event, alone, compareIntervals)) streaks.set(k, { event: alone, count: 1, verifiedAt });
+    const adopt = streaks.get(k);
+    if (adopt && adopt.count >= 2) {
+      const kept = variants.find((r) => sameValue(r.event, adopt.event, compareIntervals))!;
+      revisions.push({ settledAt: kept.event.settledAt, kind: kept.event.kind, to: kept.event.rate, adoptedAt: verifiedAt,
+        from: variants.filter((r) => r !== kept).map((r) => r.event.rate) });
+      streaks.delete(k);
+      records.set(k, [kept]);
+    } else records.set(k, variants);
+  }
+  const covered = [...table.covered, { start: rangeStart, end: rangeEnd }].sort((a, b) => a.start - b.start)
+    .reduce<LegRecords['covered']>((out, range) => {
+      const last = out.at(-1);
+      if (last && range.start <= last.end) last.end = Math.max(last.end, range.end);
+      else out.push({ ...range });
+      return out;
+    }, []);
+  const candidate = { cutoff: read.cutoff, observedAt: leg.observedAt!, verifiedAt, pages: leg.pages.pages,
+    ...(restored ? { restored: true as const } : {}) };
+  const head = !table.head || newer(candidate, table.head) > 0 ? candidate : table.head;
+  return prune({ head, covered, records, streaks, revisions });
+}
+
+function prune(table: LegRecords): LegRecords {
+  const horizon = table.head!.cutoff - RECORD_RETENTION_MS;
+  const records = new Map([...table.records].filter(([, variants]) => variants[0]!.event.settledAt > horizon));
+  return { ...table, records, streaks: new Map([...table.streaks].filter(([k]) => records.has(k))),
+    revisions: table.revisions.filter((r) => r.settledAt > horizon),
+    covered: table.covered.filter((r) => r.end > horizon).map((r) => ({ start: Math.max(r.start, horizon), end: r.end })) };
+}
+
+/**
+ * The records as one leg for the evaluator at up to `cutoff`. The leg reaches
+ * `cutoff` when its newest read does, or when its rule puts the next settlement
+ * after `cutoff` (a carry); otherwise it ends at that read's cutoff. An inferred
+ * cadence and listing are inferred again from all records, not the newest read.
+ * `restored` here covers only the newest read; see `restoredBetween`.
+ */
+export function recordsLeg(meta: FundingHistoryLeg, table: LegRecords, cutoff: number):
+  { cutoff: number; leg: FundingHistoryLeg; carry?: HistoryCarry } {
+  const head = table.head;
+  if (!head) return { cutoff, leg: meta };
+  const range = table.covered.find((r) => r.start < head.cutoff && r.end >= head.cutoff)
+    ?? { start: head.cutoff, end: head.cutoff };
+  const { restored: _r, ...base } = meta;
+  let leg: FundingHistoryLeg = { ...base, observedAt: head.observedAt, verifiedAt: head.verifiedAt,
+    pages: { complete: true, rangeStart: range.start, rangeEnd: head.cutoff, pages: head.pages, termination: 'records' },
+    events: [...table.records.values()].flat().map((r) => r.event), ...(head.restored ? { restored: true as const } : {}) };
+  if (meta.cadence?.basis === 'inferred') {
+    leg = inferFundingCadence({ ...leg, listing: meta.listing?.kind === 'inferred' ? null : meta.listing });
+  }
+  const next = head.cutoff < cutoff ? nextSettlement(leg, head.cutoff) : null;
+  const carry = next !== null && next > cutoff ? { from: head.cutoff, next } : undefined;
+  return { cutoff: head.cutoff >= cutoff || carry ? cutoff : head.cutoff, leg, ...(carry ? { carry } : {}) };
+}
+
+/** Settlement times only restored reads have returned, oldest first. */
+export const restoredTimes = (table: LegRecords): number[] => [...table.records.values()]
+  .filter((variants) => variants.some((r) => r.restored)).map((variants) => variants[0]!.event.settledAt).sort((a, b) => a - b);
