@@ -62,8 +62,8 @@ code allowed to mutate state or call venue-mutating endpoints.
   `core/funding/market.ts`, both filled by background pollers
   (`server/funding/services.ts`), so a browser request never reaches a venue.
   Only `FUNDING_ASSETS` (`core/coins.ts`, ETH, BTC, SOL, XRP and DOGE) are collected, ranked
-  and listed, to stay inside venue rate limits. SOL, XRP and DOGE are
-  observation-only: the trading coin allowlist and admission checks remain unchanged. The refresher reads a leg only
+  and listed, to stay inside venue rate limits. Funding opens may trade every
+  `FUNDING_ASSETS` coin (board `coin-unsupported`, preview `unit-unsupported`), close it with reduce-only `POST /api/deals` legs and get its Telegram alerts (a bot refusing those coins still gets the `SUPPORTED_COINS` ones); Boros and opening deals keep `SUPPORTED_COINS`. The refresher reads a leg only
   when a settlement is due since its last read (`legDue`, by its cadence and
   its venue feed's next settlement time) or that read failed; otherwise it
   carries the read to the new hour's cutoff (`CachedHistoryLeg.carried`), and a

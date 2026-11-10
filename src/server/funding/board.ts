@@ -5,7 +5,7 @@
  * eligibility; costs are not here (tickets 11/13 wire them through a preview).
  */
 import type { FundingMappingRejection } from '../../core/funding/contract-identity';
-import { isSupportedCoin } from '../../core/coins';
+import { FUNDING_ASSETS } from '../../core/coins';
 import { divideRounded, HISTORY_DAYS, parseDecimal, scale, type HistoryDays, type LegHistoryResult } from '../../core/funding/history';
 import { legKey, type FundingHistoryCache, type HistoryCacheView } from '../../core/funding/history-cache';
 import { readyListings, type FundingContractListing, type FundingMarketView, type MarketFeedStatus } from '../../core/funding/market';
@@ -150,7 +150,7 @@ function boardWindow(w: RankingWindow): BoardWindow {
 /** Why this pair could not be opened as shown, whatever its history: unproven symbol, unit or coin. */
 function executionBlockers(candidate: FundingCandidate, listings: Map<string, FundingContractListing>): string[] {
   const out: string[] = [];
-  if (!isSupportedCoin(candidate.underlying)) out.push('coin-unsupported');
+  if (!FUNDING_ASSETS.includes(candidate.underlying)) out.push('coin-unsupported');
   for (const side of SIDES) {
     const symbol = listings.get(legKey(candidate[side]))?.symbol ?? null;
     if (!symbol) out.push(`${side}:symbol-unmapped`);

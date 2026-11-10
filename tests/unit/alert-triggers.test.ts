@@ -100,8 +100,10 @@ describe('buildTriggerCoins on the owner account of 2026-09-18', () => {
     expect(eth.interest.up).not.toBeNull();
   });
 
-  it('skips coins outside the set', () => {
-    const coins = buildTriggerCoins(account, withLeg('SOL', 'GATE', '150'));
+  it('alerts funding-asset coins and skips coins outside every set', () => {
+    const sol = buildTriggerCoins(account, withLeg('SOL', 'GATE', '150')).find((c) => c.coin === 'SOL');
+    expect(sol?.legs).toEqual([{ venue: 'GATE', side: 'long' }]);
+    const coins = buildTriggerCoins(account, withLeg('PEPE', 'GATE', '0.00001'));
     expect(coins.map((c) => c.coin)).toEqual(['ETH', 'HYPE']);
   });
 

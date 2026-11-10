@@ -130,6 +130,42 @@ describe('the trigger sync', () => {
     expect(status.settings).toEqual({ liquidation: true, interest: true, maturity: true, rollover: true });
   });
 
+  it('sends funding-asset coins with the rest', async () => {
+    link();
+    const stub = botStub();
+    const { sync, status } = makeSync(stub.bot, { readCoins: async () => [ETH, { ...ETH, coin: 'SOL' }] });
+    sync.start();
+    await vi.waitFor(() => expect(stub.puts()).toHaveLength(1));
+    expect((stub.puts()[0].body as { coins: Array<{ coin: string }> }).coins.map((c) => c.coin)).toEqual(['ETH', 'SOL']);
+    await vi.waitFor(() => expect(status.lastSyncAt).not.toBeNull());
+    expect(status.lastSyncError).toBeNull();
+  });
+
+  it('a bot that refuses funding-asset coins still gets ETH, HYPE and BTC, and the refusal is shown', async () => {
+    link();
+    const stub = botStub(async (call) => {
+      const coins = (call.body as { coins?: Array<{ coin: string }> } | undefined)?.coins ?? [];
+      return coins.some((c) => c.coin === 'SOL')
+        ? { status: 400, body: { message: ['each value in coins.coin must be one of ETH, HYPE, BTC'] } }
+        : { status: 200, body: VIEW };
+    });
+    const { sync, status } = makeSync(stub.bot, { readCoins: async () => [ETH, { ...ETH, coin: 'SOL' }] });
+    sync.start();
+    await vi.waitFor(() => expect(stub.puts()).toHaveLength(2));
+    expect((stub.puts()[1].body as { coins: Array<{ coin: string }> }).coins.map((c) => c.coin)).toEqual(['ETH']);
+    await vi.waitFor(() => expect(status.lastSyncError?.message).toMatch(/refused alerts for SOL .*no Telegram alerts/));
+    expect(status.auth).toBe('ok');
+  });
+
+  it('a rate-limited bot keeps the funding-asset coins: no fallback, the 429 is shown as is', async () => {
+    link();
+    const stub = botStub(async () => ({ status: 429, body: { message: 'Too many requests' } }));
+    const { sync, status } = makeSync(stub.bot, { readCoins: async () => [ETH, { ...ETH, coin: 'SOL' }] });
+    sync.start();
+    await vi.waitFor(() => expect(status.lastSyncError?.message).toBe('Too many requests'));
+    expect(stub.puts()).toHaveLength(1);
+  });
+
   it('boot does not wait on the bot', async () => {
     link();
     const stub = botStub(() => new Promise(() => undefined));

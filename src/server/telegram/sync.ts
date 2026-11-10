@@ -1,12 +1,13 @@
 import * as path from 'node:path';
 import type { CrossexAccount, CrossexPosition } from '../../../web/src/api/types';
+import { isSupportedCoin } from '../../core/coins';
 import { buildTriggerCoins, type TriggerCoin, type TriggerRoll } from '../../core/alerts/triggers';
 import type { Clients } from '../../core/clients';
 import { computeExposure } from '../../core/positions';
 import { TTL, type TtlCache } from '../cache';
 import { marginTiersFor } from '../routes/positions';
 import { readOwnerJson, writeOwnerOnlyJson } from '../secretFile';
-import { BotAuthError, type BotClient } from './botClient';
+import { BotAuthError, BotRejectedError, type BotClient } from './botClient';
 import { readTelegramKey } from './keyFile';
 import type { TelegramStatus } from './status';
 
@@ -228,13 +229,28 @@ export function createTelegramSync(opts: TelegramSyncOptions): TelegramSync {
       dropRollsOfOtherWallet();
       await probeRolls();
       const syncedAt = opts.now();
-      const reply = await opts.bot.putTriggers(key.key, {
+      const send = (sent: TriggerCoin[]) => opts.bot.putTriggers(key.key, {
         syncedAt: new Date(syncedAt).toISOString(),
         port: opts.port,
         version: opts.version,
-        coins: coins.map((coin) => ({ ...coin, rolls: rollsFor(coin.coin, syncedAt) })),
+        coins: sent.map((coin) => ({ ...coin, rolls: rollsFor(coin.coin, syncedAt) })),
       });
-      if (keyKept()) opts.status.setSynced(syncedAt, reply.settings, reply.wallet ?? wallet);
+      // A bot that refuses the funding-only coins must not take the ETH/HYPE/BTC alerts down with them.
+      const extra = coins.filter((c) => !isSupportedCoin(c.coin));
+      let refused: string | null = null;
+      let reply: Awaited<ReturnType<typeof send>>;
+      try {
+        reply = await send(coins);
+      } catch (err) {
+        // Only a 400 is the bot refusing the coins; 429/409/404 must not drop their alerts.
+        if (extra.length === 0 || !(err instanceof BotRejectedError) || err.status !== 400) throw err;
+        refused = `The Telegram bot refused alerts for ${extra.map((c) => c.coin).join(', ')} (${err instanceof Error ? err.message : String(err)}); those coins have no Telegram alerts.`;
+        reply = await send(coins.filter((c) => isSupportedCoin(c.coin)));
+      }
+      if (keyKept()) {
+        opts.status.setSynced(syncedAt, reply.settings, reply.wallet ?? wallet);
+        if (refused !== null) opts.status.setSyncError(syncedAt, refused);
+      }
     } catch (err) {
       if (!keyKept()) return;
       if (err instanceof BotAuthError && err.reason === 'wallet-unlinked' && wallet !== null) {

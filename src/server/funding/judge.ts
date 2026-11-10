@@ -5,7 +5,7 @@
  * engine would run. The same function judges the preview and, on fresh
  * evidence, the acceptance; their order terms must match.
  */
-import { SUPPORTED_COINS } from '../../core/coins';
+import { FUNDING_ASSETS } from '../../core/coins';
 import { cmp, exact, mul } from '../../core/funding/exact';
 import { underlyingOf } from '../../core/funding/spreads';
 import { estimateFundingScenario, type BorrowEvidence, type FundingScenario, type Side } from '../../core/funding/scenario';
@@ -58,7 +58,7 @@ function candidateBlockers(req: PreviewRequest, ev: FundingEvidence, admission: 
       out.push({ code: 'symbol-unmapped', message: `${symbol} is not proven to trade ${venue} ${contractId}` });
     }
     const { underlying, multiplier } = underlyingOf(parseSymbol(symbol).base);
-    if (multiplier !== 1 || underlying !== req.underlying || !(SUPPORTED_COINS as readonly string[]).includes(underlying)) {
+    if (multiplier !== 1 || underlying !== req.underlying || !FUNDING_ASSETS.includes(underlying)) {
       out.push({ code: 'unit-unsupported', message: `${symbol} is not a one-${req.underlying} contract of a supported coin` });
     }
   }

@@ -25,7 +25,7 @@ it('filters and pages the added assets without reading venues, retaining UNKNOWN
     expect(res.body.data.rows).toHaveLength(2);
     for (const row of res.body.data.rows) {
       expect(row.underlying).toBe(asset);
-      expect(row.executionBlockers).toContain('coin-unsupported');
+      expect(row.executionBlockers).not.toContain('coin-unsupported');
       expect(row.windows.map((window: { days: number }) => window.days)).toEqual([7, 30, 90, 180, 365]);
       if (asset === 'XRP') {
         expect(row.rank).toBeNull();
@@ -46,7 +46,7 @@ it('filters and pages the added assets without reading venues, retaining UNKNOWN
   expect(w.sourceCalls).toEqual(calls);
 });
 
-it.each(['SOL', 'XRP', 'DOGE'])('does not mint an executable preview for observation-only %s', async (asset) => {
+it.each(['SOL', 'XRP', 'DOGE'])('admits %s as a tradable unit in preview without trading', async (asset) => {
   w = await boardWorld({ listings, history: history() });
   const res = await w.post('/api/funding/preview', {
     underlying: asset, snapshotId: 'snap-1', windowDays: 30, quantity: '1', makerLeg: 'long',
@@ -56,7 +56,7 @@ it.each(['SOL', 'XRP', 'DOGE'])('does not mint an executable preview for observa
   });
   expect(res.status).toBe(200);
   expect(res.body.data.previewId).toBeNull();
-  expect(res.body.data.blockers).toContainEqual(expect.objectContaining({ code: 'unit-unsupported' }));
+  expect(res.body.data.blockers).not.toContainEqual(expect.objectContaining({ code: 'unit-unsupported' }));
   expect(w.store.listPairs()).toEqual([]);
   expect(w.venue.createCalls).toEqual([]);
   expect(w.venue.leverageCalls).toEqual([]);

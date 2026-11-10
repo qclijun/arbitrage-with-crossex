@@ -12,6 +12,8 @@ export function isSupportedCoin(base: string): boolean {
 /**
  * Assets the funding spreads page collects settled history for, ranks and
  * lists. Every other asset's contracts are left out, so the history refresher
- * stays inside venue rate limits. Extend here.
+ * stays inside venue rate limits. Funding opens may trade these; the rest of the
+ * app (Boros, opening deals) stays on SUPPORTED_COINS; reduce-only closes and
+ * alerts accept both. Extend here.
  */
 export const FUNDING_ASSETS: readonly string[] = ['ETH', 'BTC', 'SOL', 'XRP', 'DOGE'];

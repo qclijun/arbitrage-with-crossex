@@ -63,6 +63,14 @@ export class BotUnavailableError extends Error {
   }
 }
 
+/** A 4xx other than 401; `status` tells a refused body (400) from a passing refusal (429, 409...). */
+export class BotRejectedError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+    this.name = 'BotRejectedError';
+  }
+}
+
 export function botBaseUrl(env: NodeJS.ProcessEnv): string {
   const url = env.CROSSEX_BOT_URL?.trim();
   return (url ? url : DEFAULT_BOT_URL).replace(/\/+$/, '');
@@ -132,7 +140,7 @@ export function createBotClient(opts: BotClientOptions): BotClient {
     if (res.status >= 500) throw new BotUnavailableError(`The Telegram bot answered ${res.status}.`);
     const body = await res.json().catch(() => null);
     if (res.status === 401) throw new BotAuthError(reasonOf(body));
-    if (!res.ok) throw new Error(messageOf(body, res.status));
+    if (!res.ok) throw new BotRejectedError(messageOf(body, res.status), res.status);
     return body;
   };
 

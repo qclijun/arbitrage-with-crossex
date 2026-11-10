@@ -1,6 +1,6 @@
 import type { CrossexAccount, PositionsResponse } from '../../../web/src/api/types';
 import { liquidationSides, type LiquidationSide, type MarginTiers } from '../../../web/src/lib/liquidation';
-import { SUPPORTED_COINS, type SupportedCoin } from '../coins';
+import { FUNDING_ASSETS, SUPPORTED_COINS } from '../coins';
 import { CoreError } from '../errors';
 import { rememberMarks } from '../marks';
 import { interestPrices } from './interestPrice';
@@ -20,7 +20,7 @@ export interface TriggerRoll {
 }
 
 export interface TriggerCoin {
-  coin: SupportedCoin;
+  coin: string;
   legs: Array<{ venue: Venue; side: 'long' | 'short' }>;
   liquidation: { down: { price: number; venue: Venue } | null; up: { price: number; venue: Venue } | null };
   liquidationUnknown?: boolean;
@@ -46,7 +46,8 @@ export function buildTriggerCoins(
   };
   const coins: TriggerCoin[] = [];
   for (const group of crossex.exposure) {
-    const coin = SUPPORTED_COINS.find((c) => c === group.base.toUpperCase());
+    // Funding opens may hold FUNDING_ASSETS coins; their liquidation needs alerts too.
+    const coin = [...SUPPORTED_COINS, ...FUNDING_ASSETS].find((c) => c === group.base.toUpperCase());
     const legs = group.legs.filter((l) => l.value > 0);
     if (coin === undefined || legs.length === 0) continue;
     const sides = liquidationSides(acc, crossex, group.base, tiers);

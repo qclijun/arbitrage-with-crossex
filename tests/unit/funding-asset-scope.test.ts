@@ -35,7 +35,7 @@ it('collects, ranks and lists only the configured assets', async () => {
   for (const asset of ['SOL', 'XRP', 'DOGE']) {
     const rows = board.rows.filter((r) => r.underlying === asset);
     expect(rows).toHaveLength(2);
-    expect(rows.every((r) => r.executionBlockers.includes('coin-unsupported'))).toBe(true);
+    expect(rows.some((r) => r.executionBlockers.includes('coin-unsupported'))).toBe(false);
     expect(services.funding.legOf(`BINANCE_FUTURE_${asset}_USDT`)).toEqual({ venue: 'BINANCE', contractId: `${asset}USDT` });
   }
   const settlements = buildSettlementBoard({ query: { offset: 0, limit: 50 }, history: services.funding.history, market, now: Date.now() });
