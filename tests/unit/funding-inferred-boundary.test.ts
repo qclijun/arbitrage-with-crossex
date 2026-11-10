@@ -4,6 +4,7 @@ import { createFundingHistoryRefresher } from '../../src/core/funding/history-co
 import { FundingHistoryCache, legKey } from '../../src/core/funding/history-cache';
 import { CUTOFF, H } from '../helpers/funding-ranking-fixture';
 import { run } from '../helpers/funding-history-stub';
+import { recordedEvents } from '../../src/core/funding/history-records';
 
 afterEach(() => vi.useRealTimers());
 
@@ -27,7 +28,7 @@ it('keeps the cutoff settlement and excludes the start settlement when both have
   expect(report.requests).toBe(1);
   expect(cache.evaluate({ short: key, long: key, underlying: 'BTC', days: 7 }, Date.now()))
     .toMatchObject({ coverage: 'complete', historyEligible: true, short: { observed: { events: 21, lastAt: CUTOFF } } });
-  const events = cache.snapshot()!.legs.get(legKey(key))!.leg.events;
+  const events = recordedEvents(cache.snapshot()!.legs.get(legKey(key))!.records);
   expect(events[0]!.settledAt).toBe(CUTOFF - 7 * 24 * H + 8 * H);
   expect(events.at(-1)).toMatchObject({ settledAt: CUTOFF, rawTime: CUTOFF + 2 });
 });

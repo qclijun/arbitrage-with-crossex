@@ -4,6 +4,7 @@ import { normalizeOfficialSettlement, sourceBoundary } from '../../src/core/fund
 import { FundingHistoryCache, legKey } from '../../src/core/funding/history-cache';
 import { createFundingHistoryRefresher, HistoryQuotaWaitError } from '../../src/core/funding/history-collector';
 import { run } from '../helpers/funding-history-stub';
+import { recordedEvents } from '../../src/core/funding/history-records';
 
 const hour = 3_600_000;
 const day = 24 * hour;
@@ -32,7 +33,7 @@ it.each(['ASTER', 'HYPERLIQUID'])('collects %s delayed settlements through the c
   const refresher = createFundingHistoryRefresher({ sources, cache, legs: async () => [key],
     budget: { globalRequests: 1, venueRequests: 1 } });
   const report = await run(refresher);
-  const leg = cache.snapshot()!.legs.get(legKey(key))!.leg;
+  const leg = { events: recordedEvents(cache.snapshot()!.legs.get(legKey(key))!.records) };
   expect(report.requests).toBe(1);
   expect(leg.events).toHaveLength(168);
   expect(leg.events.at(-1)).toMatchObject({ settledAt: cutoff, rawTime: cutoff + (venue === 'ASTER' ? 2 : 76) });
@@ -68,7 +69,8 @@ it('collects actual official settlements when production has no historical sched
   const cache = new FundingHistoryCache();
   await run(createFundingHistoryRefresher({ sources, cache, legs: async () => [key],
     budget: { globalRequests: 1, venueRequests: 1 } }));
-  const leg = cache.snapshot()!.legs.get(legKey(key))!.leg;
+  const cached = cache.snapshot()!.legs.get(legKey(key))!;
+  const leg = { events: recordedEvents(cached.records), lastAttempt: cached.leg.lastAttempt };
   expect(leg.events).toMatchObject([{ settledAt: cutoff, rate: '0.00012345', intervalHours: null }]);
   expect(leg.lastAttempt?.reason).not.toBe('schedule-unverified');
   expect(cache.evaluate({ underlying: 'BTC', short: key, long: key, days: 7 }, Date.now()))
@@ -92,7 +94,7 @@ it.each([1_000, 60_000])('waits %dms for local quota without stopping the venue 
     budget: { globalRequests: 1, venueRequests: 1, venueConcurrency: 1, maxRetries: 0 } }));
   expect(attempts).toBe(2);
   expect(report).toMatchObject({ requests: 1, venues: { BINANCE: { stopped: 'budget-exhausted' } } });
-  expect(cache.snapshot()!.legs.get(legKey(key))!.leg.events).toHaveLength(1);
+  expect(recordedEvents(cache.snapshot()!.legs.get(legKey(key))!.records)).toHaveLength(1);
 });
 
 it('does not wait past the round deadline for local quota', async () => {

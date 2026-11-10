@@ -2,7 +2,7 @@
 import { isSupportedCoin } from '../../core/coins';
 import { parseSymbol } from '../../core/numbers';
 import { evaluateFundingLeg, HISTORY_DAYS, snapshotCutoff, type HistoryDays, type LegHistoryResult } from '../../core/funding/history';
-import { recordEvidence, legKey, type FundingHistoryCache, type CachedHistoryLeg } from '../../core/funding/history-cache';
+import { recordEvidence, legKey, type FundingHistoryCache } from '../../core/funding/history-cache';
 import { readyListings, type FundingMarketView } from '../../core/funding/market';
 
 export interface SettlementQuery { underlyings?: string[]; venues?: string[]; offset: number; limit: number; }
@@ -19,7 +19,6 @@ export interface SettlementRow {
   venue: string; contractId: string; symbol: string; assetCode: string;
   windows: SettlementWindow[];
   lastAttempt: LegHistoryResult['lastAttempt'];
-  backfill?: CachedHistoryLeg['backfill'];
 }
 export interface SettlementBoard {
   evaluatedAt: number; snapshotId: string | null; offset: number; limit: number; matched: number;
@@ -42,7 +41,7 @@ export function buildSettlementBoard(input: { query: SettlementQuery; history: P
     rows: filtered.slice(query.offset, query.offset + query.limit).map((row) => {
       const cached = snapshot?.legs.get(legKey(row));
       return { venue: row.venue, contractId: row.contractId, symbol: row.symbol!, assetCode: row.assetCode,
-        lastAttempt: cached?.leg.lastAttempt ?? null, backfill: cached?.backfill,
+        lastAttempt: cached?.leg.lastAttempt ?? null,
         windows: HISTORY_DAYS.map((days) => {
           const read = cached && snapshot ? recordEvidence(cached, days, snapshot.cutoff) : null;
           const result = read && read.cutoff <= snapshotCutoff(now) ? evaluateFundingLeg(read.leg, read.cutoff, days, now, read.carry) : null;

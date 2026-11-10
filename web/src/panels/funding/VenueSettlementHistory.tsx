@@ -98,14 +98,12 @@ function SettlementTable() {
               `${row.venue} ${row.contractId}`,
               ...(cutoff ? [`Cutoff\t${time(cutoff)}`] : []),
               ...(row.lastAttempt ? [`Last try\t${time(row.lastAttempt.at)}`] : []),
-              ...(row.backfill ? [`Read through\t${row.backfill.completeThroughDays}d`, `Batches saved\t${row.backfill.pagesRead}`] : []),
               ...(row.lastAttempt?.reason ? ['---', `* ${reasonText(row.lastAttempt.reason)}`] : []),
             ].join('\n')}>
               <span className="inline-flex items-center gap-2"><VenueChip exchange={row.venue} />
                 <span className="num text-ink-100">{row.contractId}</span></span>
-              {(row.backfill?.pendingDays != null || !cutoff) && <span className="mt-0.5 block text-[11px] text-ink-400">
-                {row.backfill?.pendingDays != null ? `Backfill ${row.backfill.completeThroughDays}d → ${row.backfill.pendingDays}d`
-                  : row.lastAttempt?.reason ? reasonText(row.lastAttempt.reason) : 'Waiting for collection'}
+              {!cutoff && <span className="mt-0.5 block text-[11px] text-ink-400">
+                {row.lastAttempt?.reason ? reasonText(row.lastAttempt.reason) : 'Waiting for collection'}
               </span>}
             </td>
             {row.windows.map((window) => <Metric key={window.days} window={window} cumulative={cumulative} />)}

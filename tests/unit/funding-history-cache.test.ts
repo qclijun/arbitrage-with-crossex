@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { FundingHistoryCache } from '../../src/core/funding/history-cache';
+import { FundingHistoryCache, legKey } from '../../src/core/funding/history-cache';
 import { createFundingHistoryRefresher } from '../../src/core/funding/history-collector';
 import { BTC, H, M, T, pair, run, setup, stubSource } from '../helpers/funding-history-stub';
 
@@ -137,20 +137,19 @@ describe('funding history cache reads', () => {
       bybit: { fail: () => (bybitFails ? 'error' : null) },
     });
     await run(refresher);
-    expect(cache.evaluate(pair(180), Date.now())!.short).toMatchObject({ coverage: 'complete', lastAttempt: { outcome: 'error' } });
+    // The recent reads landed; only the oldest segment failed, in the background.
+    expect(cache.evaluate(pair(180), Date.now())!.short).toMatchObject({ coverage: 'complete', lastAttempt: { outcome: 'success' } });
+    expect(cache.evaluate(pair(365), Date.now())!.short).toMatchObject({ coverage: 'unknown' });
+    expect(cache.snapshot()!.legs.get(legKey(BTC.binance))!.background).toMatchObject({ reason: 'error' });
 
-    // Same cutoff: the failed attempt is retried; it reads only the 7-day segment before failing, and the wider read's records stay.
+    // Same cutoff: only the missing segment is read, and the year joins the records already proven.
     vi.setSystemTime(T + 5 * M);
     const start = binanceCalls;
-    binanceFail = (n) => n > start;
+    binanceFail = () => false;
     await run(refresher);
-    const reread = cache.evaluate(pair(7), Date.now())!.short;
-    expect(reread).toMatchObject({ coverage: 'complete', fresh: true, lastAttempt: { outcome: 'error', reason: 'error' } });
-    expect(reread.verifiedAt).toBeGreaterThanOrEqual(T + 5 * M);
-    // The newest read proves the window end, so it is the window's verification time.
-    expect(cache.evaluate(pair(180), Date.now())!.short).toMatchObject({ coverage: 'complete', fresh: true, verifiedAt: reread.verifiedAt,
-      lastAttempt: { outcome: 'error', reason: 'error' } });
-    expect(cache.recheck({ snapshotId: cache.view(Date.now()).snapshotId!, ...pair(7) }, Date.now())).toMatchObject({ admitted: true });
+    expect(binanceCalls - start).toBe(1);
+    expect(cache.evaluate(pair(365), Date.now())!.short).toMatchObject({ coverage: 'complete', fresh: true });
+    expect(cache.recheck({ snapshotId: cache.view(Date.now()).snapshotId!, ...pair(365) }, Date.now())).toMatchObject({ admitted: true });
 
     // 16:00 settles and both venues fail: the legs share the old cutoff, readable as complete but stale.
     vi.setSystemTime(T + 6 * H + M);

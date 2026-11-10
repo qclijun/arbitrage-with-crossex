@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { appendRead, EMPTY_RECORDS, recordsLeg, RECORD_RETENTION_MS, type LegRecords } from '../../src/core/funding/history-records';
+import { appendRead, EMPTY_RECORDS, recordsFromReads, recordsLeg, RECORD_RETENTION_MS, type LegRecords } from '../../src/core/funding/history-records';
 import { recordEvidence } from '../../src/core/funding/history-cache';
 import { evaluateFundingLeg, type FundingHistoryLeg, type HistoryDays } from '../../src/core/funding/history';
 import { CUTOFF as C, NOW, historyLeg } from '../helpers/funding-ranking-fixture';
@@ -75,7 +75,7 @@ describe('settlement records', () => {
   it('marks only windows reaching restored records as restored', () => {
     const recent = slice(C - 7 * D, C, C, C + 2 * M).leg;
     const restored = { ...slice(C - 365 * D, C, C, C + M).leg, restored: true as const };
-    const cached = { cutoff: C, leg: recent, retained: [{ cutoff: C, leg: restored }] };
+    const cached = { cutoff: C, leg: recent, records: recordsFromReads([{ cutoff: C, leg: recent }, { cutoff: C, leg: restored }]) };
     expect(recordEvidence(cached, 7, C).leg.restored).toBeUndefined();
     expect(recordEvidence(cached, 90, C).leg.restored).toBe(true);
     expect(evaluateFundingLeg(recordEvidence(cached, 90, C).leg, C, 90, NOW)).toMatchObject({ coverage: 'complete', fresh: false });

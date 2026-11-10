@@ -4,10 +4,15 @@
  * is discarded whole, never partly trusted.
  */
 import type { CachedHistoryLeg } from '../../core/funding/history-cache';
-import type { CollectionProgress } from '../../core/funding/history-collection';
+import { recordedEvents } from '../../core/funding/history-records';
 import type { FundingHistoryLeg, SettledFundingEvent } from '../../core/funding/history';
 
-/** One saved read of a leg: `leg`, `wider`, `retained:<n>`, or the backfill job `progress`. */
+/**
+ * One saved read of a leg: `leg` (its newest read's description, no records) or
+ * `records:<start>` / `restored:<start>`, one proven range of its records, confirmed
+ * by a read of the process that saved it or not. Files from before the
+ * records model also hold `wider`, `retained:<n>` (reads) and `progress` (ignored).
+ */
 export interface SlotRecord {
   slot: string;
   cutoff: number;
@@ -40,17 +45,26 @@ const readSlot = (slot: string, cutoff: number, leg: FundingHistoryLeg): SlotRec
   slot, cutoff, observedAt: leg.observedAt, verifiedAt: leg.verifiedAt, body: JSON.stringify(legBody(leg)), events: leg.events,
 });
 
-export function encodeLeg(cached: CachedHistoryLeg | undefined, job: CollectionProgress | undefined): SlotRecord[] {
-  const out: SlotRecord[] = [];
-  if (cached) {
-    out.push(readSlot('leg', cached.cutoff, cached.leg));
-    if (cached.wider) out.push(readSlot('wider', cached.cutoff, cached.wider));
-    cached.retained?.forEach((read, i) => out.push(readSlot(`retained:${i}`, read.cutoff, read.leg)));
-  }
-  if (job) {
-    const { events, leg, ...rest } = job;
-    out.push({ slot: 'progress', cutoff: job.cutoff, observedAt: job.observedAt, verifiedAt: job.verifiedAt,
-      body: JSON.stringify({ ...rest, leg: { ...legBody(leg), events: leg.events } }), events });
+/** Saved ranges start on these boundaries, so growth appends to one slot and pruning rewrites only the oldest. */
+const BUCKET_MS = 30 * 24 * 3_600_000;
+
+export function encodeLeg(cached: CachedHistoryLeg): SlotRecord[] {
+  const { leg, records, cutoff } = cached;
+  const head = records.head;
+  const out = [readSlot('leg', cutoff, { ...leg, events: [], pages: { ...leg.pages, complete: false } })];
+  if (!head) return out;
+  const events = recordedEvents(records);
+  // Confirmed ranges stay confirmed across a restart; the rest is saved as `restored:<start>`.
+  const cuts = records.confirmed.flatMap((r) => [r.start, r.end]);
+  for (const range of records.covered) {
+    for (let start = range.start; start < range.end;) {
+      const end = Math.min(range.end, (Math.floor(start / BUCKET_MS) + 1) * BUCKET_MS, ...cuts.filter((c) => c > start));
+      const confirmed = records.confirmed.some((r) => r.start <= start && end <= r.end);
+      out.push(readSlot(`${confirmed ? 'records' : 'restored'}:${start}`, end, { ...leg, observedAt: head.observedAt, verifiedAt: head.verifiedAt,
+        pages: { complete: true, rangeStart: start, rangeEnd: end, pages: head.pages, termination: 'records' },
+        events: events.filter((e) => e.settledAt > start && e.settledAt <= end) }));
+      start = end;
+    }
   }
   return out;
 }
@@ -118,27 +132,4 @@ export function decodeRead(body: string, events: SettledFundingEvent[], venue: s
   const leg = parse(body, what);
   checkLeg(leg, venue, contractId, what);
   return { ...leg, events, restored: true };
-}
-
-export function decodeProgress(body: string, events: SettledFundingEvent[], venue: string, contractId: string): CollectionProgress {
-  const job = parse(body, 'progress');
-  check(isObject(job), 'progress');
-  const { leg, ...rest } = job as Json;
-  checkLeg(leg, venue, contractId, 'progress leg');
-  const legEvents = (leg as Json).events;
-  // The job's own leg holds no records (they live in `events`); kept verbatim all the same.
-  check(Array.isArray(legEvents) && legEvents.every(isObject), 'progress leg events');
-  check(int(rest.cutoff) && int(rest.segment) && int(rest.pageNo) && int(rest.covered) && typeof rest.done === 'boolean'
-    && (rest.cursor === null || str(rest.cursor)) && intOrNull(rest.observedAt) && intOrNull(rest.verifiedAt)
-    && (rest.ranges === null || (Array.isArray(rest.ranges) && rest.ranges.every((r) => isObject(r) && int(r.start) && int(r.end))))
-    && Array.isArray(rest.pages), 'progress fields');
-  return { ...(rest as Omit<CollectionProgress, 'leg' | 'events'>), leg: { ...(leg as FundingHistoryLeg), restored: true }, events };
-}
-
-export function decodeBackfill(text: string | null): CachedHistoryLeg['backfill'] {
-  if (text === null) return undefined;
-  const v = parse(text, 'backfill');
-  check(isObject(v) && int(v.cutoff) && typeof v.completeThroughDays === 'number' && int(v.pagesRead)
-    && (v.pendingDays === null || typeof v.pendingDays === 'number'), 'backfill');
-  return v as CachedHistoryLeg['backfill'];
 }

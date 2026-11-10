@@ -51,9 +51,6 @@ function restSource(e: Endpoint, read: PublicRead, opts: OfficialHistoryOptions)
     venue: e.venue, api: e.api,
     version: hlContext ? `official-v1:${(opts.hlPolicy ?? HYPERLIQUID_HOURLY_POLICY).version}:${(opts.hlPolicy ?? HYPERLIQUID_HOURLY_POLICY).current.sha256}` : 'official-v1',
     ...(e.venue === 'OKX' ? { maxDays: 90 } : {}),
-    // 20 hourly days fit below the 500-row page cap, retaining 7d coverage
-    // while saving a page per cold leg for the budgeted document proof.
-    ...(hlContext ? { staged: true, initialReadDays: 20 } : {}),
     ...(['HYPERLIQUID', 'ASTER'].includes(e.venue) ? { timeMapping: (row: Row) => {
       const time = e.venue === 'HYPERLIQUID' ? row.time : row.fundingTime;
       return e.venue === 'HYPERLIQUID' && opts.hlSettlements

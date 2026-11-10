@@ -14,7 +14,6 @@ it.each([
   const data: SettlementBoard = { evaluatedAt: cutoff + 60_000, snapshotId: 'fixture', offset: 0, limit: 20, matched: 1,
     options: { underlyings: ['BTC'], venues: ['HYPERLIQUID'] }, rows: [{
       venue: 'HYPERLIQUID', contractId: 'BTC', symbol: 'HYPERLIQUID_FUTURE_BTC_USDC', assetCode: 'BTC',
-      backfill: { cutoff: oldCutoff, completeThroughDays: 180, pendingDays: 365, pagesRead: 50 },
       lastAttempt: { at: cutoff + 60_000, outcome: 'error', reason },
       windows: [7, 30, 90, 180, 365].map((days) => ({ days: days as 7 | 30 | 90 | 180 | 365,
         cutoff: days === 365 ? oldCutoff : cutoff, coverage: 'complete', fresh: days !== 365, restored: false,
@@ -30,12 +29,9 @@ it.each([
   expect(cells[1]).toHaveTextContent('Fresh');
   expect(cells[5]).toHaveTextContent('Stale');
   for (const text of [label, 'Cutoff', 'Verified', 'Last try']) expect(cells[5]).toHaveAttribute('title', expect.stringContaining(text));
-  expect(cells[0]).toHaveTextContent('Backfill 180d → 365d');
-  expect(cells[0]).toHaveAttribute('title', expect.stringContaining('Batches saved\t50'));
   const window = data.rows[0]!.windows[4]!;
   Object.assign(window, { cutoff, verifiedAt: cutoff + 120_000, fresh: true, reasons: [], lastAttempt: { at: cutoff + 120_000, outcome: 'success' } });
   data.rows[0]!.lastAttempt = window.lastAttempt!;
-  data.rows[0]!.backfill = { cutoff, completeThroughDays: 365, pendingDays: null, pagesRead: 90 };
   await client.invalidateQueries({ queryKey: ['funding', 'settlements'] });
   await waitFor(() => expect(cells[5]).toHaveTextContent('Fresh'));
   expect(cells[5].getAttribute('title')).not.toContain(label);

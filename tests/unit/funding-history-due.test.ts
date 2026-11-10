@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { legKey, type CachedHistoryLeg } from '../../src/core/funding/history-cache';
+import { recordsFromReads } from '../../src/core/funding/history-records';
 import { legDue } from '../../src/core/funding/history-collector';
 import { CUTOFF, flat, historyLeg, H, M } from '../helpers/funding-ranking-fixture';
 import { BTC, T, pair, run, setup } from '../helpers/funding-history-stub';
@@ -7,48 +8,39 @@ import { BTC, T, pair, run, setup } from '../helpers/funding-history-stub';
 afterEach(() => { vi.useRealTimers(); });
 
 // An 8-hour leg read at CUTOFF (00:00 UTC): its next settlement is 08:00.
-const cached = (patch: Partial<CachedHistoryLeg['leg']> = {}): CachedHistoryLeg =>
-  ({ cutoff: CUTOFF, leg: { ...historyLeg('BINANCE', 'BTCUSDT', flat('0.0001')), ...patch } });
+const cached = (patch: Partial<CachedHistoryLeg['leg']> = {}): CachedHistoryLeg => {
+  const leg = { ...historyLeg('BINANCE', 'BTCUSDT', flat('0.0001')), ...patch };
+  return { cutoff: CUTOFF, leg, records: recordsFromReads([{ cutoff: CUTOFF, leg }]) };
+};
 
-it('carries a read with nothing settled since, and reads again once its next settlement is due', () => {
-  expect(legDue(cached(), CUTOFF, null, CUTOFF + 11 * M)).toEqual({ due: false });
-  expect(legDue(cached(), CUTOFF + 3 * H, null, CUTOFF + 3 * H + M)).toMatchObject({ due: false,
-    carried: { from: CUTOFF, cutoff: CUTOFF + 3 * H, next: CUTOFF + 8 * H } });
-  expect(legDue(cached(), CUTOFF + 8 * H, null, CUTOFF + 8 * H + M)).toEqual({ due: true });
+it('skips a read with nothing settled since, and reads again once its next settlement is due', () => {
+  expect(legDue(cached(), CUTOFF, null)).toBe(false);
+  expect(legDue(cached(), CUTOFF + 3 * H, null)).toBe(false);
+  expect(legDue(cached(), CUTOFF + 8 * H, null)).toBe(true);
 });
 
 it('reads a leg never read, restored, failed or without a cadence', () => {
-  expect(legDue(undefined, CUTOFF, null, CUTOFF + M)).toEqual({ due: true });
-  expect(legDue(cached({ restored: true }), CUTOFF, null, CUTOFF + M)).toEqual({ due: true });
-  expect(legDue(cached({ lastAttempt: { at: CUTOFF + M, outcome: 'error', reason: 'timeout' } }), CUTOFF, null, CUTOFF + 2 * M))
-    .toEqual({ due: true });
-  expect(legDue(cached({ rules: [] }), CUTOFF + H, null, CUTOFF + H + M)).toEqual({ due: true });
+  expect(legDue(undefined, CUTOFF, null)).toBe(true);
+  expect(legDue(cached({ restored: true }), CUTOFF, null)).toBe(true);
+  expect(legDue(cached({ lastAttempt: { at: CUTOFF + M, outcome: 'error', reason: 'timeout' } }), CUTOFF, null)).toBe(true);
+  expect(legDue(cached({ rules: [] }), CUTOFF + H, null)).toBe(true);
 });
 
 it('follows the venue feed when it says the cadence changed', () => {
   // The feed moved to 4 hours: its last settlement (04:00) is after the read.
-  expect(legDue(cached(), CUTOFF + 5 * H, { intervalHours: 4, nextAt: CUTOFF + 8 * H }, CUTOFF + 5 * H + M)).toEqual({ due: true });
-  // Its next one (04:00) comes before the cadence's 08:00: the carry ends there.
-  expect(legDue(cached(), CUTOFF + 2 * H, { intervalHours: 4, nextAt: CUTOFF + 4 * H }, CUTOFF + 2 * H + M))
-    .toMatchObject({ due: false, carried: { next: CUTOFF + 4 * H } });
+  expect(legDue(cached(), CUTOFF + 5 * H, { intervalHours: 4, nextAt: CUTOFF + 8 * H })).toBe(true);
+  // Its next one (04:00) comes before the cadence's 08:00, but not yet.
+  expect(legDue(cached(), CUTOFF + 2 * H, { intervalHours: 4, nextAt: CUTOFF + 4 * H })).toBe(false);
+  expect(legDue(cached(), CUTOFF + 4 * H, { intervalHours: 4, nextAt: CUTOFF + 4 * H })).toBe(true);
   // A stale feed from before the read says nothing.
-  expect(legDue(cached(), CUTOFF + 2 * H, { intervalHours: 8, nextAt: CUTOFF }, CUTOFF + 2 * H + M))
-    .toMatchObject({ due: false, carried: { next: CUTOFF + 8 * H } });
+  expect(legDue(cached(), CUTOFF + 2 * H, { intervalHours: 8, nextAt: CUTOFF })).toBe(false);
 });
 
-it('reads again, even within the hour, when the read lacks the settlement due at its cutoff', () => {
+it('reads again, even within the hour, when the records lack the settlement due at the read\'s cutoff', () => {
   const read = cached();
   const early = cached({ events: read.leg.events.filter((event) => event.settledAt !== CUTOFF) });
-  expect(legDue(early, CUTOFF, null, CUTOFF + 11 * M)).toEqual({ due: true });
-  expect(legDue(early, CUTOFF + 3 * H, null, CUTOFF + 3 * H + M)).toEqual({ due: true });
-});
-
-it('lets an unfinished staged backfill continue by itself, without repeating this cutoff\'s recent read', () => {
-  const failed = cached({ lastAttempt: { at: CUTOFF + 2 * M, outcome: 'error', reason: 'deadline' } });
-  expect(legDue(failed, CUTOFF, null, CUTOFF + 11 * M, true)).toEqual({ due: false });
-  expect(legDue(failed, CUTOFF, null, CUTOFF + 11 * M)).toEqual({ due: true });
-  // A recent read from an earlier cutoff is still repeated.
-  expect(legDue(failed, CUTOFF + 3 * H, null, CUTOFF + 3 * H + M, true)).toEqual({ due: true });
+  expect(legDue(early, CUTOFF, null)).toBe(true);
+  expect(legDue(early, CUTOFF + 3 * H, null)).toBe(true);
 });
 
 it('reads a leg again each round until the venue posts the settlement due at its cutoff', async () => {

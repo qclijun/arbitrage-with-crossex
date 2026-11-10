@@ -10,13 +10,13 @@ import * as fs from 'node:fs';
 import { setImmediate as yieldToLoop } from 'node:timers/promises';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import { legKey, type CachedHistoryLeg } from '../../core/funding/history-cache';
-import type { CollectionProgress } from '../../core/funding/history-collection';
+import { recordsFromReads } from '../../core/funding/history-records';
 import type { SettledFundingEvent } from '../../core/funding/history';
 import type { HistoryLoad, HistoryPersistence, PersistedHistory } from '../../core/funding/history-persistence';
 import { restrictToOwner } from '../secretFile';
 import { userVersion } from '../../engine/ledger/sqlite';
 import {
-  CorruptHistoryCache, decodeBackfill, decodeEvent, decodeProgress, decodeRead, decodeStrings, encodeLeg,
+  CorruptHistoryCache, decodeEvent, decodeRead, decodeStrings, encodeLeg,
   type SettlementRow, type SlotRecord,
 } from './history-store-codec';
 
@@ -129,8 +129,6 @@ export function openFundingHistoryStore(file: string): HistoryPersistence {
       throw new CorruptHistoryCache('snapshot metadata');
     }
     const legs = new Map<string, CachedHistoryLeg>();
-    const progress = new Map<string, CollectionProgress>();
-    const backfilled = new Map<string, number>();
     const mirror = new Map<string, SavedLeg>();
     let lastYield = Date.now();
     for (const row of rows) {
@@ -149,34 +147,34 @@ export function openFundingHistoryStore(file: string): HistoryPersistence {
         events.set(s.slot, list);
       }
       let leg: CachedHistoryLeg['leg'] | undefined;
-      let wider: CachedHistoryLeg['wider'];
-      const retained: NonNullable<CachedHistoryLeg['retained']> = [];
+      const proven: Array<{ cutoff: number; leg: CachedHistoryLeg['leg'] }> = [];
       for (const r of reads) {
         const list = events.get(r.slot) ?? [];
         const dictionary = strings.get(r.slot)!;
         slots.set(r.slot, { body: r.body, strings: dictionary, index: new Map(dictionary.map((s, i) => [s, i])), events: [...list] });
         if (!Number.isSafeInteger(r.cutoff)) throw new CorruptHistoryCache(`${what} ${r.slot} cutoff`);
-        if (r.slot === 'progress') progress.set(key, decodeProgress(r.body, list, row.venue, row.contract_id));
-        else if (r.slot === 'leg') leg = decodeRead(r.body, list, row.venue, row.contract_id, `${what} leg`);
-        else if (r.slot === 'wider') wider = decodeRead(r.body, list, row.venue, row.contract_id, `${what} wider`);
-        else if (/^retained:\d+$/.test(r.slot)) {
-          retained[Number(r.slot.slice('retained:'.length))] = { cutoff: r.cutoff, leg: decodeRead(r.body, list, row.venue, row.contract_id, `${what} ${r.slot}`) };
-        } else throw new CorruptHistoryCache(`${what} unknown slot ${r.slot}`);
+        // A backfill job from before the records model: its finished ranges are already reads.
+        if (r.slot === 'progress') continue;
+        if (r.slot !== 'leg' && r.slot !== 'wider' && !/^(retained|records|restored):\d+$/.test(r.slot)) throw new CorruptHistoryCache(`${what} unknown slot ${r.slot}`);
+        const read = decodeRead(r.body, list, row.venue, row.contract_id, `${what} ${r.slot}`);
+        if (r.slot === 'leg') leg = read;
+        // A range this file's writer confirmed stays confirmed; only the head waits for one new read.
+        const { restored: _restored, ...confirmed } = read;
+        proven.push({ cutoff: r.cutoff, leg: r.slot.startsWith('records:') ? confirmed : read });
       }
-      if (Array.from(retained).some((r) => r === undefined) || ((wider || retained.length || row.backfill !== null) && !leg)
-        || (!leg && !progress.has(key)) || (leg && !Number.isSafeInteger(row.cutoff))) throw new CorruptHistoryCache(`${what} reads`);
-      if (leg) legs.set(key, { cutoff: row.cutoff!, leg, ...(wider ? { wider } : {}), ...(retained.length ? { retained } : {}),
-        ...(row.backfill !== null ? { backfill: decodeBackfill(row.backfill) } : {}) });
-      if (row.backfilled !== null) {
-        if (!Number.isSafeInteger(row.backfilled)) throw new CorruptHistoryCache(`${what} backfilled`);
-        backfilled.set(key, row.backfilled);
-      }
-      mirror.set(key, { id: row.id, row: legRow(legs.get(key), backfilled.get(key)), slots });
+      // A leg still on its first backfill before the records model has nothing proven yet: it starts over.
+      if (!leg && reads.every((r) => r.slot === 'progress')) { mirror.set(key, { id: row.id, row: '', slots }); continue; }
+      if (!leg || !Number.isSafeInteger(row.cutoff)) throw new CorruptHistoryCache(`${what} reads`);
+      const folded = recordsFromReads(proven, leg.cadence?.basis !== 'inferred');
+      const records = folded.head ? { ...folded, head: { ...folded.head, restored: true as const } } : folded;
+      const { restored: _r, ...described } = leg;
+      legs.set(key, { cutoff: records.head?.cutoff ?? row.cutoff!, leg: { ...described, events: [], pages: { ...leg.pages, complete: false } }, records });
+      mirror.set(key, { id: row.id, row: legRow(legs.get(key)), slots });
       if (Date.now() - lastYield >= YIELD_EVERY_MS) { await yieldToLoop(); lastYield = Date.now(); }
     }
     saved = mirror;
     const { savedAt, ...snap } = snapshot;
-    return { outcome: 'restored', state: { snapshot: { ...snap, legs }, progress, backfilled, savedAt } };
+    return { outcome: 'restored', state: { snapshot: { ...snap, legs }, savedAt } };
   }
 
   /** Rebuild from nothing: whatever was there is not trusted at all. */
@@ -213,7 +211,7 @@ export function openFundingHistoryStore(file: string): HistoryPersistence {
     }
   }
 
-  function writeLeg(key: string, records: SlotRecord[], row: string, cached: CachedHistoryLeg | undefined, rotation: number | undefined): void {
+  function writeLeg(key: string, records: SlotRecord[], row: string, cached: CachedHistoryLeg): void {
     const [venue, contractId] = key.split('\u0000') as [string, string];
     const before = saved.get(key);
     const plans = records.map((record) => ({ record, plan: planSlot(before?.slots.get(record.slot), record) }));
@@ -222,8 +220,7 @@ export function openFundingHistoryStore(file: string): HistoryPersistence {
     const s = sql!;
     db!.exec('BEGIN');
     try {
-      const { id } = s.upsertLeg.get(venue, contractId, cached?.cutoff ?? null,
-        cached?.backfill ? JSON.stringify(cached.backfill) : null, rotation ?? null) as { id: number };
+      const { id } = s.upsertLeg.get(venue, contractId, cached.cutoff, null, null) as { id: number };
       for (const slot of gone) { s.deleteSlot.run(id, slot); s.deleteRead.run(id, slot); }
       for (const { record, plan } of plans) {
         if (plan.kind === 'same') continue;
@@ -249,14 +246,13 @@ export function openFundingHistoryStore(file: string): HistoryPersistence {
   async function write(state: PersistedHistory): Promise<void> {
     if (!loaded) throw new Error('history-cache-not-loaded');
     if (!db) throw new Error('history-cache-unavailable');
-    const keys = new Set([...state.snapshot.legs.keys(), ...state.progress.keys()]);
+    const keys = new Set(state.snapshot.legs.keys());
     let lastYield = Date.now();
     const pause = async () => { if (Date.now() - lastYield >= YIELD_EVERY_MS) { await yieldToLoop(); lastYield = Date.now(); } };
     for (const key of keys) {
       if (!db) throw new Error('history-cache-closed');
-      const cached = state.snapshot.legs.get(key);
-      const rotation = state.backfilled.get(key);
-      writeLeg(key, encodeLeg(cached, state.progress.get(key)), legRow(cached, rotation), cached, rotation);
+      const cached = state.snapshot.legs.get(key)!;
+      writeLeg(key, encodeLeg(cached), legRow(cached), cached);
       await pause();
     }
     for (const [key, leg] of [...saved]) {
@@ -294,8 +290,7 @@ export function openFundingHistoryStore(file: string): HistoryPersistence {
   };
 }
 
-const legRow = (cached: CachedHistoryLeg | undefined, rotation: number | undefined) =>
-  JSON.stringify([cached?.cutoff ?? null, cached?.backfill ?? null, rotation ?? null]);
+const legRow = (cached: CachedHistoryLeg | undefined) => JSON.stringify([cached?.cutoff ?? null, null, null]);
 
 type SlotPlan = { kind: 'same' | 'append' | 'rewrite'; from: number; slot: SavedSlot };
 

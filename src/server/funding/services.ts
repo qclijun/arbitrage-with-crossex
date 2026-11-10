@@ -81,20 +81,19 @@ export function createFundingServices(opts: { contracts?: FundingMarketDeps['con
         return quote ? { intervalHours: quote.intervalHours, nextAt: quote.nextAt ?? null } : null;
       };
     },
-    ...(persistence ? { persist: (snapshot, progress, backfilled) => {
-      pending = captureHistory(snapshot, progress, backfilled);
+    ...(persistence ? { persist: (snapshot) => {
+      pending = captureHistory(snapshot);
       void drain();
     } } : {}),
   });
   let restoring: Promise<void> | null = null;
-  /** Show the saved snapshot (observation only) and resume its backfill jobs before the first round. */
+  /** Show the saved snapshot (observation only) before the first round, which reads its legs again. */
   function restore(): Promise<void> {
     if (!persistence) return Promise.resolve();
     restoring ??= persistence.load().then((result) => {
       const at = Date.now();
       if (result.outcome === 'restored') {
         history.restore(restoredSnapshot(result.state));
-        refresher.restore(result.state);
         history.setPersistence({ restore: { at, outcome: 'restored', legs: result.state.snapshot.legs.size } });
       } else {
         history.setPersistence({ restore: { at, outcome: result.outcome, ...(result.outcome === 'empty' ? {} : { reason: result.reason }) } });
@@ -121,7 +120,7 @@ export function createFundingServices(opts: { contracts?: FundingMarketDeps['con
       market.start();
       // The first history round needs the catalog, rather than publishing an
       // empty cold-start round while native instrument reads are in flight,
-      // and the restored jobs, so it resumes them instead of starting over.
+      // and the restored records, so it extends them instead of starting over.
       void Promise.all([restore(), market.runOnce()]).then(() => { if (started) refresher.start(); });
     },
     stop(): void {

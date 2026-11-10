@@ -8,30 +8,23 @@ const MINUTE = 60_000;
 export interface SettlementHint { intervalHours: number; nextAt: number | null }
 
 /**
- * Whether a leg needs a read this round. Not due: read at this cutoff already,
- * or nothing has settled since its read — then `carried` proves the read still
- * covers this cutoff. Due: never read, restored, a failed or partial attempt,
- * a read missing the settlement due at its cutoff, an unknown cadence, or a
- * settlement by its cadence or its venue's feed since. `resumes`: the leg has an
- * unfinished staged backfill, which continues by itself, so its failure alone
- * does not repeat a recent read already made at this cutoff.
+ * Whether a leg needs an incremental read this round: never read, restored, a
+ * failed attempt, a read missing the settlement due at its cutoff, an unknown
+ * cadence, or a settlement by its cadence or its venue's feed since. A leg not
+ * due is carried by its rule at evaluation (`recordsLeg`).
  */
-export function legDue(prior: CachedHistoryLeg | undefined, cutoff: number, hint: SettlementHint | null, now: number,
-  resumes = false): { due: true } | { due: false; carried?: NonNullable<CachedHistoryLeg['carried']> } {
+export function legDue(prior: CachedHistoryLeg | undefined, cutoff: number, hint: SettlementHint | null): boolean {
   const leg = prior?.leg;
-  if (!prior || !leg || leg.restored || leg.verifiedAt === null) return { due: true };
-  if (leg.lastAttempt?.outcome !== 'success' && !(resumes && prior.cutoff >= cutoff)) return { due: true };
+  const head = prior?.records.head;
+  if (!prior || !leg || !head || head.restored || leg.lastAttempt?.outcome !== 'success') return true;
   // The venue had not posted the settlement at the read's cutoff yet: read until it shows.
   const last = lastSettlement(leg, prior.cutoff);
-  if (last !== null && !leg.events.some((event) => event.settledAt === last && event.kind === 'regular')) return { due: true };
-  if (prior.cutoff >= cutoff) return { due: false };
+  if (last !== null && !prior.records.records.has(`${last}:regular`)) return true;
+  if (prior.cutoff >= cutoff) return false;
   const byRule = nextSettlement(leg, prior.cutoff);
-  if (byRule === null) return { due: true };
+  if (byRule === null) return true;
   const feedNext = hint?.nextAt != null && hint.nextAt > prior.cutoff ? hint.nextAt : null;
   // The feed's last settlement, when it is after the read: the cadence changed under it.
-  if (feedNext !== null && feedNext - hint!.intervalHours * 60 * MINUTE > prior.cutoff) return { due: true };
-  const next = Math.min(byRule, feedNext ?? Infinity);
-  if (next <= cutoff) return { due: true };
-  return { due: false, carried: { from: prior.cutoff, cutoff, next, at: now,
-    evidence: `next-settlement-v1;rule=${byRule}${feedNext !== null ? `;feed=${feedNext}/${hint!.intervalHours}h` : ''}` } };
+  if (feedNext !== null && feedNext - hint!.intervalHours * 60 * MINUTE > prior.cutoff) return true;
+  return Math.min(byRule, feedNext ?? Infinity) <= cutoff;
 }

@@ -1,6 +1,6 @@
 /** Stub settled-history venues and a fake-clock round driver for the funding history cache/refresher tests. */
 import { vi } from 'vitest';
-import { FundingHistoryCache, type HistoryLegKey } from '../../src/core/funding/history-cache';
+import { FundingHistoryCache, type HistoryLegKey, type HistorySnapshot } from '../../src/core/funding/history-cache';
 import {
   createFundingHistoryRefresher,
   type FundingHistorySource,
@@ -19,6 +19,8 @@ export type Fail = 'rate-limited' | 'error' | 'hang';
 /** One venue serving settled 8-hour history; `fail` and `pageSize` script its behavior. */
 export function stubSource(venue: 'BINANCE' | 'BYBIT', opts: { pageSize?: number; fail?: () => Fail | null; drop?: number; delayMs?: number } = {}) {
   const calls: string[] = [];
+  /** Every page request, in order: its range and cursor. */
+  const reads: Array<{ contractId: string; start: number; end: number; cursor: string | null }> = [];
   let inflight = 0;
   let peak = 0;
   const api = venue === 'BINANCE' ? '/fapi/v1/fundingRate' : '/v5/market/funding/history';
@@ -35,6 +37,7 @@ export function stubSource(venue: 'BINANCE' | 'BYBIT', opts: { pageSize?: number
     }),
     page: (contractId, range, cursor, call: HistoryCall) => call(`${venue} ${contractId} ${range.start}-${range.end} ${cursor ?? ''}`, async () => {
       calls.push(`${contractId}:${range.start}:${cursor ?? ''}`);
+      reads.push({ contractId, start: range.start, end: range.end, cursor });
       inflight += 1;
       peak = Math.max(peak, inflight);
       try {
@@ -62,7 +65,7 @@ export function stubSource(venue: 'BINANCE' | 'BYBIT', opts: { pageSize?: number
       }
     }),
   };
-  return { source, calls, peak: () => peak };
+  return { source, calls, reads, peak: () => peak };
 }
 
 export const BTC = { binance: { venue: 'BINANCE', contractId: 'BTCUSDT' }, bybit: { venue: 'BYBIT', contractId: 'BTCUSDT' } };
@@ -81,13 +84,14 @@ export function setup(opts: {
   bybit?: Parameters<typeof stubSource>[1];
   legs?: HistoryLegKey[];
   budget?: Partial<HistoryBudget>;
+  persist?: (snapshot: HistorySnapshot) => void;
 } = {}) {
   const cache = new FundingHistoryCache();
   const binance = stubSource('BINANCE', opts.binance);
   const bybit = stubSource('BYBIT', opts.bybit);
   const refresher = createFundingHistoryRefresher({
     cache, sources: [binance.source, bybit.source], legs: async () => opts.legs ?? [BTC.binance, BTC.bybit],
-    random: () => 0, budget: opts.budget,
+    random: () => 0, budget: opts.budget, persist: opts.persist,
   });
   return { cache, binance, bybit, refresher };
 }
