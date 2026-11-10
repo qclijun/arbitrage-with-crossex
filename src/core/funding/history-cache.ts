@@ -6,7 +6,6 @@
  * timestamps, never fresh) or is a cold start (UNKNOWN).
  */
 import {
-  carryCovers,
   evaluateFundingHistory,
   snapshotCutoff,
   type FundingHistoryLeg,
@@ -14,6 +13,7 @@ import {
   type FundingHistoryResult,
   type HistoryDays,
 } from './history';
+import { appendRead, EMPTY_RECORDS, recordsLeg, restoredTimes, type LegRecords } from './history-records';
 
 export interface HistoryLegKey {
   venue: string;
@@ -48,12 +48,6 @@ export interface CachedHistoryLeg {
 
 const DAY = 24 * 60 * 60_000;
 
-/** The read that proves a window: the newest one covering it, else the wider one. */
-export function windowLeg(cached: CachedHistoryLeg, cutoff: number, days: HistoryDays): FundingHistoryLeg {
-  const start = cutoff - days * DAY;
-  return cached.wider && cached.leg.pages.rangeStart > start ? cached.wider : cached.leg;
-}
-
 export function historyReads(cached: CachedHistoryLeg): HistoryWindowEvidence[] {
   return [{ cutoff: cached.cutoff, leg: cached.leg },
     ...(cached.wider ? [{ cutoff: cached.cutoff, leg: cached.wider }] : []), ...(cached.retained ?? [])];
@@ -73,22 +67,33 @@ export function coversHistoryWindow({ cutoff, leg }: HistoryWindowEvidence, days
     && leg.pages.rangeStart <= cutoff - days * DAY && leg.pages.rangeEnd >= cutoff;
 }
 
-/** Latest complete range for this window, never a splice across cutoffs. */
-export function windowEvidence(cached: CachedHistoryLeg, days: HistoryDays): HistoryWindowEvidence {
-  return historyReads(cached).filter((read) => coversHistoryWindow(read, days)).sort(compareHistoryEvidence)[0]
-    ?? { cutoff: cached.cutoff, leg: windowLeg(cached, cached.cutoff, days) };
+interface LegView { table: LegRecords; restored: number[]; at: Map<number, ReturnType<typeof recordsLeg>> }
+const views = new WeakMap<CachedHistoryLeg, LegView>();
+
+/** Published legs are never mutated, so each one's records and evidence are built once. */
+function legView(cached: CachedHistoryLeg): LegView {
+  let view = views.get(cached);
+  if (!view) {
+    const compareIntervals = cached.leg.cadence?.basis !== 'inferred';
+    const table = historyReads(cached).sort(compareHistoryEvidence).reverse()
+      .reduce((records, read) => appendRead(records, read, compareIntervals), EMPTY_RECORDS);
+    view = { table, restored: restoredTimes(table), at: new Map() };
+    views.set(cached, view);
+  }
+  return view;
 }
 
-/**
- * The window's evidence as of `cutoff`: `windowEvidence`, moved to `cutoff` when
- * the refresher found nothing settled since its read. `cutoff` is then the
- * window's end and `carry` names the read's own cutoff.
- */
-export function carriedEvidence(cached: CachedHistoryLeg, days: HistoryDays, cutoff: number): HistoryWindowEvidence & { carry?: HistoryCarry } {
-  const read = windowEvidence(cached, days);
-  const c = cached.carried;
-  if (!c || c.cutoff !== cutoff || c.from !== read.cutoff || !carryCovers(c, cutoff)) return read;
-  return { cutoff, leg: read.leg, carry: { from: c.from, next: c.next } };
+/** The leg's settlement records, folded oldest first from every verified read it holds. */
+export const legRecords = (cached: CachedHistoryLeg): LegRecords => legView(cached).table;
+
+/** The leg's window evidence at up to `cutoff`, from its records (see `recordsLeg`). */
+export function recordEvidence(cached: CachedHistoryLeg, days: HistoryDays, cutoff: number): HistoryWindowEvidence & { carry?: HistoryCarry } {
+  const view = legView(cached);
+  let read = view.at.get(cutoff);
+  if (!read) view.at.set(cutoff, read = recordsLeg(cached.leg, view.table, cutoff));
+  const start = read.cutoff - days * DAY;
+  const restored = !read.leg.restored && view.restored.some((t) => t > start && t <= read.cutoff);
+  return restored ? { ...read, leg: { ...read.leg, restored: true } } : read;
 }
 
 export interface HistorySnapshot {
@@ -195,10 +200,8 @@ export class FundingHistoryCache {
   }
 
   /**
-   * Both legs at the snapshot cutoff when they have it. When both legs only hold
-   * evidence for the same OLDER cutoff (their refresh failed), the result is bound
-   * to that cutoff — stale, observation only. Legs on different cutoffs are never
-   * spliced: they are evaluated at the snapshot cutoff, where the older one is UNKNOWN.
+   * Both legs' records at the snapshot cutoff. A leg whose records stop at an
+   * older cutoff binds the pair to that cutoff: stale, observation only.
    */
   evaluate(pair: HistoryPairRequest, now: number): FundingHistoryResult | null {
     const snap = this.current;
@@ -206,13 +209,14 @@ export class FundingHistoryCache {
     const long = snap?.legs.get(legKey(pair.long));
     // A reader clock behind the snapshot has no window to evaluate.
     if (!snap || !short || !long || snap.cutoff > snapshotCutoff(now)) return null;
-    const a = carriedEvidence(short, pair.days, snap.cutoff);
-    const b = carriedEvidence(long, pair.days, snap.cutoff);
-    const cutoff = a.cutoff === b.cutoff && a.cutoff <= snap.cutoff ? a.cutoff : snap.cutoff;
+    let a = recordEvidence(short, pair.days, snap.cutoff);
+    let b = recordEvidence(long, pair.days, snap.cutoff);
+    const cutoff = Math.min(a.cutoff, b.cutoff);
+    if (a.cutoff !== cutoff) a = recordEvidence(short, pair.days, cutoff);
+    if (b.cutoff !== cutoff) b = recordEvidence(long, pair.days, cutoff);
     return evaluateFundingHistory({ snapshotId: snap.id, underlying: pair.underlying, cutoff, days: pair.days,
-      short: a.cutoff === cutoff ? a.leg : windowLeg(short, cutoff, pair.days),
-      long: b.cutoff === cutoff ? b.leg : windowLeg(long, cutoff, pair.days), now,
-      carry: { ...(a.cutoff === cutoff && a.carry ? { short: a.carry } : {}), ...(b.cutoff === cutoff && b.carry ? { long: b.carry } : {}) } });
+      short: a.leg, long: b.leg, now,
+      carry: { ...(a.carry ? { short: a.carry } : {}), ...(b.carry ? { long: b.carry } : {}) } });
   }
 
   /** Server-side history admission: the caller's snapshot must still be current, at the current cutoff, and eligible now. */

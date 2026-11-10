@@ -1,0 +1,1616 @@
+{
+ "snapshotCutoff": 1794326400000,
+ "savedAt": 1794327675644,
+ "legs": [
+  {
+   "venue": "ASTER",
+   "contractId": "BTCUSDT",
+   "windows": {
+    "7": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.00184349",
+     "annualized": "0.096124835714285714",
+     "reasons": [],
+     "verifiedAt": 1794326464554
+    },
+    "30": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.00675921",
+     "annualized": "0.082237055",
+     "reasons": [],
+     "verifiedAt": 1794326464554
+    },
+    "90": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.01631961",
+     "annualized": "0.066185085",
+     "reasons": [],
+     "verifiedAt": 1794326464554
+    },
+    "180": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.02926552",
+     "annualized": "0.059343971111111111",
+     "reasons": [],
+     "verifiedAt": 1794326464554
+    },
+    "365": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.03949612",
+     "annualized": "0.03949612",
+     "reasons": [],
+     "verifiedAt": 1794326464554
+    }
+   }
+  },
+  {
+   "venue": "ASTER",
+   "contractId": "DOGEUSDT",
+   "windows": {
+    "7": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.00138495",
+     "annualized": "0.07221525",
+     "reasons": [],
+     "verifiedAt": 1794326469521
+    },
+    "30": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.00527516",
+     "annualized": "0.064181113333333333",
+     "reasons": [],
+     "verifiedAt": 1794326469521
+    },
+    "90": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.01703072",
+     "annualized": "0.069069031111111111",
+     "reasons": [],
+     "verifiedAt": 1794326469521
+    },
+    "180": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.03117674",
+     "annualized": "0.063219500555555556",
+     "reasons": [],
+     "verifiedAt": 1794326469521
+    },
+    "365": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.04802701",
+     "annualized": "0.04802701",
+     "reasons": [],
+     "verifiedAt": 1794326469521
+    }
+   }
+  },
+  {
+   "venue": "ASTER",
+   "contractId": "ETHUSDT",
+   "windows": {
+    "7": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.00129486",
+     "annualized": "0.0675177",
+     "reasons": [],
+     "verifiedAt": 1794326474509
+    },
+    "30": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.0050041",
+     "annualized": "0.060883216666666667",
+     "reasons": [],
+     "verifiedAt": 1794326474509
+    },
+    "90": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.01560981",
+     "annualized": "0.063306451666666667",
+     "reasons": [],
+     "verifiedAt": 1794326474509
+    },
+    "180": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.02444576",
+     "annualized": "0.049570568888888889",
+     "reasons": [],
+     "verifiedAt": 1794326474509
+    },
+    "365": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.04229111",
+     "annualized": "0.04229111",
+     "reasons": [],
+     "verifiedAt": 1794326474509
+    }
+   }
+  },
+  {
+   "venue": "ASTER",
+   "contractId": "SOLUSDT",
+   "windows": {
+    "7": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.00154713",
+     "annualized": "0.080671778571428571",
+     "reasons": [],
+     "verifiedAt": 1794326479513
+    },
+    "30": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.00596244",
+     "annualized": "0.07254302",
+     "reasons": [],
+     "verifiedAt": 1794326479513
+    },
+    "90": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.01229929",
+     "annualized": "0.049880453888888889",
+     "reasons": [],
+     "verifiedAt": 1794326479513
+    },
+    "180": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.01520429",
+     "annualized": "0.030830921388888889",
+     "reasons": [],
+     "verifiedAt": 1794326479513
+    },
+    "365": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.00660459",
+     "annualized": "0.00660459",
+     "reasons": [],
+     "verifiedAt": 1794326479513
+    }
+   }
+  },
+  {
+   "venue": "ASTER",
+   "contractId": "XRPUSDT",
+   "windows": {
+    "7": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.00174267",
+     "annualized": "0.090867792857142857",
+     "reasons": [],
+     "verifiedAt": 1794326484504
+    },
+    "30": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.00673936",
+     "annualized": "0.081995546666666667",
+     "reasons": [],
+     "verifiedAt": 1794326484504
+    },
+    "90": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.0162984",
+     "annualized": "0.066099066666666667",
+     "reasons": [],
+     "verifiedAt": 1794326484504
+    },
+    "180": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.02440727",
+     "annualized": "0.049492519722222222",
+     "reasons": [],
+     "verifiedAt": 1794326484504
+    },
+    "365": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.02581159",
+     "annualized": "0.02581159",
+     "reasons": [],
+     "verifiedAt": 1794326484504
+    }
+   }
+  },
+  {
+   "venue": "BINANCE",
+   "contractId": "BTCUSDT",
+   "windows": {
+    "7": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.00157262",
+     "annualized": "0.0820009",
+     "reasons": [],
+     "verifiedAt": 1794326461446
+    },
+    "30": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.00584041",
+     "annualized": "0.071058321666666667",
+     "reasons": [],
+     "verifiedAt": 1794326461446
+    },
+    "90": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.01528134",
+     "annualized": "0.061974323333333333",
+     "reasons": [],
+     "verifiedAt": 1794326461446
+    },
+    "180": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.02729978",
+     "annualized": "0.055357887222222222",
+     "reasons": [],
+     "verifiedAt": 1794326461446
+    },
+    "365": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.03530905",
+     "annualized": "0.03530905",
+     "reasons": [],
+     "verifiedAt": 1794326461446
+    }
+   }
+  },
+  {
+   "venue": "BINANCE",
+   "contractId": "DOGEUSDT",
+   "windows": {
+    "7": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.00129596",
+     "annualized": "0.067575057142857143",
+     "reasons": [],
+     "verifiedAt": 1794326463654
+    },
+    "30": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.00447206",
+     "annualized": "0.054410063333333333",
+     "reasons": [],
+     "verifiedAt": 1794326463654
+    },
+    "90": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.01599342",
+     "annualized": "0.064862203333333333",
+     "reasons": [],
+     "verifiedAt": 1794326463654
+    },
+    "180": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.0252906",
+     "annualized": "0.051283716666666667",
+     "reasons": [],
+     "verifiedAt": 1794326463654
+    },
+    "365": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.03164175",
+     "annualized": "0.03164175",
+     "reasons": [],
+     "verifiedAt": 1794326463654
+    }
+   }
+  },
+  {
+   "venue": "BINANCE",
+   "contractId": "ETHUSDT",
+   "windows": {
+    "7": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.00100432",
+     "annualized": "0.052368114285714286",
+     "reasons": [],
+     "verifiedAt": 1794326464856
+    },
+    "30": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.00349573",
+     "annualized": "0.042531381666666667",
+     "reasons": [],
+     "verifiedAt": 1794326464856
+    },
+    "90": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.01151835",
+     "annualized": "0.046713308333333333",
+     "reasons": [],
+     "verifiedAt": 1794326464856
+    },
+    "180": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.01941055",
+     "annualized": "0.039360281944444444",
+     "reasons": [],
+     "verifiedAt": 1794326464856
+    },
+    "365": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.02470587",
+     "annualized": "0.02470587",
+     "reasons": [],
+     "verifiedAt": 1794326464856
+    }
+   }
+  },
+  {
+   "venue": "BINANCE",
+   "contractId": "SOLUSDT",
+   "windows": {
+    "7": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.00117539",
+     "annualized": "0.061288192857142857",
+     "reasons": [],
+     "verifiedAt": 1794326466470
+    },
+    "30": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.00483467",
+     "annualized": "0.058821818333333333",
+     "reasons": [],
+     "verifiedAt": 1794326466470
+    },
+    "90": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.01024258",
+     "annualized": "0.041539352222222222",
+     "reasons": [],
+     "verifiedAt": 1794326466470
+    },
+    "180": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.00952048",
+     "annualized": "0.019305417777777778",
+     "reasons": [],
+     "verifiedAt": 1794326466470
+    },
+    "365": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "-0.0003495",
+     "annualized": "-0.0003495",
+     "reasons": [],
+     "verifiedAt": 1794326466470
+    }
+   }
+  },
+  {
+   "venue": "BINANCE",
+   "contractId": "XRPUSDT",
+   "windows": {
+    "7": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.00179378",
+     "annualized": "0.093532814285714286",
+     "reasons": [],
+     "verifiedAt": 1794326468028
+    },
+    "30": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.00547124",
+     "annualized": "0.066566753333333333",
+     "reasons": [],
+     "verifiedAt": 1794326468028
+    },
+    "90": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.01228279",
+     "annualized": "0.049813537222222222",
+     "reasons": [],
+     "verifiedAt": 1794326468028
+    },
+    "180": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.01118416",
+     "annualized": "0.022678991111111111",
+     "reasons": [],
+     "verifiedAt": 1794326468028
+    },
+    "365": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.00362166",
+     "annualized": "0.00362166",
+     "reasons": [],
+     "verifiedAt": 1794326468028
+    }
+   }
+  },
+  {
+   "venue": "BYBIT",
+   "contractId": "BTCUSDT",
+   "windows": {
+    "7": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.00147943",
+     "annualized": "0.077141707142857143",
+     "reasons": [],
+     "verifiedAt": 1794326462435
+    },
+    "30": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.00543111",
+     "annualized": "0.066078505",
+     "reasons": [],
+     "verifiedAt": 1794326462435
+    },
+    "90": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.01328401",
+     "annualized": "0.053874040555555556",
+     "reasons": [],
+     "verifiedAt": 1794326462435
+    },
+    "180": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.0213224",
+     "annualized": "0.043237088888888889",
+     "reasons": [],
+     "verifiedAt": 1794326462435
+    },
+    "365": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.02845645",
+     "annualized": "0.02845645",
+     "reasons": [],
+     "verifiedAt": 1794326462435
+    }
+   }
+  },
+  {
+   "venue": "BYBIT",
+   "contractId": "DOGEUSDT",
+   "windows": {
+    "7": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.00019857",
+     "annualized": "0.010354007142857143",
+     "reasons": [],
+     "verifiedAt": 1794326465045
+    },
+    "30": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.00092979",
+     "annualized": "0.011312445",
+     "reasons": [],
+     "verifiedAt": 1794326465045
+    },
+    "90": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.00836644",
+     "annualized": "0.033930562222222222",
+     "reasons": [],
+     "verifiedAt": 1794326465045
+    },
+    "180": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.01617263",
+     "annualized": "0.032794499722222222",
+     "reasons": [],
+     "verifiedAt": 1794326465045
+    },
+    "365": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.02632156",
+     "annualized": "0.02632156",
+     "reasons": [],
+     "verifiedAt": 1794326465045
+    }
+   }
+  },
+  {
+   "venue": "BYBIT",
+   "contractId": "ETHUSDT",
+   "windows": {
+    "7": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.00095155",
+     "annualized": "0.049616535714285714",
+     "reasons": [],
+     "verifiedAt": 1794326467881
+    },
+    "30": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.00299152",
+     "annualized": "0.036396826666666667",
+     "reasons": [],
+     "verifiedAt": 1794326467881
+    },
+    "90": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.01048048",
+     "annualized": "0.042504168888888889",
+     "reasons": [],
+     "verifiedAt": 1794326467881
+    },
+    "180": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.01693506",
+     "annualized": "0.034340538333333333",
+     "reasons": [],
+     "verifiedAt": 1794326467881
+    },
+    "365": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.02500582",
+     "annualized": "0.02500582",
+     "reasons": [],
+     "verifiedAt": 1794326467881
+    }
+   }
+  },
+  {
+   "venue": "BYBIT",
+   "contractId": "SOLUSDT",
+   "windows": {
+    "7": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.00093132",
+     "annualized": "0.048561685714285714",
+     "reasons": [],
+     "verifiedAt": 1794326470186
+    },
+    "30": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.00322617",
+     "annualized": "0.039251735",
+     "reasons": [],
+     "verifiedAt": 1794326470186
+    },
+    "90": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.00722797",
+     "annualized": "0.029313433888888889",
+     "reasons": [],
+     "verifiedAt": 1794326470186
+    },
+    "180": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.00795148",
+     "annualized": "0.016123834444444444",
+     "reasons": [],
+     "verifiedAt": 1794326470186
+    },
+    "365": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.00367894",
+     "annualized": "0.00367894",
+     "reasons": [],
+     "verifiedAt": 1794326470186
+    }
+   }
+  },
+  {
+   "venue": "BYBIT",
+   "contractId": "XRPUSDT",
+   "windows": {
+    "7": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.00100481",
+     "annualized": "0.052393664285714286",
+     "reasons": [],
+     "verifiedAt": 1794326472455
+    },
+    "30": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.00200658",
+     "annualized": "0.02441339",
+     "reasons": [],
+     "verifiedAt": 1794326472455
+    },
+    "90": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.00956905",
+     "annualized": "0.038807813888888889",
+     "reasons": [],
+     "verifiedAt": 1794326472455
+    },
+    "180": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.00880511",
+     "annualized": "0.017854806388888889",
+     "reasons": [],
+     "verifiedAt": 1794326472455
+    },
+    "365": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.01228713",
+     "annualized": "0.01228713",
+     "reasons": [],
+     "verifiedAt": 1794326472455
+    }
+   }
+  },
+  {
+   "venue": "GATE",
+   "contractId": "BTC_USDT",
+   "windows": {
+    "7": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.001532",
+     "annualized": "0.079882857142857143",
+     "reasons": [],
+     "verifiedAt": 1794326472337
+    },
+    "30": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.005598",
+     "annualized": "0.068109",
+     "reasons": [],
+     "verifiedAt": 1794326472337
+    },
+    "90": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.011936",
+     "annualized": "0.048407111111111111",
+     "reasons": [],
+     "verifiedAt": 1794326472337
+    },
+    "180": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.020569",
+     "annualized": "0.041709361111111111",
+     "reasons": [],
+     "verifiedAt": 1794326472337
+    },
+    "365": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.023782",
+     "annualized": "0.023782",
+     "reasons": [],
+     "verifiedAt": 1794326472337
+    }
+   }
+  },
+  {
+   "venue": "GATE",
+   "contractId": "DOGE_USDT",
+   "windows": {
+    "7": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.001395",
+     "annualized": "0.072739285714285714",
+     "reasons": [],
+     "verifiedAt": 1794326485339
+    },
+    "30": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.004152",
+     "annualized": "0.050516",
+     "reasons": [],
+     "verifiedAt": 1794326485339
+    },
+    "90": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.012123",
+     "annualized": "0.0491655",
+     "reasons": [],
+     "verifiedAt": 1794326485339
+    },
+    "180": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.018421",
+     "annualized": "0.037353694444444444",
+     "reasons": [],
+     "verifiedAt": 1794326485339
+    },
+    "365": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.021802",
+     "annualized": "0.021802",
+     "reasons": [],
+     "verifiedAt": 1794326485339
+    }
+   }
+  },
+  {
+   "venue": "GATE",
+   "contractId": "ETH_USDT",
+   "windows": {
+    "7": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.000748",
+     "annualized": "0.039002857142857143",
+     "reasons": [],
+     "verifiedAt": 1794326498335
+    },
+    "30": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.003474",
+     "annualized": "0.042267",
+     "reasons": [],
+     "verifiedAt": 1794326498335
+    },
+    "90": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.009993",
+     "annualized": "0.040527166666666667",
+     "reasons": [],
+     "verifiedAt": 1794326498335
+    },
+    "180": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.015587",
+     "annualized": "0.031606972222222222",
+     "reasons": [],
+     "verifiedAt": 1794326498335
+    },
+    "365": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.017173",
+     "annualized": "0.017173",
+     "reasons": [],
+     "verifiedAt": 1794326498335
+    }
+   }
+  },
+  {
+   "venue": "GATE",
+   "contractId": "SOL_USDT",
+   "windows": {
+    "7": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.001416",
+     "annualized": "0.073834285714285714",
+     "reasons": [],
+     "verifiedAt": 1794326513358
+    },
+    "30": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.00333",
+     "annualized": "0.040515",
+     "reasons": [],
+     "verifiedAt": 1794326513358
+    },
+    "90": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.005917",
+     "annualized": "0.023996722222222222",
+     "reasons": [],
+     "verifiedAt": 1794326513358
+    },
+    "180": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.005905",
+     "annualized": "0.011974027777777778",
+     "reasons": [],
+     "verifiedAt": 1794326513358
+    },
+    "365": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "-0.001779",
+     "annualized": "-0.001779",
+     "reasons": [],
+     "verifiedAt": 1794326513358
+    }
+   }
+  },
+  {
+   "venue": "GATE",
+   "contractId": "XRP_USDT",
+   "windows": {
+    "7": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.001635",
+     "annualized": "0.085253571428571429",
+     "reasons": [],
+     "verifiedAt": 1794327072381
+    },
+    "30": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.004388",
+     "annualized": "0.053387333333333333",
+     "reasons": [],
+     "verifiedAt": 1794327072381
+    },
+    "90": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.013299",
+     "annualized": "0.053934833333333333",
+     "reasons": [],
+     "verifiedAt": 1794327072381
+    },
+    "180": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.016148",
+     "annualized": "0.032744555555555556",
+     "reasons": [],
+     "verifiedAt": 1794327072381
+    },
+    "365": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.017334",
+     "annualized": "0.017334",
+     "reasons": [],
+     "verifiedAt": 1794327072381
+    }
+   }
+  },
+  {
+   "venue": "HYPERLIQUID",
+   "contractId": "BTC",
+   "windows": {
+    "7": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.00195698",
+     "annualized": "0.102042528571428571",
+     "reasons": [],
+     "verifiedAt": 1794326473210
+    },
+    "30": {
+     "cutoff": 1794322800000,
+     "coverage": "complete",
+     "total": "0.0079747726",
+     "annualized": "0.097026399966666667",
+     "reasons": [],
+     "verifiedAt": 1794327675474
+    },
+    "90": {
+     "cutoff": 1794322800000,
+     "coverage": "complete",
+     "total": "0.0226886688",
+     "annualized": "0.0920151568",
+     "reasons": [],
+     "verifiedAt": 1794327675474
+    },
+    "180": {
+     "cutoff": 1794322800000,
+     "coverage": "complete",
+     "total": "0.0387038449",
+     "annualized": "0.078482796602777778",
+     "reasons": [],
+     "verifiedAt": 1794327675474
+    },
+    "365": {
+     "cutoff": 1794322800000,
+     "coverage": "complete",
+     "total": "0.0581773701",
+     "annualized": "0.0581773701",
+     "reasons": [],
+     "verifiedAt": 1794327675474
+    }
+   }
+  },
+  {
+   "venue": "HYPERLIQUID",
+   "contractId": "DOGE",
+   "windows": {
+    "7": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.0007961356",
+     "annualized": "0.041512784857142857",
+     "reasons": [],
+     "verifiedAt": 1794327115313
+    },
+    "30": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.0061811338",
+     "annualized": "0.075203794566666667",
+     "reasons": [],
+     "verifiedAt": 1794327115313
+    },
+    "90": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.0283178346",
+     "annualized": "0.114844551433333333",
+     "reasons": [],
+     "verifiedAt": 1794327115313
+    },
+    "180": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.0407107619",
+     "annualized": "0.082552378297222222",
+     "reasons": [],
+     "verifiedAt": 1794327115313
+    },
+    "365": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.0621727004",
+     "annualized": "0.0621727004",
+     "reasons": [],
+     "verifiedAt": 1794327115313
+    }
+   }
+  },
+  {
+   "venue": "HYPERLIQUID",
+   "contractId": "ETH",
+   "windows": {
+    "7": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.0015010374",
+     "annualized": "0.078268378714285714",
+     "reasons": [],
+     "verifiedAt": 1794327170366
+    },
+    "30": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.0055910326",
+     "annualized": "0.068024229966666667",
+     "reasons": [],
+     "verifiedAt": 1794327170366
+    },
+    "90": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.0214441809",
+     "annualized": "0.086968066983333333",
+     "reasons": [],
+     "verifiedAt": 1794327170366
+    },
+    "180": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.0379541011",
+     "annualized": "0.076962482786111111",
+     "reasons": [],
+     "verifiedAt": 1794327170366
+    },
+    "365": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.0637272111",
+     "annualized": "0.0637272111",
+     "reasons": [],
+     "verifiedAt": 1794327170366
+    }
+   }
+  },
+  {
+   "venue": "HYPERLIQUID",
+   "contractId": "SOL",
+   "windows": {
+    "7": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.0006374823",
+     "annualized": "0.0332401485",
+     "reasons": [],
+     "verifiedAt": 1794327225416
+    },
+    "30": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.0049992072",
+     "annualized": "0.0608236876",
+     "reasons": [],
+     "verifiedAt": 1794327225416
+    },
+    "90": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.0181409732",
+     "annualized": "0.073571724644444444",
+     "reasons": [],
+     "verifiedAt": 1794327225416
+    },
+    "180": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.024640214",
+     "annualized": "0.049964878388888889",
+     "reasons": [],
+     "verifiedAt": 1794327225416
+    },
+    "365": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.0099955091",
+     "annualized": "0.0099955091",
+     "reasons": [],
+     "verifiedAt": 1794327225416
+    }
+   }
+  },
+  {
+   "venue": "HYPERLIQUID",
+   "contractId": "XRP",
+   "windows": {
+    "7": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.0011805517",
+     "annualized": "0.061557338642857143",
+     "reasons": [],
+     "verifiedAt": 1794327280439
+    },
+    "30": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.0063233558",
+     "annualized": "0.076934162233333333",
+     "reasons": [],
+     "verifiedAt": 1794327280439
+    },
+    "90": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.0252612248",
+     "annualized": "0.102448300577777778",
+     "reasons": [],
+     "verifiedAt": 1794327280439
+    },
+    "180": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.0291531684",
+     "annualized": "0.059116147033333333",
+     "reasons": [],
+     "verifiedAt": 1794327280439
+    },
+    "365": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.0348048333",
+     "annualized": "0.0348048333",
+     "reasons": [],
+     "verifiedAt": 1794327280439
+    }
+   }
+  },
+  {
+   "venue": "LIGHTER",
+   "contractId": "BTC",
+   "windows": {
+    "7": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.002016",
+     "annualized": "0.10512",
+     "reasons": [],
+     "verifiedAt": 1794327105740
+    },
+    "30": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.007862",
+     "annualized": "0.095654333333333333",
+     "reasons": [],
+     "verifiedAt": 1794327105740
+    },
+    "90": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.021098",
+     "annualized": "0.085564111111111111",
+     "reasons": [],
+     "verifiedAt": 1794327105740
+    },
+    "180": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.031304",
+     "annualized": "0.063477555555555556",
+     "reasons": [],
+     "verifiedAt": 1794327105740
+    },
+    "365": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.049296",
+     "annualized": "0.049296",
+     "reasons": [],
+     "verifiedAt": 1794327105740
+    }
+   }
+  },
+  {
+   "venue": "LIGHTER",
+   "contractId": "DOGE",
+   "windows": {
+    "7": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.001762",
+     "annualized": "0.091875714285714286",
+     "reasons": [],
+     "verifiedAt": 1794327141561
+    },
+    "30": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.007732",
+     "annualized": "0.094072666666666667",
+     "reasons": [],
+     "verifiedAt": 1794327141561
+    },
+    "90": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.024741",
+     "annualized": "0.1003385",
+     "reasons": [],
+     "verifiedAt": 1794327141561
+    },
+    "180": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.047502",
+     "annualized": "0.0963235",
+     "reasons": [],
+     "verifiedAt": 1794327141561
+    },
+    "365": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.079974",
+     "annualized": "0.079974",
+     "reasons": [],
+     "verifiedAt": 1794327141561
+    }
+   }
+  },
+  {
+   "venue": "LIGHTER",
+   "contractId": "ETH",
+   "windows": {
+    "7": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.001832",
+     "annualized": "0.095525714285714286",
+     "reasons": [],
+     "verifiedAt": 1794327177734
+    },
+    "30": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.005911",
+     "annualized": "0.071917166666666667",
+     "reasons": [],
+     "verifiedAt": 1794327177734
+    },
+    "90": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.017866",
+     "annualized": "0.072456555555555556",
+     "reasons": [],
+     "verifiedAt": 1794327177734
+    },
+    "180": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.032914",
+     "annualized": "0.066742277777777778",
+     "reasons": [],
+     "verifiedAt": 1794327177734
+    },
+    "365": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.054421",
+     "annualized": "0.054421",
+     "reasons": [],
+     "verifiedAt": 1794327177734
+    }
+   }
+  },
+  {
+   "venue": "LIGHTER",
+   "contractId": "SOL",
+   "windows": {
+    "7": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.001268",
+     "annualized": "0.066117142857142857",
+     "reasons": [],
+     "verifiedAt": 1794327213773
+    },
+    "30": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.006672",
+     "annualized": "0.081176",
+     "reasons": [],
+     "verifiedAt": 1794327213773
+    },
+    "90": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.013594",
+     "annualized": "0.055131222222222222",
+     "reasons": [],
+     "verifiedAt": 1794327213773
+    },
+    "180": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.018125",
+     "annualized": "0.036753472222222222",
+     "reasons": [],
+     "verifiedAt": 1794327213773
+    },
+    "365": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.005007",
+     "annualized": "0.005007",
+     "reasons": [],
+     "verifiedAt": 1794327213773
+    }
+   }
+  },
+  {
+   "venue": "LIGHTER",
+   "contractId": "XRP",
+   "windows": {
+    "7": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.00164",
+     "annualized": "0.085514285714285714",
+     "reasons": [],
+     "verifiedAt": 1794327250581
+    },
+    "30": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.004801",
+     "annualized": "0.058412166666666667",
+     "reasons": [],
+     "verifiedAt": 1794327250581
+    },
+    "90": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.013539",
+     "annualized": "0.054908166666666667",
+     "reasons": [],
+     "verifiedAt": 1794327250581
+    },
+    "180": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.027097",
+     "annualized": "0.054946694444444444",
+     "reasons": [],
+     "verifiedAt": 1794327250581
+    },
+    "365": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.02892",
+     "annualized": "0.02892",
+     "reasons": [],
+     "verifiedAt": 1794327250581
+    }
+   }
+  },
+  {
+   "venue": "OKX",
+   "contractId": "BTC-USDT-SWAP",
+   "windows": {
+    "7": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.0012894125842581",
+     "annualized": "0.067233656179172357",
+     "reasons": [],
+     "verifiedAt": 1794326464659
+    },
+    "30": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.0060159478344789",
+     "annualized": "0.07319403198615995",
+     "reasons": [],
+     "verifiedAt": 1794326464659
+    },
+    "90": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.0153814071549377",
+     "annualized": "0.062380151239469561",
+     "reasons": [],
+     "verifiedAt": 1794326464659
+    },
+    "180": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.0246942206648637",
+     "annualized": "0.050074391903751392",
+     "reasons": [],
+     "verifiedAt": 1794326464659
+    },
+    "365": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.0368017070977559",
+     "annualized": "0.0368017070977559",
+     "reasons": [],
+     "verifiedAt": 1794326464659
+    }
+   }
+  },
+  {
+   "venue": "OKX",
+   "contractId": "DOGE-USDT-SWAP",
+   "windows": {
+    "7": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.0011681828765502",
+     "annualized": "0.060912392848689",
+     "reasons": [],
+     "verifiedAt": 1794326470029
+    },
+    "30": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.0046509446438242",
+     "annualized": "0.056586493166527767",
+     "reasons": [],
+     "verifiedAt": 1794326470029
+    },
+    "90": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.0166353456189751",
+     "annualized": "0.067465568343621239",
+     "reasons": [],
+     "verifiedAt": 1794326470029
+    },
+    "180": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.0294359925333651",
+     "annualized": "0.059689651525990342",
+     "reasons": [],
+     "verifiedAt": 1794326470029
+    },
+    "365": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.0418684454067928",
+     "annualized": "0.0418684454067928",
+     "reasons": [],
+     "verifiedAt": 1794326470029
+    }
+   }
+  },
+  {
+   "venue": "OKX",
+   "contractId": "ETH-USDT-SWAP",
+   "windows": {
+    "7": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.0006999824348815",
+     "annualized": "0.036499084104535357",
+     "reasons": [],
+     "verifiedAt": 1794326474169
+    },
+    "30": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.0036011839688748",
+     "annualized": "0.0438144049546434",
+     "reasons": [],
+     "verifiedAt": 1794326474169
+    },
+    "90": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.012274997132927",
+     "annualized": "0.049781932816870611",
+     "reasons": [],
+     "verifiedAt": 1794326474169
+    },
+    "180": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.018072610484198",
+     "annualized": "0.036647237926290389",
+     "reasons": [],
+     "verifiedAt": 1794326474169
+    },
+    "365": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.0244782663983556",
+     "annualized": "0.0244782663983556",
+     "reasons": [],
+     "verifiedAt": 1794326474169
+    }
+   }
+  },
+  {
+   "venue": "OKX",
+   "contractId": "SOL-USDT-SWAP",
+   "windows": {
+    "7": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.001094900429532",
+     "annualized": "0.05709123668274",
+     "reasons": [],
+     "verifiedAt": 1794326478686
+    },
+    "30": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.0042257624621433",
+     "annualized": "0.05141344328941015",
+     "reasons": [],
+     "verifiedAt": 1794326478686
+    },
+    "90": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.0091583680304605",
+     "annualized": "0.037142270345756472",
+     "reasons": [],
+     "verifiedAt": 1794326478686
+    },
+    "180": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.0117031782705353",
+     "annualized": "0.023731444826363247",
+     "reasons": [],
+     "verifiedAt": 1794326478686
+    },
+    "365": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.0051060104785891",
+     "annualized": "0.0051060104785891",
+     "reasons": [],
+     "verifiedAt": 1794326478686
+    }
+   }
+  },
+  {
+   "venue": "OKX",
+   "contractId": "XRP-USDT-SWAP",
+   "windows": {
+    "7": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.0012726197476395",
+     "annualized": "0.066358029698345357",
+     "reasons": [],
+     "verifiedAt": 1794326483452
+    },
+    "30": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.0038627759027342",
+     "annualized": "0.046997106816599433",
+     "reasons": [],
+     "verifiedAt": 1794326483452
+    },
+    "90": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.0138179879060718",
+     "annualized": "0.056039617619068967",
+     "reasons": [],
+     "verifiedAt": 1794326483452
+    },
+    "180": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.016656213615941",
+     "annualized": "0.033775099832324806",
+     "reasons": [],
+     "verifiedAt": 1794326483452
+    },
+    "365": {
+     "cutoff": 1794326400000,
+     "coverage": "complete",
+     "total": "0.0201012142275779",
+     "annualized": "0.0201012142275779",
+     "reasons": [],
+     "verifiedAt": 1794326483452
+    }
+   }
+  }
+ ]
+}

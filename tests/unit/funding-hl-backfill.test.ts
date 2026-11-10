@@ -27,7 +27,7 @@ it('resumes interrupted pages across rounds until both contracts cover all five 
   }
 });
 
-it.each(['timeout', 'rate-limited'] as const)('preserves old long-window evidence through %s while recent windows reach the new cutoff, then recovers', async (failure) => {
+it.each(['timeout', 'rate-limited'] as const)('keeps long windows at the new cutoff from older records through %s, then recovers', async (failure) => {
   const w = hlBackfillWorld();
   for (let i = 0; i < 6; i += 1) await run(w.services);
   const old = w.result('BTC', 365)!;
@@ -39,8 +39,10 @@ it.each(['timeout', 'rate-limited'] as const)('preserves old long-window evidenc
   for (const coin of ['BTC', 'ETH']) {
     expect(w.result(coin, 7)).toMatchObject({ cutoff, coverage: 'complete', historyEligible: true });
   }
-  expect(w.result('BTC', 365)).toMatchObject({ cutoff: old.cutoff, coverage: 'complete', historyEligible: false,
-    short: { verifiedAt: old.short.verifiedAt, lastAttempt: { outcome: 'error', reason: failure } } });
+  // The old read's records prove the year; the new recent read proves its end.
+  expect(w.result('BTC', 365)).toMatchObject({ cutoff, coverage: 'complete', historyEligible: true,
+    short: { lastAttempt: { outcome: 'error', reason: failure } } });
+  expect(w.result('BTC', 365)!.short.verifiedAt).toBeGreaterThan(old.short.verifiedAt!);
   w.control.failure = null;
   // Finish any pinned old-cutoff jobs, then both new-cutoff years within the same quota.
   for (let i = 0; i < 12; i += 1) {
