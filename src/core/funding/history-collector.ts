@@ -15,11 +15,14 @@ import {
   type HistoryStopReason,
   type HistoryVenueReport,
 } from './history-cache';
-import { lastSettlement, nextSettlement, snapshotCutoff, type FundingHistoryLeg, type FundingRuleSegment } from './history';
+import { snapshotCutoff, type FundingHistoryLeg, type FundingRuleSegment } from './history';
+import { legDue, type SettlementHint } from './history-due';
 import { collectLeg, placeholder, RoundStop, safeHistoryErrorDetail, withTimeout, type CollectionProgress } from './history-collection';
 import { inferFundingCadence } from './cadence-inference';
 import { mergeHistoryLeg as merge, retainHistoryLeg } from './history-merge';
 import { backfillStallTracker } from './history-stall';
+
+export { legDue, type SettlementHint } from './history-due';
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
@@ -185,39 +188,6 @@ function makeCall(state: RoundState, venue: string, budget: HistoryBudget, rando
   };
 }
 
-
-/** A venue's own word on a leg's settlement timing, from its current-rate feed. */
-export interface SettlementHint { intervalHours: number; nextAt: number | null }
-
-/**
- * Whether a leg needs a read this round. Not due: read at this cutoff already,
- * or nothing has settled since its read — then `carried` proves the read still
- * covers this cutoff. Due: never read, restored, a failed or partial attempt,
- * a read missing the settlement due at its cutoff, an unknown cadence, or a
- * settlement by its cadence or its venue's feed since. `resumes`: the leg has an
- * unfinished staged backfill, which continues by itself, so its failure alone
- * does not repeat a recent read already made at this cutoff.
- */
-export function legDue(prior: CachedHistoryLeg | undefined, cutoff: number, hint: SettlementHint | null, now: number,
-  resumes = false): { due: true } | { due: false; carried?: NonNullable<CachedHistoryLeg['carried']> } {
-  const leg = prior?.leg;
-  if (!prior || !leg || leg.restored || leg.verifiedAt === null) return { due: true };
-  if (leg.lastAttempt?.outcome !== 'success' && !(resumes && prior.cutoff >= cutoff)) return { due: true };
-  // The venue had not posted the settlement at the read's cutoff yet: read until it shows.
-  const last = lastSettlement(leg, prior.cutoff);
-  if (last !== null && !leg.events.some((event) => event.settledAt === last && event.kind === 'regular')) return { due: true };
-  if (prior.cutoff >= cutoff) return { due: false };
-  const byRule = nextSettlement(leg, prior.cutoff);
-  if (byRule === null) return { due: true };
-  const feedNext = hint?.nextAt != null && hint.nextAt > prior.cutoff ? hint.nextAt : null;
-  // The feed's last settlement, when it is after the read: the cadence changed under it.
-  if (feedNext !== null && feedNext - hint!.intervalHours * 60 * MINUTE > prior.cutoff) return { due: true };
-  const next = Math.min(byRule, feedNext ?? Infinity);
-  if (next <= cutoff) return { due: true };
-  return { due: false, carried: { from: prior.cutoff, cutoff, next, at: now,
-    evidence: `next-settlement-v1;rule=${byRule}${feedNext !== null ? `;feed=${feedNext}/${hint!.intervalHours}h` : ''}` } };
-}
-
 function failedReport(startedAt: number, reason: NonNullable<HistoryRoundReport['reason']>): HistoryRoundReport {
   return { startedAt, finishedAt: Date.now(), cutoff: snapshotCutoff(startedAt), outcome: 'failed', reason, requests: 0, venues: {} };
 }
@@ -273,7 +243,7 @@ export function createFundingHistoryRefresher(deps: FundingHistoryRefresherDeps)
       if (sources.has(key.venue)) byVenue.set(key.venue, [...(byVenue.get(key.venue) ?? []), key]);
       else next.set(legKey(key), merge(prior?.get(legKey(key)), placeholder(key, undefined), cutoff, startedAt, 'no-history-source'));
     }
-    await Promise.all([...byVenue].map(async ([venue, queue]) => {
+    const backfills = await Promise.all([...byVenue].map(async ([venue, queue]) => {
       const tally: VenueState = { requests: 0, legs: queue.length, refreshed: 0, stopped: null, left: budget.venueRequests, nextAt: 0 };
       state.venues.set(venue, tally);
       const source = sources.get(venue)!;
@@ -325,13 +295,20 @@ export function createFundingHistoryRefresher(deps: FundingHistoryRefresherDeps)
         };
         await Promise.all(Array.from({ length: budget.venueConcurrency }, worker));
       };
-      if (source.staged) {
-        await workers(pending.filter(isDue), true);
-        // Due legs start a new job above; a job left unfinished by an earlier round continues.
-        await workers(pending.filter((key) => isDue(key) || progress.get(legKey(key))?.done === false)
-          .sort((a, b) => (backfilled.get(legKey(a)) ?? 0) - (backfilled.get(legKey(b)) ?? 0)));
-      } else await workers(pending.filter(isDue));
+      if (!source.staged) return workers(pending.filter(isDue));
+      await workers(pending.filter(isDue), true);
+      // Due legs start a new job above; a job left unfinished by an earlier round continues.
+      return () => workers(pending.filter((key) => isDue(key) || progress.get(legKey(key))?.done === false)
+        .sort((a, b) => (backfilled.get(legKey(a)) ?? 0) - (backfilled.get(legKey(b)) ?? 0)));
     }));
+    // A new cutoff publishes once every due leg is read, not after minutes of backfill: until then
+    // every pair is bound to the previous hour. Long windows still wait for their backfill below.
+    const prev = deps.cache.snapshot();
+    if (backfills.some(Boolean) && (!prev || prev.restored || prev.cutoff < cutoff)) {
+      snapshotSeq += 1;
+      deps.cache.publish({ id: `fh-${cutoff}-${startedAt}-${snapshotSeq}`, cutoff, publishedAt: Date.now(), legs: new Map(next) });
+    }
+    await Promise.all(backfills.map((backfill) => backfill?.()));
     const venues = Object.fromEntries([...state.venues].map(([venue, { left: _l, nextAt: _n, ...tally }]) => [venue, tally]));
     const before = deps.cache.snapshot();
     // No leg was attempted and none moved: keep the published snapshot (and the previews bound to it).

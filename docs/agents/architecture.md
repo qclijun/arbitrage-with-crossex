@@ -67,7 +67,10 @@ code allowed to mutate state or call venue-mutating endpoints.
   when a settlement is due since its last read (`legDue`, by its cadence and
   its venue feed's next settlement time) or that read failed; otherwise it
   carries the read to the new hour's cutoff (`CachedHistoryLeg.carried`), and a
-  round with nothing due keeps the published snapshot.
+  round with nothing due keeps the published snapshot. A round that moves the
+  cutoff publishes once its due reads land, then again after staged backfill. A
+  venue whose instrument read fails keeps its last read's listings, so its legs
+  stay in the snapshot.
   The history refresher also saves each round to `data/funding-history.sqlite`
   (`server/funding/history-store.ts`): a rebuildable cache outside the ledger's
   version, migrations and backups. A restart shows it at once as `restored` reads,

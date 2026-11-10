@@ -129,3 +129,21 @@ it('preserves conflicts from a returned recent page even when no new segment com
   expect(result.short.verifiedAt).toBe(old.get(coin)!.short.verifiedAt);
   expect(result.netTotal).toBeNull();
 });
+
+it('publishes a new hour as soon as its due reads land, before the round spends minutes on backfill', async () => {
+  const w = hlBackfillWorld();
+  for (let i = 0; i < 6; i += 1) await run(w.services);
+  const cutoff = snapshotCutoff(Date.now()) + H;
+  vi.setSystemTime(cutoff + 60_000);
+  const cache = w.services.funding.history;
+  const publish = cache.publish.bind(cache);
+  const published: Array<{ cutoff: number; report: boolean; fresh7d: boolean | undefined; calls: number }> = [];
+  vi.spyOn(cache, 'publish').mockImplementation((snapshot, report) => {
+    publish(snapshot, report);
+    if (snapshot) published.push({ cutoff: snapshot.cutoff, report: report !== undefined,
+      fresh7d: w.result('BTC', 7)?.historyEligible, calls: w.calls.length });
+  });
+  await run(w.services);
+  expect(published).toMatchObject([{ cutoff, report: false, fresh7d: true }, { cutoff, report: true, fresh7d: true }]);
+  expect(published[1]!.calls).toBeGreaterThan(published[0]!.calls);
+});

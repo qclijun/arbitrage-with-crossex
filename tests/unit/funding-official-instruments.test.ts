@@ -58,7 +58,7 @@ it('isolates a failed venue and never accepts a truncated or cyclic native catal
   expect(catalog.historyContext('BYBIT', 'BTCUSDT')).toBeNull();
 });
 
-it('keeps a venue\'s last read for history context when a later read fails, while discovery still names the failure', async () => {
+it('keeps a venue\'s last read when a later read fails, so its listings (and their history legs) stay', async () => {
   const okx = { code: '0', data: [
     { instId: 'BTC-USDT-SWAP', instType: 'SWAP', ctType: 'linear', settleCcy: 'USDT', ctValCcy: 'BTC', state: 'live', listTime: '1600000000000' },
   ] };
@@ -67,6 +67,7 @@ it('keeps a venue\'s last read for history context when a later read fails, whil
   await catalog.contracts();
   nock('https://www.okx.com').get('/api/v5/public/instruments').query(true).reply(500, {});
   const result = await catalog.contracts();
-  expect(result.rejected).toEqual([{ symbol: 'OKX_FUTURE_BTC_USDT', reason: 'native-source-failed' }]);
+  expect(result.listings.map((l) => l.contractId)).toEqual(['BTC-USDT-SWAP']);
+  expect(result.rejected).toEqual([]);
   expect(catalog.historyContext('OKX', 'BTC-USDT-SWAP')).toMatchObject({ listing: { at: 1_600_000_000_000 }, rules: [] });
 });

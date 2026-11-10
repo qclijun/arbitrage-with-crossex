@@ -7,8 +7,9 @@ import type { FundingHistoryLeg, FundingRuleSegment } from './history';
 export function createOfficialFundingCatalog(opts: { rules: () => Promise<FundingRuleSymbol[]>; read?: PublicRead }) {
   const read = opts.read ?? createOfficialPublicReader();
   let native: NativeFundingContract[] = [];
-  // Each venue's last successful read, for history context only: a failed read (often the shared
-  // public quota, busy with a history round) is not a delisting, and must not fail that round's legs.
+  // Each venue's last successful read: a failed read (often the shared public quota, busy with a
+  // history round) is not a delisting, so it neither drops the venue's listings (the refresher would
+  // drop their history legs with them) nor fails that round's legs. CrossEx rules still gate liveness.
   const lastRead = new Map<string, NativeFundingContract[]>();
   return {
     async contracts() {
@@ -17,8 +18,8 @@ export function createOfficialFundingCatalog(opts: { rules: () => Promise<Fundin
       const venues = [...new Set(rules.filter((r) => r.businessType === 'FUTURE' && r.state === 'live'
         && (r.delistTime === '0' || r.delistTime == null)).map((r) => r.exchangeType))];
       const results = await Promise.allSettled(venues.map((venue) => readOfficialInstruments(venue, read)));
-      native = results.flatMap((r) => r.status === 'fulfilled' ? r.value : []);
       results.forEach((r, i) => { if (r.status === 'fulfilled') lastRead.set(venues[i]!, r.value); });
+      native = venues.flatMap((venue) => lastRead.get(venue) ?? []);
       const discovery = mapFundingContracts(rules, native);
       for (const rejection of discovery.rejected) {
         const venue = rules.find((r) => r.symbol === rejection.symbol)?.exchangeType;

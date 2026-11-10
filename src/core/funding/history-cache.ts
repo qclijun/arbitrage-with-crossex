@@ -177,10 +177,10 @@ export class FundingHistoryCache {
     this.persistence = { ...this.persistence, ...change };
   }
 
-  /** Refresher only: swaps the whole snapshot at once, so no reader sees a half-built round. */
-  publish(snapshot: HistorySnapshot | null, report: HistoryRoundReport): void {
+  /** Refresher only: swaps the whole snapshot at once, so no reader sees a half-built round. No report: mid-round. */
+  publish(snapshot: HistorySnapshot | null, report?: HistoryRoundReport): void {
     if (snapshot) this.current = snapshot;
-    this.round = report;
+    if (report) this.round = report;
   }
 
   view(now: number): HistoryCacheView {
