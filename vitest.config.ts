@@ -13,6 +13,14 @@ export default defineConfig({
       },
       {
         test: {
+          name: 'sim',
+          environment: 'node',
+          include: ['tests/bench/**/*.sim.ts'],
+          testTimeout: 900_000,
+        },
+      },
+      {
+        test: {
           name: 'server',
           environment: 'node',
           include: ['tests/server/**/*.test.ts'],

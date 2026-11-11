@@ -41,7 +41,9 @@ it('re-estimates cadence across refreshes without confusing derived intervals wi
   expect(evaluate()).toMatchObject({ coverage: 'complete', short: { verifiedAt, cadence: { basis: 'inferred' },
     source: { reason: 'historical-policy-changed' } } });
   fail = false; revised = true;
-  vi.setSystemTime(T + 10 * H + 11 * 60_000); // the failed read is retried
+  vi.setSystemTime(T + 10 * H + 11 * 60_000); // the failed read is retried: its day does not reach the revision
+  await run(refresher);
+  vi.setSystemTime(T + 12 * H + 2 * 60_000); // the rolling review re-reads the week
   await run(refresher);
   expect(evaluate()).toMatchObject({ coverage: 'unknown', historyEligible: false,
     short: { conflicts: [expect.objectContaining({ settledAt: pivot })] } });

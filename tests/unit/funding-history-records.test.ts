@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { appendRead, EMPTY_RECORDS, recordsLeg, RECORD_RETENTION_MS, type LegRecords } from '../../src/core/funding/history-records';
+import { appendRead, EMPTY_RECORDS, missingSettlements, recordsFromReads, recordsLeg, RECORD_RETENTION_MS, type LegRecords } from '../../src/core/funding/history-records';
 import { recordEvidence } from '../../src/core/funding/history-cache';
 import { evaluateFundingLeg, type FundingHistoryLeg, type HistoryDays } from '../../src/core/funding/history';
 import { CUTOFF as C, NOW, historyLeg } from '../helpers/funding-ranking-fixture';
@@ -18,7 +18,7 @@ function slice(start: number, end: number, cutoff: number, at: number, leg = ful
 const fold = (reads: Array<{ cutoff: number; leg: FundingHistoryLeg }>) => reads.reduce<LegRecords>((t, r) => appendRead(t, r), EMPTY_RECORDS);
 const evaluate = (table: LegRecords, days: HistoryDays, cutoff = C) => {
   const read = recordsLeg(full, table, cutoff);
-  return evaluateFundingLeg(read.leg, read.cutoff, days, cutoff + 10 * M, read.carry);
+  return evaluateFundingLeg(read.leg, read.cutoff, days, cutoff + 10 * M);
 };
 
 describe('settlement records', () => {
@@ -63,19 +63,30 @@ describe('settlement records', () => {
     expect(evaluate(table, 365)).toMatchObject({ coverage: 'complete' });
   });
 
-  it('carries a leg to a later cutoff only while its rule puts no settlement in between', () => {
+  it('reaches a later cutoff only while its records confirm the newest settlement', () => {
     const table = fold([slice(C - 30 * D, C, C, C + M)]);
-    expect(recordsLeg(full, table, C + H)).toMatchObject({ cutoff: C + H, carry: { from: C, next: C + 8 * H } });
-    expect(evaluate(table, 30, C + H)).toMatchObject({ coverage: 'complete', fresh: true });
+    expect(recordsLeg(full, table, C + 3 * H)).toMatchObject({ cutoff: C + 3 * H,
+      leg: { settlementProof: { settledAt: C, confirmedAt: C + M } } });
+    expect(evaluate(table, 30, C + 3 * H)).toMatchObject({ coverage: 'complete', fresh: true });
+    // The 08:00 settlement is due and no read returned it: the leg stops at its newest read.
+    expect(recordsLeg(full, table, C + 8 * H)).toMatchObject({ cutoff: C, leg: { settlementProof: null } });
+    expect(evaluate(table, 30, C + 8 * H)).toMatchObject({ coverage: 'complete', fresh: false });
+    // A rule that reaches further still cannot prove a settlement the records do not hold.
     const stale = recordsLeg({ ...full, rules: [{ ...full.rules[0]!, until: C + 9 * H }] }, table, C + 8 * H);
-    expect(stale).toMatchObject({ cutoff: C });
-    expect(stale.carry).toBeUndefined();
+    expect(stale).toMatchObject({ cutoff: C, leg: { settlementProof: null } });
+  });
+
+  it('does not reach a cutoff on a record only a restored read returned', () => {
+    const read = slice(C - 30 * D, C, C, C + M);
+    const table = appendRead(EMPTY_RECORDS, { ...read, leg: { ...read.leg, restored: true } });
+    expect(recordsLeg(full, table, C)).toMatchObject({ cutoff: C, leg: { restored: true, settlementProof: null } });
+    expect(evaluate(table, 30, C)).toMatchObject({ coverage: 'complete', fresh: false });
   });
 
   it('marks only windows reaching restored records as restored', () => {
     const recent = slice(C - 7 * D, C, C, C + 2 * M).leg;
     const restored = { ...slice(C - 365 * D, C, C, C + M).leg, restored: true as const };
-    const cached = { cutoff: C, leg: recent, retained: [{ cutoff: C, leg: restored }] };
+    const cached = { cutoff: C, leg: recent, records: recordsFromReads([{ cutoff: C, leg: recent }, { cutoff: C, leg: restored }]) };
     expect(recordEvidence(cached, 7, C).leg.restored).toBeUndefined();
     expect(recordEvidence(cached, 90, C).leg.restored).toBe(true);
     expect(evaluateFundingLeg(recordEvidence(cached, 90, C).leg, C, 90, NOW)).toMatchObject({ coverage: 'complete', fresh: false });
@@ -88,3 +99,20 @@ describe('settlement records', () => {
   });
 });
 
+describe('missing settlements', () => {
+  const gap = C - 10 * D;
+  const table = fold([slice(C - 30 * D, C, C, C + M, historyLeg('BINANCE', 'BTCUSDT', () => '0.0001', { drop: gap }))]);
+
+  it('lists the expected settlements the records lack, only inside proven ranges, with their neighbours', () => {
+    expect(missingSettlements(table, full.rules)).toEqual([{ settledAt: gap, before: gap - 8 * H, after: gap + 8 * H }]);
+  });
+
+  it('follows the cadence segments: settlements a rule no longer expects are not missing', () => {
+    const fourHourly = [{ ...full.rules[0]!, until: C - 20 * D }, { from: C - 20 * D, until: C + H, everyHours: 4, anchor: 0, evidence: 'x' }];
+    const missing = missingSettlements(table, fourHourly).map((m) => m.settledAt);
+    expect(missing).toHaveLength(20 * 3 + 1);
+    expect(missing).toContain(gap);
+    expect(missing).toContain(C - 4 * H);
+    expect(missingSettlements(table, [])).toEqual([]);
+  });
+});

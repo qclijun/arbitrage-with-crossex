@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { recordsLeg } from '../../src/core/funding/history-records';
 import { FundingHistoryCache, legKey } from '../../src/core/funding/history-cache';
 import { createFundingHistoryRefresher } from '../../src/core/funding/history-collector';
 import { createOfficialHistorySources } from '../../src/core/funding/official-history';
@@ -30,10 +31,10 @@ it('collects a year of hourly Lighter BTC history as a bounded backfill and prov
   const { lighter, cache, refresher } = setup();
   const report = await run(refresher);
   expect(report.venues.LIGHTER).toMatchObject({ stopped: null });
-  // One order-book read, then one query per 30-day segment to stay below Lighter's 750-row page cap.
+  // One order-book read, then one query per 30-day segment (split at the 7-day window) below Lighter's 750-row page cap.
   expect(lighter.requests.filter((r) => r.includes('orderBooks'))).toHaveLength(1);
   const fundingRequests = lighter.requests.filter((r) => r.includes('fundings'));
-  expect(fundingRequests).toHaveLength(13);
+  expect(fundingRequests).toHaveLength(14);
   expect(fundingRequests.every((request) => {
     const url = new URL(request);
     return Number(url.searchParams.get('end_timestamp')) - Number(url.searchParams.get('start_timestamp'))
@@ -54,9 +55,9 @@ it('reads again only when the next hour settles, the recent pages first, inside 
   lighter.settle(CUTOFF + H);
   vi.setSystemTime(CUTOFF + H + 60_000);
   const report = await run(refresher);
-  // Evidence is never spliced across cutoffs, so the year is read again: one
-  // order-book read, both recent pages, then 12 backfill queries per leg.
-  expect(report.requests).toBe(27);
+  // Records span cutoffs, so only the new hour is read: one order-book read and
+  // each leg's page from a day before its newest record.
+  expect(report.requests).toBe(3);
   expect(lighter.requests.slice(before, before + 3).map((u) => new URL(u).searchParams.get('end_timestamp')))
     .toEqual([null, String((CUTOFF + H) / 1_000 + 1), String((CUTOFF + H) / 1_000 + 1)]);
 });
@@ -80,7 +81,8 @@ it('leaves windows a failed backfill page cannot prove short of complete, keepin
 it('ranks Lighter in all five windows, labelling every pair a cross-basis estimate', async () => {
   const { cache: collected, refresher } = setup();
   await run(refresher);
-  const cache = publish([collected.snapshot()!.legs.get(legKey(btc))!.leg, ...nativeFundingHistories('BTC')]);
+  const read = collected.snapshot()!.legs.get(legKey(btc))!;
+  const cache = publish([recordsLeg(read.leg, read.records, read.cutoff).leg, ...nativeFundingHistories('BTC')]);
   const { candidates } = enumerateFundingCandidates([...nativeFundingListings('BTC'), lighterFundingListing('BTC')]);
   const id = (short: string, long: string) => candidates.find((c) => c.short.venue === short && c.long.venue === long)!.id;
   const lighterPairs = candidates.filter((c) => c.short.venue === 'LIGHTER' || c.long.venue === 'LIGHTER');

@@ -36,9 +36,8 @@ export function lighterHistorySource(read: PublicRead, now: () => number,
   const markets = new Map<string, Market>();
   const listedAt = new Map<string, number | null>();
   return {
-    venue: 'LIGHTER', api: LIGHTER_HISTORY_API, version: 'official-v2', staged: true,
-    // Pad each 30-day segment by two hours to stay below the 750-row API cap.
-    initialReadDays: 30,
+    venue: 'LIGHTER', api: LIGHTER_HISTORY_API, version: 'official-v2',
+    // A 30-day read plus two padding hours stays below the 750-row API cap.
     maxSegmentDays: 30,
     async context(contractId, call) {
       if (!FUNDING_ASSETS.includes(contractId)) return null;

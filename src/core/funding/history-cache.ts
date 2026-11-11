@@ -9,11 +9,11 @@ import {
   evaluateFundingHistory,
   snapshotCutoff,
   type FundingHistoryLeg,
-  type HistoryCarry,
   type FundingHistoryResult,
   type HistoryDays,
 } from './history';
-import { appendRead, EMPTY_RECORDS, recordsLeg, restoredTimes, type LegRecords } from './history-records';
+import { recordsLeg, restoredBetween, type LegRecords } from './history-records';
+import type { HistoryGap } from './history-due';
 
 export interface HistoryLegKey {
   venue: string;
@@ -26,73 +26,31 @@ export const legKey = (key: HistoryLegKey): string => `${key.venue}\u0000${key.c
 export interface HistoryWindowEvidence { cutoff: number; leg: FundingHistoryLeg; }
 
 export interface CachedHistoryLeg {
-  /** Bounded independent window evidence, kept at its own cutoff and verification time. */
-  retained?: HistoryWindowEvidence[];
-  backfill?: { cutoff: number; completeThroughDays: number; pendingDays: number | null; pagesRead: number };
-  /** The cutoff this leg's evidence was collected for; older than the snapshot's when its refresh failed. */
+  /** The cutoff of the leg's newest read; older than the snapshot's when its refresh failed or was not due. */
   cutoff: number;
-  /** The most recent verified read. */
+  /** The newest read, or the placeholder before one: source, listing, rules, cadence and the last attempt. */
   leg: FundingHistoryLeg;
-  /**
-   * An older read at the same cutoff reaching further back than `leg`: it serves
-   * the long windows `leg` does not cover, with its own (older) verification time.
-   */
-  wider?: FundingHistoryLeg;
-  /**
-   * The refresher's finding at round cutoff `cutoff` that this leg was not due:
-   * its next settlement after the read's cutoff `from` is `next`, past `cutoff`.
-   * It extends `leg` and `wider` (both at `from`) to `cutoff` without a re-read.
-   */
-  carried?: HistoryCarry & { cutoff: number; at: number; evidence: string };
+  /** Every settlement the leg's reads returned, and the ranges they proved. */
+  records: LegRecords;
+  /** Rolling re-read: the next one ends at `end` (null: start again at the newest read), after `at` plus the review interval. */
+  review?: { at: number; end: number | null };
+  /** The last backfill, refill or review read: its time and why it failed, if it did. */
+  background?: { at: number; reason?: string; detail?: string };
+  /** Missing settlements and their refill backoff, saved with the leg so a restart resumes it. */
+  gaps?: HistoryGap[];
 }
 
 const DAY = 24 * 60 * 60_000;
 
-export function historyReads(cached: CachedHistoryLeg): HistoryWindowEvidence[] {
-  return [{ cutoff: cached.cutoff, leg: cached.leg },
-    ...(cached.wider ? [{ cutoff: cached.cutoff, leg: cached.wider }] : []), ...(cached.retained ?? [])];
-}
+const views = new WeakMap<CachedHistoryLeg, Map<number, ReturnType<typeof recordsLeg>>>();
 
-/**
- * Shared evidence ordering and range proof for both retention and window reads.
- * At one cutoff a read made by this process beats a restored one, whatever their
- * times: a resumed backfill job finishing after the recent read must not shadow it.
- */
-export const compareHistoryEvidence = (a: HistoryWindowEvidence, b: HistoryWindowEvidence): number =>
-  b.cutoff - a.cutoff || Number(a.leg.restored === true) - Number(b.leg.restored === true)
-    || (b.leg.verifiedAt ?? -Infinity) - (a.leg.verifiedAt ?? -Infinity);
-
-export function coversHistoryWindow({ cutoff, leg }: HistoryWindowEvidence, days: HistoryDays): boolean {
-  return leg.verifiedAt !== null && leg.pages.complete
-    && leg.pages.rangeStart <= cutoff - days * DAY && leg.pages.rangeEnd >= cutoff;
-}
-
-interface LegView { table: LegRecords; restored: number[]; at: Map<number, ReturnType<typeof recordsLeg>> }
-const views = new WeakMap<CachedHistoryLeg, LegView>();
-
-/** Published legs are never mutated, so each one's records and evidence are built once. */
-function legView(cached: CachedHistoryLeg): LegView {
-  let view = views.get(cached);
-  if (!view) {
-    const compareIntervals = cached.leg.cadence?.basis !== 'inferred';
-    const table = historyReads(cached).sort(compareHistoryEvidence).reverse()
-      .reduce((records, read) => appendRead(records, read, compareIntervals), EMPTY_RECORDS);
-    view = { table, restored: restoredTimes(table), at: new Map() };
-    views.set(cached, view);
-  }
-  return view;
-}
-
-/** The leg's settlement records, folded oldest first from every verified read it holds. */
-export const legRecords = (cached: CachedHistoryLeg): LegRecords => legView(cached).table;
-
-/** The leg's window evidence at up to `cutoff`, from its records (see `recordsLeg`). */
-export function recordEvidence(cached: CachedHistoryLeg, days: HistoryDays, cutoff: number): HistoryWindowEvidence & { carry?: HistoryCarry } {
-  const view = legView(cached);
-  let read = view.at.get(cutoff);
-  if (!read) view.at.set(cutoff, read = recordsLeg(cached.leg, view.table, cutoff));
-  const start = read.cutoff - days * DAY;
-  const restored = !read.leg.restored && view.restored.some((t) => t > start && t <= read.cutoff);
+/** The leg's window evidence at up to `cutoff`, from its records (see `recordsLeg`); built once per published leg. */
+export function recordEvidence(cached: CachedHistoryLeg, days: HistoryDays, cutoff: number): HistoryWindowEvidence {
+  let at = views.get(cached);
+  if (!at) views.set(cached, at = new Map());
+  let read = at.get(cutoff);
+  if (!read) at.set(cutoff, read = recordsLeg(cached.leg, cached.records, cutoff));
+  const restored = !read.leg.restored && restoredBetween(cached.records, read.cutoff - days * DAY, read.cutoff);
   return restored ? { ...read, leg: { ...read.leg, restored: true } } : read;
 }
 
@@ -108,7 +66,7 @@ export interface HistorySnapshot {
 
 /** Why a leg's read ended early; also a venue's `stopped` reason. */
 export type HistoryStopReason = 'rate-limited' | 'budget-exhausted' | 'deadline' | 'timeout' | 'error'
-  | 'page-limit' | 'pagination-stalled' | 'settlement-unnormalized';
+  | 'pagination-stalled' | 'settlement-unnormalized';
 /** A leg attempt's failure: a stop, or why no read was made. */
 export type HistoryAttemptReason = HistoryStopReason | 'schedule-unverified' | 'no-history-source'
   | 'no-history-read' | 'source-error';
@@ -126,7 +84,7 @@ export interface HistoryRoundReport {
   startedAt: number;
   finishedAt: number;
   cutoff: number;
-  /** `unchanged`: no leg was due and nothing moved, so the published snapshot stands. */
+  /** `unchanged`: nothing a reader could act on moved, so the published snapshot stands. */
   outcome: 'published' | 'unchanged' | 'failed';
   reason?: 'leg-list-failed' | 'round-error';
   requests: number;
@@ -215,8 +173,7 @@ export class FundingHistoryCache {
     if (a.cutoff !== cutoff) a = recordEvidence(short, pair.days, cutoff);
     if (b.cutoff !== cutoff) b = recordEvidence(long, pair.days, cutoff);
     return evaluateFundingHistory({ snapshotId: snap.id, underlying: pair.underlying, cutoff, days: pair.days,
-      short: a.leg, long: b.leg, now,
-      carry: { ...(a.carry ? { short: a.carry } : {}), ...(b.carry ? { long: b.carry } : {}) } });
+      short: a.leg, long: b.leg, now });
   }
 
   /** Server-side history admission: the caller's snapshot must still be current, at the current cutoff, and eligible now. */

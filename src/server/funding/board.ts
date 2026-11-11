@@ -22,6 +22,7 @@ import {
 import { underlyingOf } from '../../core/funding/spreads';
 import { parseSymbol } from '../../core/numbers';
 import type { AdmissionState } from '../../engine/admission';
+import { legDiagnostics, type LegDiagnostics } from './leg-diagnostics';
 
 export type BoardHistory = Pick<FundingHistoryCache, 'evaluate' | 'snapshot' | 'view'>;
 
@@ -44,6 +45,15 @@ export interface BoardLeg {
   contractId: string;
   /** The CrossEx symbol trading it; null when unproven. */
   symbol: string | null;
+  /** Record coverage, gaps, conflicts and the last rolling re-read for this leg. */
+  diagnostics: LegDiagnostics;
+}
+
+export interface BoardLegConflict {
+  settledAt: number;
+  kind: 'regular' | 'special';
+  /** The values reads returned for this settlement; they disagree until one wins twice. Rates can tie while intervals differ. */
+  values: Array<{ rate: string; intervalHours: number | null }>;
 }
 
 export interface BoardLegHistory {
@@ -59,7 +69,7 @@ export interface BoardLegHistory {
   reasons: string[];
   missingEvents: number;
   missingRanges: LegHistoryResult['missingRanges'];
-  conflicts: number;
+  conflicts: BoardLegConflict[];
   specialEvents: number;
 }
 
@@ -104,6 +114,8 @@ export interface FundingBoard extends Omit<RankingPage, 'rows' | 'fingerprint' |
   rows: BoardRow[];
   options: { underlyings: string[]; venues: string[] };
   history: HistoryCacheView;
+  /** Record-table health across the published snapshot, for the status chips. */
+  recordDiagnostics: BoardRecordDiagnostics;
   contracts: { state: FundingMarketView['contracts']['state']; at: number | null; lastAttempt: { at: number; ok: boolean } | null;
     count: number; unpaired: UnpairedContract[]; rejected?: FundingMappingRejection[] };
   feeds: MarketFeedStatus[];
@@ -113,11 +125,16 @@ export interface FundingBoard extends Omit<RankingPage, 'rows' | 'fingerprint' |
 
 const SIDES = ['short', 'long'] as const;
 
+/** Record health summed over the published snapshot; counts come from the records, not the page. */
+export interface BoardRecordDiagnostics { legs: number; gaps: number; retriedGaps: number; conflictingSettlements: number }
+
 function legHistory(leg: LegHistoryResult): BoardLegHistory {
   return {
     coverage: leg.coverage, fresh: leg.fresh, total: leg.total, annualized: leg.annualized, source: leg.source,
     verifiedAt: leg.verifiedAt, lastAttempt: leg.lastAttempt, reasons: leg.reasons, missingEvents: leg.missingEvents.length,
-    missingRanges: leg.missingRanges, conflicts: leg.conflicts.length, specialEvents: leg.specialEvents.length,
+    missingRanges: leg.missingRanges, specialEvents: leg.specialEvents.length,
+    conflicts: leg.conflicts.map((conflict) => ({ settledAt: conflict.settledAt, kind: conflict.kind,
+      values: conflict.variants.map((variant) => ({ rate: variant.rate, intervalHours: variant.intervalHours })) })),
     observed: leg.observed ?? null, cadence: leg.cadence,
   };
 }
@@ -170,6 +187,17 @@ export function buildFundingBoard(input: {
   now: number;
 }): FundingBoard {
   const { query, history, market, now } = input;
+  const snapshot = history.snapshot();
+  const recordHealth = new Map<string, LegDiagnostics>([...(snapshot?.legs ?? [])]
+    .map(([key, cached]) => [key, legDiagnostics(cached)]));
+  const health = (leg: { venue: string; contractId: string }) => recordHealth.get(legKey(leg)) ?? legDiagnostics(undefined);
+  const recordDiagnostics: BoardRecordDiagnostics = { legs: 0, gaps: 0, retriedGaps: 0, conflictingSettlements: 0 };
+  for (const leg of recordHealth.values()) {
+    recordDiagnostics.legs += 1;
+    recordDiagnostics.gaps += leg.gaps;
+    recordDiagnostics.retriedGaps += leg.retriedGaps;
+    recordDiagnostics.conflictingSettlements += leg.conflicts;
+  }
   const listings = readyListings(market.contracts);
   const byLeg = new Map(listings.map((l) => [legKey(l), l]));
   const { candidates, unpaired } = enumerateFundingCandidates(listings);
@@ -184,7 +212,8 @@ export function buildFundingBoard(input: {
   const rankingChanged = query.rankingId !== undefined && query.rankingId !== page.fingerprint;
   if (rankingChanged && query.offset !== 0) page = rank(0);
   const { rows, fingerprint, pinned, ...summary } = page;
-  const leg = (key: FundingCandidate['short']): BoardLeg => ({ ...key, symbol: byLeg.get(legKey(key))?.symbol ?? null });
+  const leg = (key: FundingCandidate['short']): BoardLeg =>
+    ({ ...key, symbol: byLeg.get(legKey(key))?.symbol ?? null, diagnostics: health(key) });
   const boardRow = (row: RankingRow): BoardRow => ({
     ...(row.candidate.rateEstimate ? { rateEstimate: row.candidate.rateEstimate } : {}),
     id: row.candidate.id, underlying: row.candidate.underlying, short: leg(row.candidate.short), long: leg(row.candidate.long),
@@ -203,6 +232,7 @@ export function buildFundingBoard(input: {
       venues: [...new Set(candidates.flatMap((c) => [c.short.venue, c.long.venue]))].sort(),
     },
     history: history.view(now),
+    recordDiagnostics,
     contracts: {
       state: contracts.state,
       at: contracts.state === 'ready' ? contracts.at : null,

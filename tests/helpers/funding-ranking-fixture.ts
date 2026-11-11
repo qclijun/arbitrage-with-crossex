@@ -1,6 +1,8 @@
 /** Synthetic year-long settled histories published straight into the read-only cache, for ranking tests. */
 import { FundingHistoryCache, legKey } from '../../src/core/funding/history-cache';
+import { recordsFromReads } from '../../src/core/funding/history-records';
 import type { FundingHistoryLeg } from '../../src/core/funding/history';
+import type { HistoryGap } from '../../src/core/funding/history-due';
 import type { LiveFundingContract } from '../../src/core/funding/ranking';
 
 export const M = 60_000;
@@ -66,10 +68,19 @@ type Published = FundingHistoryLeg | { leg: FundingHistoryLeg; wider: FundingHis
 
 export function publish(legs: Published[], id = 'snap-1'): FundingHistoryCache {
   const cache = new FundingHistoryCache();
-  const entry = (p: Published) => ('wider' in p ? { cutoff: CUTOFF, ...p } : { cutoff: CUTOFF, leg: p });
+  const entry = (p: Published) => {
+    const reads = 'wider' in p ? [p.wider, p.leg] : [p];
+    const leg = 'wider' in p ? p.leg : p;
+    return { cutoff: CUTOFF, leg, records: recordsFromReads(reads.map((r) => ({ cutoff: CUTOFF, leg: r }))) };
+  };
   cache.publish(
     { id, cutoff: CUTOFF, publishedAt: CUTOFF + M, legs: new Map(legs.map((p) => [legKey('wider' in p ? p.leg : p), entry(p)])) },
     { startedAt: CUTOFF + M, finishedAt: CUTOFF + M, cutoff: CUTOFF, outcome: 'published', requests: 0, venues: {} },
   );
   return cache;
+}
+
+/** A registered missing settlement: one 8-hour slot around `settledAt`, by default not yet retried. */
+export function recordGap(settledAt: number, over: Partial<HistoryGap> = {}): HistoryGap {
+  return { settledAt, before: settledAt - 8 * H, after: settledAt + 8 * H, foundAt: CUTOFF, triedAt: null, attempts: 0, ...over };
 }

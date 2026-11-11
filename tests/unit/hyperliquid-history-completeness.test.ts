@@ -42,13 +42,14 @@ function world(opts: { missing?: number; conflict?: boolean; document?: string; 
   const cache = new FundingHistoryCache();
   const keys = ['BTC', 'ETH'].map((contractId) => ({ venue: 'HYPERLIQUID', contractId }));
   const refresher = createFundingHistoryRefresher({ sources, cache, legs: async () => keys,
-    budget: { venueConcurrency: 1, globalRequests: 40, venueRequests: 40 } });
+    budget: { venueConcurrency: 1, globalRequests: 41, venueRequests: 41 } });
   return { sources, cache, keys, refresher, docReads: () => docReads };
 }
 
-it('verifies BTC/ETH five windows through the real collector within the existing 40-read budget', async () => {
+it('verifies BTC/ETH five windows through the real collector within a 41-read budget', async () => {
   const w = world(); const report = await run(w.refresher);
-  expect(report).toMatchObject({ requests: 39, venues: { HYPERLIQUID: { refreshed: 2, stopped: null } } });
+  // Per leg one page for 7 days, then 2, 3, 5 and 9 pages of 500 hourly rows; plus the policy document.
+  expect(report).toMatchObject({ requests: 41, venues: { HYPERLIQUID: { refreshed: 2, stopped: null } } });
   expect(w.docReads()).toBe(1);
   for (const key of w.keys) {
     const leg = w.cache.snapshot()!.legs.get(legKey(key))!.leg;

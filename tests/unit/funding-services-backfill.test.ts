@@ -7,7 +7,7 @@ import { D, H, T, run } from '../helpers/funding-history-stub';
 
 afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
 
-it('finishes a cold native contract within the production venue budget before backfilling a peer', async () => {
+it('backfills two cold native contracts newest segment first, both within the production venue budget', async () => {
   vi.useFakeTimers({ now: T + 60_000 });
   vi.spyOn(FUNDING_FEEDS, 'OKX').mockResolvedValue([]);
   const wires: string[] = [];
@@ -31,7 +31,8 @@ it('finishes a cold native contract within the production venue budget before ba
   })) });
   const report = await run(services);
   expect(report).toMatchObject({ requests: 54, venues: { OKX: { refreshed: 2, stopped: null } } });
-  expect(wires.slice(0, 27)).toEqual(Array(27).fill('BTC-USDT-SWAP'));
+  // Both legs' 7-day segments first, then each older segment for both.
+  expect(new Set(wires.slice(0, 2))).toEqual(new Set(['BTC-USDT-SWAP', 'ETH-USDT-SWAP']));
   const key = { venue: 'OKX', contractId: 'BTC-USDT-SWAP' };
   expect(services.funding.history.evaluate({ short: key, long: key, underlying: 'BTC', days: 365 }, T + H))
     .toMatchObject({ historyEligible: false, short: { observed: { events: 5, total: '0.0005' } } });

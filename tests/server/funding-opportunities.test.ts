@@ -6,8 +6,10 @@
  * rankings across pages.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { boardWorld, HISTORY, id, type BoardWorld } from '../helpers/funding-board-fixture';
-import { publish } from '../helpers/funding-ranking-fixture';
+import { appendRead } from '../../src/core/funding/history-records';
+import { legKey } from '../../src/core/funding/history-cache';
+import { boardWorld, CUTOFF, HISTORY, id, type BoardWorld } from '../helpers/funding-board-fixture';
+import { publish, recordGap } from '../helpers/funding-ranking-fixture';
 import { HOST, makeTestApp } from './helpers/gate-nock';
 
 let w: BoardWorld;
@@ -44,11 +46,11 @@ describe('funding opportunities ranking', () => {
     expect(ids(res.body)).toEqual([...BTC_ORDER, ...ETH_ROWS]);
     expect(ranks(res.body)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, null, null]);
     const [top] = data.rows;
-    expect(top.short).toEqual({ venue: 'BINANCE', contractId: 'BTCUSDT', symbol: 'BINANCE_FUTURE_BTC_USDT' });
+    expect(top.short).toMatchObject({ venue: 'BINANCE', contractId: 'BTCUSDT', symbol: 'BINANCE_FUTURE_BTC_USDT' });
     expect(top.windows.map((x: any) => x.days)).toEqual([7, 30, 90, 180, 365]);
     const thirty = top.windows[1];
     expect(thirty).toMatchObject({ eligible: true, coverage: 'complete', netTotal: '0.036', reasons: [] });
-    expect(thirty.legs.short).toMatchObject({ coverage: 'complete', fresh: true, total: '0.027', missingEvents: 0, conflicts: 0 });
+    expect(thirty.legs.short).toMatchObject({ coverage: 'complete', fresh: true, total: '0.027', missingEvents: 0, conflicts: [] });
     expect(thirty.legs.long).toMatchObject({ total: '-0.009' });
     expect(data.rows[4].windows[1].netTotal).toBe('0');
     expect(data.rows[9].windows[1].netTotal).toBe('-0.036');
@@ -58,6 +60,29 @@ describe('funding opportunities ranking', () => {
     expect(data.options).toEqual({ underlyings: ['BTC', 'ETH'], venues: ['BINANCE', 'BYBIT', 'OKX'] });
     expect(data.history).toMatchObject({ state: 'ready', snapshotId: 'snap-1', cutoffBehind: false });
     expect(data.contracts).toMatchObject({ state: 'ready', count: 6, unpaired: [] });
+  });
+
+  it('reports record coverage, gaps, conflicts and the last review from the published records', async () => {
+    w = await boardWorld();
+    const key = legKey({ venue: 'BINANCE', contractId: 'BTCUSDT' });
+    const cached = w.history.snapshot()!.legs.get(key)!;
+    cached.review = { at: CUTOFF + 30_000, end: CUTOFF - 7 * 86_400_000 };
+    cached.gaps = [recordGap(CUTOFF - 40 * 86_400_000, { triedAt: CUTOFF, attempts: 1 })];
+    const base = HISTORY[0]!;
+    // A second, independent read disagrees about the newest settlement: both values stay.
+    const conflicting = { ...base, observedAt: CUTOFF + 3 * 60_000, verifiedAt: CUTOFF + 3 * 60_000,
+      pages: { ...base.pages, rangeStart: CUTOFF - 7 * 86_400_000, rangeEnd: CUTOFF },
+      events: base.events.map((event) => (event.settledAt === CUTOFF ? { ...event, rate: '0.0009' } : event)) };
+    cached.records = appendRead(cached.records, { cutoff: CUTOFF, leg: conflicting }, false);
+
+    const { body } = await w.get('?days=30&underlying=BTC');
+    const row = body.data.rows.find((r: any) => r.id === id('BTC', 'BINANCE BTCUSDT', 'BYBIT BTCUSDT'));
+    expect(row.short.diagnostics).toEqual({ coveredThrough: CUTOFF, gaps: 1, retriedGaps: 1, conflicts: 1,
+      reviewedAt: CUTOFF + 30_000 });
+    expect(row.windows[1].legs.short.conflicts).toEqual([{ settledAt: CUTOFF, kind: 'regular',
+      values: [{ rate: '0.0003', intervalHours: 8 }, { rate: '0.0009', intervalHours: 8 }] }]);
+    expect(row.windows[1].reasons).toContain('short:settlement-conflict');
+    expect(body.data.recordDiagnostics).toEqual({ legs: 5, gaps: 1, retriedGaps: 1, conflictingSettlements: 1 });
   });
 
   it('filters by coin, venue and positive spread, then pages the global order with global ranks', async () => {

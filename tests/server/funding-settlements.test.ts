@@ -1,6 +1,7 @@
 import { afterEach, expect, it } from 'vitest';
 import { boardWorld, type BoardWorld } from '../helpers/funding-board-fixture';
-import { flat, historyLeg, publish } from '../helpers/funding-ranking-fixture';
+import { CUTOFF, flat, historyLeg, publish, recordGap } from '../helpers/funding-ranking-fixture';
+import { legKey } from '../../src/core/funding/history-cache';
 import { HOST } from './helpers/gate-nock';
 import { OKX_ARCHIVE_API } from '../../src/core/funding/history-sources';
 
@@ -49,4 +50,18 @@ it('paginates native contracts, validates bounds and keeps a cold start empty in
     const response = await world.app.inject({ method: 'GET', url: `/api/funding/settlements?${query}`, headers: HOST });
     expect(response.statusCode).toBe(400);
   }
+});
+
+it("reports each leg's record coverage, gaps and last review, and never fetches to show them", async () => {
+  const cache = publish(native.map((row) => historyLeg(row.venue, row.contractId, flat('0.0001'))));
+  const cached = cache.snapshot()!.legs.get(legKey({ venue: 'OKX', contractId: 'BTC-USDT-SWAP' }))!;
+  cached.review = { at: CUTOFF + 30_000, end: CUTOFF - 7 * 86_400_000 };
+  cached.gaps = [recordGap(CUTOFF - 20 * 86_400_000, { triedAt: CUTOFF + 1_000, attempts: 2 })];
+  world = await boardWorld({ history: cache, listings: native.map((row) => ({ ...row, underlying: null, rateBasis: null })) });
+  const before = [...world.sourceCalls];
+  const res = await world.app.inject({ method: 'GET', url: '/api/funding/settlements?venue=OKX', headers: HOST });
+  expect(res.statusCode).toBe(200);
+  const row = res.json().data.rows.find((r: any) => r.venue === 'OKX');
+  expect(row.diagnostics).toEqual({ coveredThrough: CUTOFF, gaps: 1, retriedGaps: 1, conflicts: 0, reviewedAt: CUTOFF + 30_000 });
+  expect(world.sourceCalls).toEqual(before);
 });

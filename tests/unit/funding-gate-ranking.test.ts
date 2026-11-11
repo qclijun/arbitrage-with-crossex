@@ -7,6 +7,7 @@ import { gateFundingListing, gateHistory, gateListing } from '../helpers/funding
 import { nativeFundingHistories, nativeFundingListings } from '../helpers/funding-hyperliquid-fixture';
 import { CUTOFF, D, H, NOW, publish } from '../helpers/funding-ranking-fixture';
 import { run } from '../helpers/funding-history-stub';
+import { recordedEvents, recordsLeg } from '../../src/core/funding/history-records';
 
 const key = { venue: 'GATE', contractId: 'BTC_USDT' };
 beforeEach(() => vi.useFakeTimers({ now: NOW }));
@@ -34,7 +35,7 @@ it('collects a Gate BTC year from REST and the monthly archive, inferring the 8h
   expect(requests.filter((u) => u.includes('download.gatedata.org')).map((u) => u.split('/')[5])).toEqual(
     ['202605', '202604', '202603', '202602', '202601', '202512', '202511', '202510']);
   // Every settlement past REST's reach cites the archive file it came from, never the overlap's REST read.
-  const archived = entry.leg.events.filter((e) => e.settledAt <= CUTOFF - 180 * D);
+  const archived = recordedEvents(entry.records).filter((e) => e.settledAt <= CUTOFF - 180 * D);
   expect(archived.length).toBeGreaterThan(0);
   expect(archived.every((e) => /^GET https:\/\/download\.gatedata\.org\/.+-(\d{6})\.csv\.gz#/.test(e.evidence))).toBe(true);
   expect(entry.leg.cadence).toMatchObject({ basis: 'inferred', intervals: [8, 4] });
@@ -48,7 +49,9 @@ it('collects a Gate BTC year from REST and the monthly archive, inferring the 8h
 
 it('leaves the windows a failed or gapped read cannot prove UNKNOWN or PARTIAL, never zero', async () => {
   const failed = await collect({ fail: (url) => Number(url.searchParams.get('to')) <= (CUTOFF - 30 * D) / 1_000 + 60 });
-  expect(failed.entry.leg.lastAttempt).toMatchObject({ outcome: 'error' });
+  // The recent read landed; the older segment's failure is the leg's background attempt.
+  expect(failed.entry.leg.lastAttempt).toMatchObject({ outcome: 'success' });
+  expect(failed.entry.background).toMatchObject({ reason: expect.any(String) });
   expect(window(failed.cache, 30)).toMatchObject({ coverage: 'complete', short: { total: '0.012' } });
   expect(window(failed.cache, 90)).toMatchObject({ historyEligible: false, short: { total: null } });
   expect(window(failed.cache, 90).coverage).not.toBe('complete');
@@ -59,7 +62,7 @@ it('leaves the windows a failed or gapped read cannot prove UNKNOWN or PARTIAL, 
 
 it('ranks Gate against a CEX on one basis and against HL as a rate estimate, with positive-only filtering', async () => {
   const { entry } = await collect();
-  const cache = publish([entry.leg, ...nativeFundingHistories('BTC')]);
+  const cache = publish([recordsLeg(entry.leg, entry.records, entry.cutoff).leg, ...nativeFundingHistories('BTC')]);
   const { candidates } = enumerateFundingCandidates([...nativeFundingListings('BTC'), gateFundingListing('BTC')]);
   const id = (short: string, long: string) => candidates.find((c) => c.short.venue === short && c.long.venue === long)!.id;
   const page = rankFundingCandidates({ candidates, history: cache, now: Date.now(), days: 7, filter: { venues: ['GATE'] } });
@@ -83,7 +86,7 @@ it('ranks Gate against a CEX on one basis and against HL as a rate estimate, wit
   expect(year.rows.map((r) => r.candidate.id)).not.toContain(id('BINANCE', 'GATE'));
 });
 
-it('reads Gate again only when a settlement is due, thirteen requests per leg', async () => {
+it('reads Gate again only when a settlement is due, then only the new day', async () => {
   const gate = gateHistory(CUTOFF, Date.now);
   const cache = new FundingHistoryCache();
   const sources = createOfficialHistorySources({ read: gate.read, now: Date.now,
@@ -94,9 +97,7 @@ it('reads Gate again only when a settlement is due, thirteen requests per leg', 
   expect(gate.requests).toHaveLength(26);
   vi.setSystemTime(CUTOFF + H + 60_000);
   expect(await run(refresher)).toMatchObject({ requests: 0 });
-  // The next settlement on the inferred 4-hour cadence re-reads both legs' year: per leg four REST
-  // pages, seven archive months and the overlap check (one REST read, one more month).
-  // 26 requests, against Gate's 200 per 10 seconds.
+  // The next settlement on the inferred 4-hour cadence reads only the new day per leg.
   vi.setSystemTime(CUTOFF + 4 * H + 60_000);
-  expect(await run(refresher)).toMatchObject({ requests: 26 });
+  expect(await run(refresher)).toMatchObject({ requests: 2 });
 });

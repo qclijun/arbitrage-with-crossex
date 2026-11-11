@@ -29,7 +29,8 @@ function Notices({ board }: { board: FundingBoard }) {
   const hasDataStatus = contracts.state !== 'ready' || contracts.lastAttempt?.ok === false
     || history.state === 'cold' || !!history.restored || restoreOutcome === 'discarded' || restoreOutcome === 'unavailable'
     || history.persistence.lastSave?.outcome === 'failed' || history.cutoffBehind || history.lastRound?.outcome === 'failed'
-    || diagnostics.observed > 0 || diagnostics.paused.length > 0 || board.feeds.some((feed) => !feed.ok || feed.lastFailure);
+    || diagnostics.observed > 0 || diagnostics.paused.length > 0 || diagnostics.conflicts > 0 || diagnostics.retriedGaps > 0
+    || board.feeds.some((feed) => !feed.ok || feed.lastFailure);
   return (
     <div className="mb-3 flex items-center gap-2 empty:hidden">
       {!board.admission?.open && <Chip sm tone="amber">Opening off</Chip>}

@@ -11,6 +11,8 @@ const board = (): SettlementBoard => ({ evaluatedAt: cutoff + 60_000, snapshotId
   options: { underlyings: ['BTC'], venues: ['ASTER', 'HYPERLIQUID', 'OKX'] },
   rows: ['ASTER', 'HYPERLIQUID', 'OKX'].map((venue) => ({ venue, contractId: venue === 'HYPERLIQUID' ? 'BTC' : venue === 'OKX' ? 'BTC-USDT-SWAP' : 'BTCUSDT',
     symbol: `${venue}_FUTURE_BTC_${venue === 'HYPERLIQUID' ? 'USDC' : 'USDT'}`, assetCode: 'BTC', lastAttempt: { at: cutoff + 60_000, outcome: 'success' },
+    diagnostics: { coveredThrough: cutoff - 3_600_000, gaps: venue === 'ASTER' ? 2 : 0, retriedGaps: venue === 'ASTER' ? 1 : 0,
+      conflicts: venue === 'OKX' ? 1 : 0, reviewedAt: venue === 'ASTER' ? null : cutoff + 30_000 },
     windows: [7, 30, 90, 180, 365].map((days) => ({ days: days as 7 | 30 | 90 | 180 | 365, cutoff, coverage: 'unknown', fresh: true, restored: false,
       total: null, annualized: null, observed: { total: venue === 'HYPERLIQUID' ? '0' : '-0.01', annualized: venue === 'HYPERLIQUID' ? '0' : '-0.12',
         events: 21, firstAt: cutoff - 24 * 3_600_000, lastAt: cutoff }, reasons: ['schedule-unverified'], verifiedAt: cutoff + 60_000 })),
@@ -36,6 +38,11 @@ it('shows unverified native history values, including zero/negative and OKX long
   expect(screen.getByTitle(/completeness is not proven/)).toBeInTheDocument();
   expect(rows[1]).toHaveTextContent('Fresh · Unverified');
   expect(rows[1].querySelectorAll('td')[1]).toHaveAttribute('title', expect.stringContaining('Settlements\t21'));
+  // Record-level diagnostics are per leg, and the counts come from the payload.
+  expect(rows[1]).toHaveTextContent(/Records through .* · 2 gaps \(1 after a refill\) · 0 conflicts · Reviewed not yet/);
+  expect(rows[3]).toHaveTextContent(/Records through .* · 0 gaps · 1 conflict · Reviewed /);
+  expect(rows[1].querySelectorAll('td')[0]).toHaveAttribute('title', expect.stringContaining('Gaps\t2 gaps (1 after a refill)'));
+  expect(rows[3].querySelectorAll('td')[0]).toHaveAttribute('title', expect.stringContaining('Conflicts\t1 conflict'));
   expect(screen.queryByRole('button', { name: /open|preview/i })).not.toBeInTheDocument();
   fireEvent.click(screen.getByLabelText('Cumulative totals'));
   expect(within(rows[1]).getAllByText('-1.00%')).toHaveLength(5);
@@ -67,6 +74,19 @@ it('removes the completeness marker only from verified windows', async () => {
   expect(within(rows[2]).getAllByText('0.00%')).toHaveLength(5);
   expect(rows[3]).toHaveTextContent('Unverified');
   expect(screen.queryByRole('button', { name: /open|preview/i })).not.toBeInTheDocument();
+});
+
+it('shows the last failed read with its detail beside the record coverage', async () => {
+  const data = board();
+  data.rows[0]!.lastAttempt = { at: cutoff + 60_000, outcome: 'error', reason: 'source-error', detail: 'Error: invalid-history-time' };
+  data.rows[0]!.diagnostics.reviewedAt = null;
+  show(data);
+  const table = await screen.findByRole('table', { name: 'Venue historical settlements' });
+  const row = within(table).getAllByRole('row')[1];
+  expect(row).toHaveTextContent('The history source could not be read · Error: invalid-history-time');
+  expect(row).toHaveTextContent('Reviewed not yet');
+  expect(row.querySelectorAll('td')[0]).toHaveAttribute('title',
+    expect.stringContaining('Read failed\tThe history source could not be read (Error: invalid-history-time)'));
 });
 
 it('filters and pages native history independently of the directed-pair ranking', async () => {

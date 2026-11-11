@@ -2,14 +2,14 @@ import { ArrowRight } from 'lucide-react';
 import { useState } from 'react';
 import type { HistoryDays } from '../../../../src/core/funding/history';
 import { useCandidateIntents } from '../../api/fundingIntents';
-import type { BoardLegHistory, BoardRow, BoardWindow } from '../../api/fundingOpportunities';
+import type { BoardLeg, BoardLegHistory, BoardRow, BoardWindow } from '../../api/fundingOpportunities';
 import { Modal } from '../../components/Modal';
 import { TipLabel } from '../../components/Th';
 import { fmtTime, toDate } from '../../lib/fmt';
 import { FundingOrderForm } from './FundingOrderForm';
 import { dealSummary } from './FundingReceiptView';
 import { useFundingSubmissions } from './FundingSubmissions';
-import { coverageLabel, ESTIMATE_TIP, micro, pct, pctExact, reasonText, windowStatus, windowValue } from './labels';
+import { count, coverageLabel, ESTIMATE_TIP, micro, pct, pctExact, reasonText, windowStatus, windowValue } from './labels';
 
 const section = 'mt-4 border-t border-ink-800 pt-3';
 const link = 'text-link underline decoration-link/40 underline-offset-2';
@@ -53,15 +53,25 @@ function OpenPair(props: OpenPairProps) {
   );
 }
 
-function Leg({ leg }: { leg: BoardLegHistory | undefined }) {
-  if (!leg) return <span className="text-warning">UNKNOWN</span>;
-  if (leg.annualized === null && leg.observed) return <span className="num text-ink-400">{pct(leg.observed.total)} · {pct(leg.observed.annualized)}
-    <span className="block text-[10px] text-warning">Observed · {leg.observed.events} settlements{leg.fresh ? '' : ' · stale'}</span></span>;
-  if (leg.annualized === null) return <span className="text-warning">{coverageLabel(leg.coverage)}</span>;
-  return <span className="num"><span className="whitespace-nowrap">{pct(leg.total!)} ·</span> <span className="whitespace-nowrap">{pct(leg.annualized)}</span></span>;
+function legTip(d: BoardLeg['diagnostics']): string {
+  return [
+    d.coveredThrough !== null ? `Records through\t${fmtTime(toDate(d.coveredThrough))}` : 'No records yet',
+    `Gaps\t${count(d.gaps, 'gap')}${d.retriedGaps ? ` (${d.retriedGaps} after a refill)` : ''}`,
+    `Conflicts\t${count(d.conflicts, 'conflict')}`,
+    `Last review\t${d.reviewedAt !== null ? fmtTime(toDate(d.reviewedAt)) : 'not yet'}`,
+  ].join('\n');
 }
 
-function WindowRow({ w }: { w: BoardWindow }) {
+function Leg({ leg, diagnostics }: { leg: BoardLegHistory | undefined; diagnostics: BoardLeg['diagnostics'] }) {
+  const tip = legTip(diagnostics);
+  if (!leg) return <span title={tip} className="text-warning">UNKNOWN</span>;
+  if (leg.annualized === null && leg.observed) return <span title={tip} className="num text-ink-400">{pct(leg.observed.total)} · {pct(leg.observed.annualized)}
+    <span className="block text-[10px] text-warning">Observed · {leg.observed.events} settlements{leg.fresh ? '' : ' · stale'}</span></span>;
+  if (leg.annualized === null) return <span title={tip} className="text-warning">{coverageLabel(leg.coverage)}</span>;
+  return <span title={tip} className="num"><span className="whitespace-nowrap">{pct(leg.total!)} ·</span> <span className="whitespace-nowrap">{pct(leg.annualized)}</span></span>;
+}
+
+function WindowRow({ w, legs }: { w: BoardWindow; legs: { short: BoardLeg['diagnostics']; long: BoardLeg['diagnostics'] } }) {
   const value = windowValue(w);
   return (
     <tr className="border-t border-ink-800 align-top">
@@ -69,8 +79,8 @@ function WindowRow({ w }: { w: BoardWindow }) {
       <td className="num whitespace-nowrap py-1 pr-2">{w.netTotal !== null ? pct(w.netTotal) : w.observed ? pct(w.observed.netTotal) : value.text}</td>
       <td className={`num whitespace-nowrap py-1 pr-2 ${value.known ? '' : 'text-warning'}`}>{value.text}
         {value.observed && <span className="block text-[10px] text-warning">Observed{w.observed?.fresh ? '' : ' · stale'}</span>}</td>
-      <td className="py-1 pr-2"><Leg leg={w.legs?.short} /></td>
-      <td className="py-1 pr-2"><Leg leg={w.legs?.long} /></td>
+      <td className="py-1 pr-2"><Leg leg={w.legs?.short} diagnostics={legs.short} /></td>
+      <td className="py-1 pr-2"><Leg leg={w.legs?.long} diagnostics={legs.long} /></td>
       <td className="py-1">{windowStatus(w)}</td>
     </tr>
   );
@@ -110,11 +120,15 @@ export function CandidateDetail({ row, days, snapshotId, admissionOpen }: {
 }) {
   const selectedLegs = row.windows.find((w) => w.days === days)?.legs;
   const unranked = row.windows.filter((w) => w.reasons.length > 0);
-  // The venue read behind a window that cannot rank, when it is failing now (e.g. a backfill page it keeps refusing).
+  // The venue read behind a window that cannot rank, when it is failing now (e.g. a history read it keeps refusing).
   const failedReads = (['short', 'long'] as const).flatMap((side) => {
     const attempt = unranked.at(-1)?.legs?.[side].lastAttempt;
     return attempt?.outcome === 'error' ? [`${side}: last history read failed (${attempt.detail ?? attempt.reason ?? 'unknown'})`] : [];
   });
+  // Which settlement disagrees, and between which values: one line per leg and settlement.
+  const conflicts = [...new Map(unranked.flatMap((w) => (['short', 'long'] as const).flatMap((side) =>
+    (w.legs?.[side].conflicts ?? []).map((conflict) =>
+      [`${side}/${conflict.settledAt}/${conflict.kind}`, { ...conflict, side }] as const)))).values()];
   return (
     <aside aria-label="Candidate detail" className="min-w-0 rounded border border-ink-800 p-3 text-[12px]">
       <div className="flex items-baseline gap-2">
@@ -147,7 +161,8 @@ export function CandidateDetail({ row, days, snapshotId, admissionOpen }: {
               <th>Window</th><th>{row.rateEstimate ? 'Spread total' : 'Net total'}</th><th>{row.rateEstimate ? 'Spread APR' : 'Net APR'}</th><th>Short total · APR</th><th>Long total · APR</th><th>Coverage</th>
             </tr>
           </thead>
-          <tbody>{row.windows.map((w) => <WindowRow key={w.days} w={w} />)}</tbody>
+          <tbody>{row.windows.map((w) => <WindowRow key={w.days} w={w}
+            legs={{ short: row.short.diagnostics, long: row.long.diagnostics }} />)}</tbody>
         </table>
       </div>
       {unranked.length > 0 && (
@@ -156,6 +171,10 @@ export function CandidateDetail({ row, days, snapshotId, admissionOpen }: {
             <li key={w.days}>{w.days}d not ranked: {w.reasons.map((r) => reasonText(r, row.underlying)).join('; ')}</li>
           ))}
           {failedReads.map((text) => <li key={text}>{text}</li>)}
+          {conflicts.map((c) => <li key={`${c.side}/${c.settledAt}/${c.kind}`}>
+            {c.side}: {c.kind === 'special' ? 'special ' : ''}settlement {fmtTime(toDate(c.settledAt))} has conflicting values{' '}
+            {c.values.map((v) => (v.intervalHours === null ? v.rate : `${v.rate}/${v.intervalHours}h`)).join(' vs ')}
+          </li>)}
         </ul>
       )}
       {selectedLegs && (

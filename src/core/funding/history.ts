@@ -59,6 +59,13 @@ export interface FundingHistoryLeg {
    * but nothing in this process re-proved it, so it is observation only: never fresh.
    */
   restored?: true;
+  /**
+   * From the record table: the newest expected settlement at or before the window
+   * end, and when a live read of this process confirmed it. Null when no record
+   * reaches the window end. Absent on a raw read, whose own observedAt and
+   * verifiedAt are its proof.
+   */
+  settlementProof?: { settledAt: number; confirmedAt: number } | null;
 }
 
 export interface LegHistoryResult {
@@ -100,16 +107,6 @@ export interface FundingHistoryResult {
   netAnnualized: string | null;
   /** Independent execution checks (fees, units, whitelist, balance) belong to the caller. */
 }
-
-/**
- * The refresher's proof that a read made at cutoff `from` still covers a later
- * cutoff: the leg's next settlement after `from` is at `next`, past that cutoff,
- * so nothing settled in between and the read need not be repeated.
- */
-export interface HistoryCarry { from: number; next: number }
-
-/** Whether a carry from an earlier read covers `cutoff`: nothing settled in (from, cutoff]. */
-export const carryCovers = (carry: HistoryCarry, cutoff: number): boolean => carry.from < cutoff && carry.next > cutoff;
 
 /** The leg's latest rule, when valid. */
 function latestRule(leg: Pick<FundingHistoryLeg, 'rules'>): FundingRuleSegment | null {
@@ -178,7 +175,8 @@ function annualized(value: Decimal, days: number): string {
   return divideRounded(scale(value, places) * 365n, BigInt(days), places);
 }
 
-function schedule(rules: FundingRuleSegment[], start: number, cutoff: number): number[] | null {
+/** The settlements `rules` expect in (start, cutoff], oldest first; null when the rules do not cover it. */
+export function schedule(rules: FundingRuleSegment[], start: number, cutoff: number): number[] | null {
   const sorted = [...rules].sort((a, b) => a.from - b.from);
   if (!sorted.length || sorted[0].from > start) return null;
   const expected: number[] = [];
@@ -201,22 +199,37 @@ function schedule(rules: FundingRuleSegment[], start: number, cutoff: number): n
   return coveredUntil > cutoff ? expected : null;
 }
 
-function evaluateLeg(leg: FundingHistoryLeg, start: number, cutoff: number, now: number, days: HistoryDays,
-  carry?: HistoryCarry): LegHistoryResult {
+/** Whether the evidence holds a valid settled regular settlement at `at`. */
+function settledRecord(leg: FundingHistoryLeg, at: number): boolean {
+  return leg.events.some((event) => event.settledAt === at && event.kind === 'regular' && event.status === 'settled'
+    && !!event.evidence && parseDecimal(event.rate) !== null);
+}
+
+function evaluateLeg(leg: FundingHistoryLeg, start: number, cutoff: number, now: number,
+  days: HistoryDays): LegHistoryResult {
   const reasons: string[] = [];
   const conflicts: LegHistoryResult['conflicts'] = [];
   const specialEvents: SettledFundingEvent[] = [];
   const missingEvents: number[] = [];
   const missingRanges: LegHistoryResult['missingRanges'] = [];
-  // A carried read proves (start, from]; its carry proves nothing settled in (from, cutoff].
-  const carried = carry !== undefined && carryCovers(carry, cutoff);
-  if (carry !== undefined && !carried) reasons.push('history-carry-invalid');
-  const read = carried ? carry.from : cutoff;
-  // Settlements happen on the hour, so a read at this hour's cutoff (or carried to it)
-  // stays fresh until the next hour, when a settlement may be due.
+  const expected = schedule(leg.rules, start, cutoff);
+  // Evidence only has to reach the newest settlement the window expects: settlements
+  // fall on the hour, so a read at this hour's cutoff stays fresh until the next one.
+  const newest = expected?.at(-1) ?? null;
+  const read = newest ?? cutoff;
+  const recorded = newest !== null && settledRecord(leg, newest);
+  // A record table proves the window ends by its last record, confirmed after that
+  // settlement by a live read; a raw read proves it with its own observation times.
+  // With no verified schedule, only a read at the cutoff itself proves currentness.
+  const confirmed = newest === null
+    ? leg.observedAt !== null && leg.verifiedAt !== null && leg.observedAt >= cutoff && leg.verifiedAt >= cutoff
+    : leg.settlementProof === undefined
+      ? leg.observedAt !== null && leg.verifiedAt !== null && leg.observedAt >= newest && leg.verifiedAt >= newest
+      : leg.settlementProof !== null && leg.settlementProof.settledAt === newest && leg.settlementProof.confirmedAt > newest;
   const fresh = !leg.restored && leg.verifiedAt !== null && leg.verifiedAt <= now
-    && leg.verifiedAt >= read && leg.observedAt !== null && leg.observedAt >= read
-    && leg.verifiedAt >= leg.observedAt && snapshotCutoff(now) === cutoff && (carry === undefined || carried);
+    && leg.observedAt !== null && leg.observedAt <= now
+    && leg.verifiedAt >= leg.observedAt && snapshotCutoff(now) === cutoff
+    && confirmed && (newest === null || recorded);
   const base = {
     venue: leg.venue, contractId: leg.contractId, source: leg.source,
     observedAt: leg.observedAt, verifiedAt: leg.verifiedAt, lastAttempt: leg.lastAttempt,
@@ -244,7 +257,6 @@ function evaluateLeg(leg: FundingHistoryLeg, start: number, cutoff: number, now:
     || leg.verifiedAt > now || leg.observedAt < read || leg.verifiedAt < leg.observedAt) {
     reasons.push('verification-missing');
   }
-  const expected = schedule(leg.rules, start, read);
   if (expected === null) reasons.push(leg.cadence?.basis === 'unavailable' ? 'cadence-sample-insufficient' : 'schedule-unverified');
   const expectedSet = new Set(expected ?? []);
   const byKey = new Map<string, SettledFundingEvent>();
@@ -313,11 +325,10 @@ function evaluateLeg(leg: FundingHistoryLeg, start: number, cutoff: number, now:
 }
 
 /** Single-venue observation uses the same integrity checks as paired admission. */
-export function evaluateFundingLeg(leg: FundingHistoryLeg, cutoff: number, days: HistoryDays, now: number,
-  carry?: HistoryCarry): LegHistoryResult {
+export function evaluateFundingLeg(leg: FundingHistoryLeg, cutoff: number, days: HistoryDays, now: number): LegHistoryResult {
   if (!HISTORY_DAYS.includes(days) || !Number.isSafeInteger(cutoff)
     || cutoff % HOUR !== 0 || cutoff > snapshotCutoff(now)) throw new Error('Invalid history window');
-  return evaluateLeg(leg, cutoff - days * DAY, cutoff, now, days, carry);
+  return evaluateLeg(leg, cutoff - days * DAY, cutoff, now, days);
 }
 
 export function evaluateFundingHistory(input: {
@@ -329,14 +340,12 @@ export function evaluateFundingHistory(input: {
   long: FundingHistoryLeg;
   now: number;
   executionBlockers?: string[];
-  /** Per side, a read made at an earlier cutoff that nothing has settled since. */
-  carry?: { short?: HistoryCarry; long?: HistoryCarry };
 }): FundingHistoryResult {
   if (!HISTORY_DAYS.includes(input.days) || !Number.isSafeInteger(input.cutoff)
     || input.cutoff % HOUR !== 0 || input.cutoff > snapshotCutoff(input.now)) throw new Error('Invalid history window');
   const start = input.cutoff - input.days * DAY;
-  const short = evaluateLeg(input.short, start, input.cutoff, input.now, input.days, input.carry?.short);
-  const long = evaluateLeg(input.long, start, input.cutoff, input.now, input.days, input.carry?.long);
+  const short = evaluateLeg(input.short, start, input.cutoff, input.now, input.days);
+  const long = evaluateLeg(input.long, start, input.cutoff, input.now, input.days);
   const coverage: Coverage = short.coverage === 'complete' && long.coverage === 'complete' ? 'complete'
     : short.coverage === 'unsupported' || long.coverage === 'unsupported' ? 'unsupported'
       : short.coverage === 'unknown' || long.coverage === 'unknown' ? 'unknown' : 'partial';

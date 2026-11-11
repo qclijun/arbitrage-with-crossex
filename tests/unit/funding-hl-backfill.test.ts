@@ -27,7 +27,7 @@ it('resumes interrupted pages across rounds until both contracts cover all five 
   }
 });
 
-it.each(['timeout', 'rate-limited'] as const)('keeps long windows at the new cutoff from older records through %s, then recovers', async (failure) => {
+it.each(['timeout', 'rate-limited'] as const)('keeps long windows at the new cutoff when %s hits every read older than a week', async (failure) => {
   const w = hlBackfillWorld();
   for (let i = 0; i < 6; i += 1) await run(w.services);
   const old = w.result('BTC', 365)!;
@@ -35,23 +35,16 @@ it.each(['timeout', 'rate-limited'] as const)('keeps long windows at the new cut
   vi.setSystemTime(cutoff + 60_000);
   w.control.failure = failure;
   w.control.failBefore = cutoff - 7 * D;
-  await run(w.services);
+  const report = await run(w.services);
+  // Each leg reads only from a day before its newest record, so nothing older is needed.
+  expect(report.requests).toBeLessThanOrEqual(4);
   for (const coin of ['BTC', 'ETH']) {
     expect(w.result(coin, 7)).toMatchObject({ cutoff, coverage: 'complete', historyEligible: true });
+    expect(w.result(coin, 365)).toMatchObject({ cutoff, coverage: 'complete', historyEligible: true,
+      short: { lastAttempt: { outcome: 'success' } } });
   }
-  // The old read's records prove the year; the new recent read proves its end.
-  expect(w.result('BTC', 365)).toMatchObject({ cutoff, coverage: 'complete', historyEligible: true,
-    short: { lastAttempt: { outcome: 'error', reason: failure } } });
   expect(w.result('BTC', 365)!.short.verifiedAt).toBeGreaterThan(old.short.verifiedAt!);
-  w.control.failure = null;
-  // Finish any pinned old-cutoff jobs, then both new-cutoff years within the same quota.
-  for (let i = 0; i < 12; i += 1) {
-    const report = await run(w.services);
-    expect(report.requests).toBeLessThanOrEqual(80);
-    if (['BTC', 'ETH'].every((coin) => w.result(coin, 365)?.cutoff === cutoff && w.result(coin, 365)?.coverage === 'complete')) break;
-  }
-  for (const coin of ['BTC', 'ETH']) expect(w.result(coin, 365)).toMatchObject({ cutoff, coverage: 'complete' });
-}, 30_000);
+});
 
 it('restarts a backfill job whose page keeps failing on its content, so the long windows still complete', async () => {
   const w = hlBackfillWorld();
@@ -91,22 +84,22 @@ it('does not refresh evidence timestamps when rate limits prevent even the recen
       lastAttempt: { reason: 'rate-limited' } } });
 });
 
-it('quarantines a conflicting returned page immediately even if its older segment cannot finish this round', async () => {
+it('quarantines a revised older rate when the rolling review reads it, keeping the recent windows eligible', async () => {
   const w = hlBackfillWorld();
   for (let i = 0; i < 6; i += 1) await run(w.services);
   w.control.reviseBefore = snapshotCutoff(Date.now()) - 7 * D;
-  // The next hourly settlement makes the legs due; the new job's older segment returns the revision.
-  vi.setSystemTime(snapshotCutoff(Date.now()) + H + 60_000);
-  w.control.failBefore = w.control.reviseBefore;
-  w.control.allowBeforeFailure = 1;
-  w.control.failure = 'rate-limited';
-  await run(w.services);
-  expect(['BTC', 'ETH'].some((coin) => w.result(coin, 365)?.short.reasons.includes('settlement-conflict'))).toBe(true);
-  expect(w.result('BTC', 7)?.historyEligible).toBe(true);
-  expect(w.result('ETH', 7)?.historyEligible).toBe(true);
+  // Two review intervals: each leg re-reads its newest week, then the 20 days before it, which hold revised rates.
+  for (let i = 0; i < 2; i += 1) {
+    vi.setSystemTime(snapshotCutoff(Date.now()) + 13 * H + 60_000);
+    await run(w.services);
+  }
+  for (const coin of ['BTC', 'ETH']) {
+    expect(w.result(coin, 30)!.short.reasons).toContain('settlement-conflict');
+    expect(w.result(coin, 7)?.historyEligible).toBe(true);
+  }
 });
 
-it('drops future-cutoff work after a clock rollback rather than treating it as current evidence', async () => {
+it('reads a leg again after a clock rollback rather than treating later-hour records as current evidence', async () => {
   const w = hlBackfillWorld();
   await run(w.services);
   const cutoff = snapshotCutoff(Date.now()) - H;
@@ -128,7 +121,8 @@ it('preserves conflicts from a returned recent page even when no new segment com
   const coin = w.calls[before]!.coin;
   const result = w.result(coin, 365)!;
   expect(result.short.reasons).toContain('settlement-conflict');
-  expect(result.short.verifiedAt).toBe(old.get(coin)!.short.verifiedAt);
+  // The incremental read landed, so it proves the window end even though its rates conflict.
+  expect(result.short.verifiedAt).toBeGreaterThan(old.get(coin)!.short.verifiedAt!);
   expect(result.netTotal).toBeNull();
 });
 
@@ -147,5 +141,4 @@ it('publishes a new hour as soon as its due reads land, before the round spends 
   });
   await run(w.services);
   expect(published).toMatchObject([{ cutoff, report: false, fresh7d: true }, { cutoff, report: true, fresh7d: true }]);
-  expect(published[1]!.calls).toBeGreaterThan(published[0]!.calls);
 });

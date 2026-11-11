@@ -20,18 +20,17 @@ function refresher(cache: FundingHistoryCache, opts: { budget?: { venueRequests:
   const lighter = lighterHistory(CUTOFF);
   const sources = createOfficialHistorySources({ read: lighter.read, now: Date.now, context: () => ({ listing: lighterListing, rules: [] }) });
   return { lighter, refresher: createFundingHistoryRefresher({ cache, sources, legs: async () => [key], inferCadence: true, budget: opts.budget,
-    ...(opts.persist ? { persist: (snapshot, progress, backfilled) => opts.persist!(captureHistory(snapshot, progress, backfilled)) } : {}) }) };
+    ...(opts.persist ? { persist: (snapshot) => opts.persist!(captureHistory(snapshot)) } : {}) }) };
 }
 const window = (cache: FundingHistoryCache, days: 30 | 365) => cache.evaluate({ underlying: 'ETH', short: key, long: key, days }, Date.now())!;
 
-it('resumes a budget-cut Lighter backfill after a restart without starting the year over, showing it as restored', async () => {
+it('shows a budget-cut Lighter backfill after a restart as restored, then confirms it and finishes the year', async () => {
   const file = path.join(dir, 'funding-history.sqlite');
   const store = openFundingHistoryStore(file);
   await store.load();
   let saved: PersistedHistory | null = null;
   const first = refresher(new FundingHistoryCache(), { budget: { venueRequests: 6 }, persist: (state) => { saved = state; } });
   await run(first.refresher);
-  expect(saved!.progress.get(legKey(key))).toMatchObject({ done: false });
   await store.save(saved!);
   store.close();
 
@@ -41,16 +40,38 @@ it('resumes a budget-cut Lighter backfill after a restart without starting the y
   if (loaded.outcome !== 'restored') throw new Error(loaded.outcome);
   const cache = new FundingHistoryCache();
   cache.restore(restoredSnapshot(loaded.state));
-  expect(window(cache, 30)).toMatchObject({ historyEligible: false, short: { restored: true } });
+  // The records read before the restart are shown, but nothing of them is fresh.
+  expect(window(cache, 30)).toMatchObject({ coverage: 'complete', historyEligible: false, short: { restored: true } });
+  expect(window(cache, 365)).toMatchObject({ coverage: 'unknown', historyEligible: false });
 
   vi.setSystemTime(NOW + 10 * 60_000);
   const next = refresher(cache);
-  next.refresher.restore(loaded.state);
   await run(next.refresher);
-  // The saved job's later pages only, plus the recent re-read and the hour's mapping: a cold year is 13.
-  expect(next.lighter.requests.length).toBeLessThan(13);
   expect(window(cache, 30)).toMatchObject({ historyEligible: true, short: { total: '0.00192' } });
-  // Pages read before the restart were not re-proved here: the year is observation only until the next read.
-  expect(window(cache, 365)).toMatchObject({ coverage: 'complete', historyEligible: false,
-    short: { restored: true, fresh: false, total: '0.02336' } });
+  expect(window(cache, 365)).toMatchObject({ coverage: 'complete', historyEligible: true, short: { total: '0.02336' } });
+});
+
+it('after a normal restart, one incremental read makes the whole saved year fresh again', async () => {
+  const file = path.join(dir, 'funding-history.sqlite');
+  const store = openFundingHistoryStore(file);
+  await store.load();
+  let saved: PersistedHistory | null = null;
+  await run(refresher(new FundingHistoryCache(), { persist: (state) => { saved = state; } }).refresher);
+  await store.save(saved!);
+  store.close();
+
+  const reopened = openFundingHistoryStore(file);
+  const loaded = await reopened.load();
+  reopened.close();
+  if (loaded.outcome !== 'restored') throw new Error(loaded.outcome);
+  const cache = new FundingHistoryCache();
+  cache.restore(restoredSnapshot(loaded.state));
+  expect(window(cache, 365)).toMatchObject({ coverage: 'complete', historyEligible: false, short: { restored: true } });
+
+  vi.setSystemTime(NOW + 10 * 60_000);
+  const next = refresher(cache);
+  await run(next.refresher);
+  // The order book, then the newest day: no backfill re-reads the year.
+  expect(next.lighter.requests.filter((r) => r.includes('fundings'))).toHaveLength(1);
+  expect(window(cache, 365)).toMatchObject({ coverage: 'complete', historyEligible: true, short: { total: '0.02336' } });
 });

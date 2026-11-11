@@ -28,26 +28,29 @@ describe('funding history refresher', () => {
     expect(crossVenue.long.lastAttempt).toMatchObject({ outcome: 'error', reason: 'rate-limited' });
   });
 
-  it('spends the request budget newest window first and says what it could not cover', async () => {
+  it('spends the request budget on every leg\'s newest window first and says what it could not cover', async () => {
     const legs = [BTC.binance, leg('BINANCE', 'ETHUSDT'), leg('BINANCE', 'SOLUSDT')];
     const { cache, binance, refresher } = setup({ legs, budget: { venueRequests: 7, venueConcurrency: 1 } });
     const report = await run(refresher);
-    expect(report.venues.BINANCE).toMatchObject({ requests: 7, refreshed: 1, stopped: 'budget-exhausted' });
-    expect(binance.calls).toHaveLength(7);
+    // One segment per leg per pass: 7d for all three, 30d for all three, then BTC's 90d.
+    expect(report.venues.BINANCE).toMatchObject({ requests: 7, refreshed: 3, stopped: 'budget-exhausted' });
+    expect(binance.calls.map((c) => c.split(':')[0])).toEqual(['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'BTCUSDT']);
     const eth = { underlying: 'BTC', short: BTC.binance, long: leg('BINANCE', 'ETHUSDT') };
     expect(cache.evaluate({ ...eth, days: 30 }, Date.now())).toMatchObject({ coverage: 'complete', historyEligible: true });
     const ninety = cache.evaluate({ ...eth, days: 90 }, Date.now())!;
     expect(ninety).toMatchObject({ coverage: 'unknown', historyEligible: false });
     expect(ninety.long.reasons).toContain('page-incomplete');
-    expect(ninety.long.lastAttempt).toMatchObject({ reason: 'budget-exhausted' });
-    const sol = cache.evaluate({ ...eth, long: leg('BINANCE', 'SOLUSDT'), days: 7 }, Date.now())!;
-    expect(sol).toMatchObject({ coverage: 'unknown', historyEligible: false });
-    expect(sol.long.lastAttempt).toMatchObject({ reason: 'budget-exhausted' });
+    expect(ninety.short).toMatchObject({ coverage: 'complete' });
 
-    // The next round starts with the legs verified least recently.
+    // Later rounds continue from what the records already prove; nothing is read twice.
     binance.calls.length = 0;
+    vi.setSystemTime(Date.now() + 10 * M);
     await run(refresher);
-    expect(binance.calls[0]).toMatch(/^SOLUSDT:/);
+    vi.setSystemTime(Date.now() + 10 * M);
+    await run(refresher);
+    expect(binance.calls).toHaveLength(8);
+    expect(new Set(binance.calls).size).toBe(8);
+    for (const long of legs) expect(cache.evaluate({ ...eth, long, days: 365 }, Date.now())).toMatchObject({ coverage: 'complete' });
   });
 
   it('caps per-venue concurrency, times out hung reads and retries once', async () => {
@@ -93,7 +96,7 @@ describe('funding history refresher', () => {
     expect(result.long.source).toMatchObject({ status: 'unknown', reason: 'no-history-source' });
   });
 
-  it('publishes a fresh partial leg when the venue misses a settlement, and pages through cursors', async () => {
+  it('marks a leg whose newest settlement the venue missed as partial and not fresh, and pages through cursors', async () => {
     const { cache, binance, refresher } = setup({ binance: { pageSize: 10 }, bybit: { drop: T - 2 * H } });
     await run(refresher);
     // 21 settlements in 7 days (first at 16:00) at 10 a page: three pages for the first segment.
@@ -101,7 +104,7 @@ describe('funding history refresher', () => {
       `BTCUSDT:${T - 7 * D}:${T - 7 * D + 158 * H}`]);
     const result = cache.evaluate(pair(7), Date.now())!;
     expect(result.short).toMatchObject({ coverage: 'complete', fresh: true, total: '0.0021' });
-    expect(result.long).toMatchObject({ coverage: 'partial', fresh: true, missingEvents: [T - 2 * H], total: null });
+    expect(result.long).toMatchObject({ coverage: 'partial', fresh: false, missingEvents: [T - 2 * H], total: null });
     expect(result).toMatchObject({ coverage: 'partial', historyEligible: false, netTotal: null });
   });
 
@@ -200,7 +203,7 @@ describe('funding history refresher', () => {
     const result = cache.evaluate(pair(7), Date.now())!;
     expect(result.long).toMatchObject({ coverage: 'unknown', fresh: true, total: null });
     expect(result.long.conflicts).toMatchObject([{ settledAt: T - 2 * H,
-      variants: [{ rate: '0.0005' }, { rate: '-0.0001' }] }]);
+      variants: [{ rate: '-0.0001' }, { rate: '0.0005' }] }]);
     expect(result.historyEligible).toBe(false);
   });
 

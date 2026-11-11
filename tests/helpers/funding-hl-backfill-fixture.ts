@@ -13,7 +13,7 @@ export function hlBackfillWorld() {
     /** A page whose rows the adapter refuses after the read, like Lighter's shifted rows. */
     corrupt: null as ((range: { start: number; end: number }) => boolean) | null };
   const source: FundingHistorySource = {
-    venue: 'HYPERLIQUID', api: 'info:fundingHistory', version: 'fixture', staged: true,
+    venue: 'HYPERLIQUID', api: 'info:fundingHistory', version: 'fixture',
     context: async () => ({ listing: { at: 0, evidence: 'synthetic listing' }, rules: [] }),
     async page(coin, range, cursor, call) {
       const page: HistorySourcePage = await call(`${coin}:${range.start}:${range.end}:${cursor}`, async () => {
