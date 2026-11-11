@@ -41,7 +41,7 @@ import { ConnectWalletButton } from '../../components/ConnectWalletButton';
 import { isSameAddress, useActiveWallet, useTrackedAddress } from '../trackedAddress';
 import { assetIsActive, deriveAsset, SECONDS_IN_YEAR } from './assetModel';
 import { clearLegacyPrefs, dropLegacyKeys, legacyExclusionsFor, legSinceParam, readLegacyPrefs } from './assetPrefsStore';
-import { AssetCard } from './AssetCard';
+import { AssetCard, PortfolioBorosLegs } from './AssetCard';
 import { StrategyOwnership } from './StrategyOwnership';
 import { sizesForWholeExclusions } from './excludeLeg';
 import { Wallet } from 'lucide-react';
@@ -167,6 +167,9 @@ function AssetsHomeContent() {
    * 2026-09-20). Not persisted: the default is the right start every time.
    */
   const [hideInactive, setHideInactive] = useState(true);
+  // Every asset's Boros legs, hidden ones included: a cross account's
+  // deposit covers them all whether or not their card is shown.
+  const borosLegs = useMemo(() => derived.flatMap(({ group }) => group.borosOpen.map((leg) => ({ base: group.base, leg }))), [derived]);
   const inactive = derived.filter((a) => !assetIsActive(a.group, prefs.exclusions, data?.nowSec ?? 0));
   const shown = hideInactive ? derived.filter((a) => !inactive.includes(a)) : derived;
 
@@ -406,6 +409,7 @@ function AssetsHomeContent() {
           hint={t('assets.home.emptyHint')}
         />
       ) : (
+        <PortfolioBorosLegs.Provider value={borosLegs}>
         <div className="flex flex-col gap-8">
           {shown.length === 0 && (
             <p className="rounded-md border border-dashed border-ink-700 px-3 py-3 text-center text-sm text-ink-500">
@@ -436,6 +440,7 @@ function AssetsHomeContent() {
             />
           ))}
         </div>
+        </PortfolioBorosLegs.Provider>
       )}
     </section>
   );
