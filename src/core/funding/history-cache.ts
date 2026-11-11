@@ -36,7 +36,7 @@ export interface CachedHistoryLeg {
   review?: { at: number; end: number | null };
   /** The last backfill, refill or review read: its time and why it failed, if it did. */
   background?: { at: number; reason?: string; detail?: string };
-  /** Missing settlements and their refill backoff; in memory only, so a restart finds them afresh. */
+  /** Missing settlements and their refill backoff, saved with the leg so a restart resumes it. */
   gaps?: HistoryGap[];
 }
 

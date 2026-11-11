@@ -2,59 +2,81 @@
  * The funding history cache file (`funding-history.sqlite` beside the ledger):
  * rebuildable evidence, separate from the ledger's schema, version and backups.
  * The history refresher is its only writer; the ledger's EXCLUSIVE lock already
- * makes this the only terminal process. A save writes only what changed, one
- * transaction per leg, yielding between legs so the engine loop keeps running.
- * Anything that does not read back exactly discards the whole file.
+ * makes this the only terminal process. Format 2 saves the record table itself;
+ * a format-1 file is read once and rebuilt as records marked restored, so a save
+ * writes only what changed, one transaction per leg, yielding between legs so the
+ * engine loop keeps running. Anything that does not read back exactly discards
+ * the whole file.
  */
 import * as fs from 'node:fs';
 import { setImmediate as yieldToLoop } from 'node:timers/promises';
-import { DatabaseSync, type StatementSync } from 'node:sqlite';
+import { DatabaseSync } from 'node:sqlite';
 import { legKey, type CachedHistoryLeg } from '../../core/funding/history-cache';
-import { recordsFromReads } from '../../core/funding/history-records';
-import type { SettledFundingEvent } from '../../core/funding/history';
 import type { HistoryLoad, HistoryPersistence, PersistedHistory } from '../../core/funding/history-persistence';
 import { restrictToOwner } from '../secretFile';
 import { userVersion } from '../../engine/ledger/sqlite';
 import {
-  CorruptHistoryCache, decodeEvent, decodeRead, decodeStrings, encodeLeg,
-  type SettlementRow, type SlotRecord,
+  CorruptHistoryCache, decodeLeg, decodeSnapshot, encodeLeg,
+  type GapRow, type LegRow, type LegRows, type RangeRow, type RecordRow, type RevisionRow,
 } from './history-store-codec';
+import { readV1 } from './history-store-v1';
 
-/** Cache format, unrelated to the ledger version. A different value discards the file. */
-export const HISTORY_CACHE_FORMAT = 1;
+/** Cache format, unrelated to the ledger version. A different value discards the file (or migrates version 1). */
+export const HISTORY_CACHE_FORMAT = 2;
 
 const SCHEMA = `
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
-CREATE TABLE legs (id INTEGER PRIMARY KEY, venue TEXT NOT NULL, contract_id TEXT NOT NULL, cutoff INTEGER,
-  backfill TEXT, backfilled INTEGER, UNIQUE (venue, contract_id));
-CREATE TABLE reads (leg_id INTEGER NOT NULL, slot TEXT NOT NULL, cutoff INTEGER NOT NULL, observed_at INTEGER,
-  verified_at INTEGER, body TEXT NOT NULL, strings TEXT NOT NULL, PRIMARY KEY (leg_id, slot)) WITHOUT ROWID;
-CREATE TABLE settlements (leg_id INTEGER NOT NULL, slot TEXT NOT NULL, seq INTEGER NOT NULL, settled_at INTEGER NOT NULL,
-  raw_time INTEGER, rate TEXT NOT NULL, interval_hours INTEGER, status TEXT NOT NULL, kind TEXT NOT NULL,
-  evidence INTEGER NOT NULL, time_mapping_evidence INTEGER, PRIMARY KEY (leg_id, slot, seq)) WITHOUT ROWID;
-CREATE INDEX settlements_by_time ON settlements (leg_id, settled_at);
+CREATE TABLE legs (id INTEGER PRIMARY KEY, venue TEXT NOT NULL, contract_id TEXT NOT NULL, cutoff INTEGER NOT NULL,
+  body TEXT NOT NULL, head TEXT, review TEXT, background TEXT, UNIQUE (venue, contract_id));
+CREATE TABLE records (leg_id INTEGER NOT NULL, settled_at INTEGER NOT NULL, kind TEXT NOT NULL, variant INTEGER NOT NULL,
+  rate TEXT NOT NULL, raw_time INTEGER, time_mapping_evidence TEXT, interval_hours INTEGER, status TEXT NOT NULL,
+  evidence TEXT NOT NULL, first_seen_at INTEGER NOT NULL, confirmed_at INTEGER NOT NULL, confirmed_cutoff INTEGER NOT NULL,
+  restored INTEGER NOT NULL, PRIMARY KEY (leg_id, settled_at, kind, variant)) WITHOUT ROWID;
+CREATE TABLE revisions (leg_id INTEGER NOT NULL, seq INTEGER NOT NULL, settled_at INTEGER NOT NULL, kind TEXT NOT NULL,
+  from_rates TEXT NOT NULL, to_rate TEXT NOT NULL, adopted_at INTEGER NOT NULL, PRIMARY KEY (leg_id, seq)) WITHOUT ROWID;
+CREATE TABLE ranges (leg_id INTEGER NOT NULL, kind TEXT NOT NULL, "start" INTEGER NOT NULL, "end" INTEGER NOT NULL,
+  PRIMARY KEY (leg_id, kind, "start")) WITHOUT ROWID;
+CREATE TABLE gaps (leg_id INTEGER NOT NULL, settled_at INTEGER NOT NULL, "before" INTEGER NOT NULL,
+  "after" INTEGER NOT NULL, found_at INTEGER NOT NULL, tried_at INTEGER, attempts INTEGER NOT NULL,
+  PRIMARY KEY (leg_id, settled_at)) WITHOUT ROWID;
 PRAGMA user_version = ${HISTORY_CACHE_FORMAT};`;
 
-/** What one slot holds on disk, kept to diff the next save against. */
-interface SavedSlot { body: string; strings: string[]; index: Map<string, number>; events: SettledFundingEvent[] }
-interface SavedLeg { id: number; row: string; slots: Map<string, SavedSlot> }
+const V1_TABLES = 'DROP TABLE IF EXISTS meta; DROP TABLE IF EXISTS legs; DROP TABLE IF EXISTS reads; DROP TABLE IF EXISTS settlements;';
+
+/** What a saved leg looked like, kept to diff the next save against. */
+interface SavedLeg { id: number; rows: LegRows }
+interface Section { header: string; records: Map<string, string>; revisions: string; ranges: string; gaps: string }
 
 const YIELD_EVERY_MS = 8;
+const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
+/** Let the engine loop run between legs when a write or import has held it for a while. */
+function yielder(): () => Promise<void> {
+  let last = Date.now();
+  return async () => { if (Date.now() - last >= YIELD_EVERY_MS) { await yieldToLoop(); last = Date.now(); } };
+}
 
 function statements(db: DatabaseSync) {
   return {
-    upsertLeg: db.prepare(`INSERT INTO legs (venue, contract_id, cutoff, backfill, backfilled) VALUES (?, ?, ?, ?, ?)
-      ON CONFLICT (venue, contract_id) DO UPDATE SET cutoff = excluded.cutoff, backfill = excluded.backfill,
-      backfilled = excluded.backfilled RETURNING id`),
-    upsertRead: db.prepare('INSERT OR REPLACE INTO reads VALUES (?, ?, ?, ?, ?, ?, ?)'),
-    insertSettlement: db.prepare('INSERT INTO settlements VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'),
-    deleteSlot: db.prepare('DELETE FROM settlements WHERE leg_id = ? AND slot = ?'),
-    deleteRead: db.prepare('DELETE FROM reads WHERE leg_id = ? AND slot = ?'),
-    deleteLeg: [db.prepare('DELETE FROM settlements WHERE leg_id = ?'), db.prepare('DELETE FROM reads WHERE leg_id = ?'),
+    upsertLeg: db.prepare(`INSERT INTO legs (venue, contract_id, cutoff, body, head, review, background)
+      VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (venue, contract_id) DO UPDATE SET cutoff = excluded.cutoff,
+      body = excluded.body, head = excluded.head, review = excluded.review, background = excluded.background RETURNING id`),
+    insertRecord: db.prepare('INSERT INTO records VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'),
+    deleteRecords: db.prepare('DELETE FROM records WHERE leg_id = ? AND settled_at = ? AND kind = ?'),
+    insertRevision: db.prepare('INSERT INTO revisions VALUES (?, ?, ?, ?, ?, ?, ?)'),
+    deleteRevisions: db.prepare('DELETE FROM revisions WHERE leg_id = ?'),
+    insertRange: db.prepare('INSERT INTO ranges VALUES (?, ?, ?, ?)'),
+    deleteRanges: db.prepare('DELETE FROM ranges WHERE leg_id = ?'),
+    insertGap: db.prepare('INSERT INTO gaps VALUES (?, ?, ?, ?, ?, ?, ?)'),
+    deleteGaps: db.prepare('DELETE FROM gaps WHERE leg_id = ?'),
+    deleteLeg: [db.prepare('DELETE FROM records WHERE leg_id = ?'), db.prepare('DELETE FROM revisions WHERE leg_id = ?'),
+      db.prepare('DELETE FROM ranges WHERE leg_id = ?'), db.prepare('DELETE FROM gaps WHERE leg_id = ?'),
       db.prepare('DELETE FROM legs WHERE id = ?')],
     legs: db.prepare('SELECT * FROM legs ORDER BY id'),
-    reads: db.prepare('SELECT * FROM reads WHERE leg_id = ?'),
-    settlements: db.prepare('SELECT * FROM settlements WHERE leg_id = ? ORDER BY slot, seq'),
+    records: db.prepare('SELECT * FROM records WHERE leg_id = ? ORDER BY settled_at, kind, variant'),
+    revisions: db.prepare('SELECT * FROM revisions WHERE leg_id = ? ORDER BY seq'),
+    ranges: db.prepare('SELECT * FROM ranges WHERE leg_id = ?'),
+    gaps: db.prepare('SELECT * FROM gaps WHERE leg_id = ? ORDER BY settled_at'),
     meta: db.prepare("SELECT value FROM meta WHERE key = 'snapshot'"),
     setMeta: db.prepare("INSERT OR REPLACE INTO meta VALUES ('snapshot', ?)"),
   };
@@ -81,8 +103,6 @@ function openDb(file: string): DatabaseSync {
   }
 }
 
-const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
-
 /** Shutdown arrived mid-load: nothing is wrong with the file. */
 class CacheClosed extends Error { constructor() { super('history-cache-closed'); } }
 
@@ -105,7 +125,7 @@ export function openFundingHistoryStore(file: string): HistoryPersistence {
 
   function connect(): void {
     db = openDb(file);
-    sql = statements(db);
+    sql = null;
   }
 
   function disconnect(): void {
@@ -117,64 +137,61 @@ export function openFundingHistoryStore(file: string): HistoryPersistence {
   async function read(): Promise<HistoryLoad> {
     connect();
     const version = userVersion(db!);
+    if (version === 1) return migrateV1();
     if (version !== HISTORY_CACHE_FORMAT) throw new CorruptHistoryCache(`format version ${version}, expected ${HISTORY_CACHE_FORMAT}`);
+    sql = statements(db!);
+    return readV2();
+  }
+
+  function readV2(): HistoryLoad {
     const meta = sql!.meta.get() as { value: string } | undefined;
-    const rows = sql!.legs.all() as Array<{ id: number; venue: string; contract_id: string; cutoff: number | null;
-      backfill: string | null; backfilled: number | null }>;
+    const rows = sql!.legs.all() as unknown as LegRow[];
     if (!meta && !rows.length) return { outcome: 'empty' };
-    if (!meta) throw new CorruptHistoryCache('snapshot metadata missing');
-    let snapshot: { id: string; cutoff: number; publishedAt: number; savedAt: number };
-    try { snapshot = JSON.parse(meta.value); } catch { throw new CorruptHistoryCache('snapshot metadata is not JSON'); }
-    if (typeof snapshot?.id !== 'string' || ![snapshot.cutoff, snapshot.publishedAt, snapshot.savedAt].every(Number.isSafeInteger)) {
-      throw new CorruptHistoryCache('snapshot metadata');
-    }
+    const snapshot = decodeSnapshot(meta);
     const legs = new Map<string, CachedHistoryLeg>();
-    const mirror = new Map<string, SavedLeg>();
-    let lastYield = Date.now();
     for (const row of rows) {
       if (closed) throw new CacheClosed();
+      const cached = decodeLeg(row, {
+        records: sql!.records.all(row.id) as unknown as RecordRow[],
+        revisions: sql!.revisions.all(row.id) as unknown as RevisionRow[],
+        ranges: sql!.ranges.all(row.id) as unknown as RangeRow[],
+        gaps: sql!.gaps.all(row.id) as unknown as GapRow[],
+      });
       const key = legKey({ venue: row.venue, contractId: row.contract_id });
-      const what = `${row.venue}/${row.contract_id}`;
-      const events = new Map<string, SettledFundingEvent[]>();
-      const reads = sql!.reads.all(row.id) as Array<{ slot: string; cutoff: number; body: string; strings: string }>;
-      const slots = new Map<string, SavedSlot>();
-      const strings = new Map(reads.map((r) => [r.slot, decodeStrings(r.strings, `${what} ${r.slot}`)]));
-      for (const s of sql!.settlements.all(row.id) as unknown as SettlementRow[]) {
-        const dictionary = strings.get(s.slot);
-        if (!dictionary) throw new CorruptHistoryCache(`${what} ${s.slot} settlements without a read`);
-        const list = events.get(s.slot) ?? [];
-        list.push(decodeEvent(s, dictionary, `${what} ${s.slot}`));
-        events.set(s.slot, list);
-      }
-      let leg: CachedHistoryLeg['leg'] | undefined;
-      const proven: Array<{ cutoff: number; leg: CachedHistoryLeg['leg'] }> = [];
-      for (const r of reads) {
-        const list = events.get(r.slot) ?? [];
-        const dictionary = strings.get(r.slot)!;
-        slots.set(r.slot, { body: r.body, strings: dictionary, index: new Map(dictionary.map((s, i) => [s, i])), events: [...list] });
-        if (!Number.isSafeInteger(r.cutoff)) throw new CorruptHistoryCache(`${what} ${r.slot} cutoff`);
-        // A backfill job from before the records model: its finished ranges are already reads.
-        if (r.slot === 'progress') continue;
-        if (r.slot !== 'leg' && r.slot !== 'wider' && !/^(retained|records|restored):\d+$/.test(r.slot)) throw new CorruptHistoryCache(`${what} unknown slot ${r.slot}`);
-        const read = decodeRead(r.body, list, row.venue, row.contract_id, `${what} ${r.slot}`);
-        if (r.slot === 'leg') leg = read;
-        // A range this file's writer confirmed stays confirmed; only the head waits for one new read.
-        const { restored: _restored, ...confirmed } = read;
-        proven.push({ cutoff: r.cutoff, leg: r.slot.startsWith('records:') ? confirmed : read });
-      }
-      // A leg still on its first backfill before the records model has nothing proven yet: it starts over.
-      if (!leg && reads.every((r) => r.slot === 'progress')) { mirror.set(key, { id: row.id, row: '', slots }); continue; }
-      if (!leg || !Number.isSafeInteger(row.cutoff)) throw new CorruptHistoryCache(`${what} reads`);
-      const folded = recordsFromReads(proven, leg.cadence?.basis !== 'inferred');
-      const records = folded.head ? { ...folded, head: { ...folded.head, restored: true as const } } : folded;
-      const { restored: _r, ...described } = leg;
-      legs.set(key, { cutoff: records.head?.cutoff ?? row.cutoff!, leg: { ...described, events: [], pages: { ...leg.pages, complete: false } }, records });
-      mirror.set(key, { id: row.id, row: legRow(legs.get(key)), slots });
-      if (Date.now() - lastYield >= YIELD_EVERY_MS) { await yieldToLoop(); lastYield = Date.now(); }
+      legs.set(key, cached);
+      saved.set(key, { id: row.id, rows: encodeLeg(cached, false) });
     }
-    saved = mirror;
-    const { savedAt, ...snap } = snapshot;
-    return { outcome: 'restored', state: { snapshot: { ...snap, legs }, savedAt } };
+    const { savedAt, ...rest } = snapshot;
+    return { outcome: 'restored', state: { snapshot: { ...rest, legs }, savedAt } };
+  }
+
+  /**
+   * A format-1 file stores reads, not records. Import its settlements as restored
+   * records (original times and evidence), then rewrite the file in this format.
+   */
+  async function migrateV1(): Promise<HistoryLoad> {
+    const pause = yielder();
+    const loaded1 = await readV1(db!, async () => {
+      if (closed) throw new CacheClosed();
+      await pause();
+    });
+    if (loaded1.outcome === 'empty') { rebuildSchema(); return { outcome: 'empty' }; }
+    // The import validated; replace the old schema before writing the migrated records.
+    rebuildSchema();
+    saved = new Map();
+    const state: PersistedHistory = { snapshot: { ...loaded1.snapshot, legs: loaded1.legs } };
+    await write(state);
+    const { savedAt } = decodeSnapshot(sql!.meta.get() as { value: string } | undefined);
+    return { outcome: 'restored', state: { snapshot: state.snapshot, savedAt } };
+  }
+
+  function rebuildSchema(): void {
+    db!.exec('BEGIN');
+    try { db!.exec(V1_TABLES); db!.exec(SCHEMA); db!.exec('COMMIT'); } catch (err) {
+      try { db!.exec('ROLLBACK'); } catch { /* the schema change did not start */ }
+      throw err;
+    }
+    sql = statements(db!);
   }
 
   /** Rebuild from nothing: whatever was there is not trusted at all. */
@@ -184,6 +201,7 @@ export function openFundingHistoryStore(file: string): HistoryPersistence {
     try {
       removeFiles(file);
       connect();
+      sql = statements(db!);
       return { outcome: 'discarded', reason };
     } catch (err) {
       disconnect();
@@ -211,32 +229,49 @@ export function openFundingHistoryStore(file: string): HistoryPersistence {
     }
   }
 
-  function writeLeg(key: string, records: SlotRecord[], row: string, cached: CachedHistoryLeg): void {
-    const [venue, contractId] = key.split('\u0000') as [string, string];
+  function writeLeg(key: string, rows: LegRows): void {
     const before = saved.get(key);
-    const plans = records.map((record) => ({ record, plan: planSlot(before?.slots.get(record.slot), record) }));
-    const gone = [...(before?.slots.keys() ?? [])].filter((slot) => !records.some((r) => r.slot === slot));
-    if (before && before.row === row && !gone.length && plans.every((p) => p.plan.kind === 'same')) return;
+    const previous = before ? sections(before.rows) : null;
+    const next = sections(rows);
+    if (previous && sameSections(previous, next)) return;
+    const [venue, contractId] = key.split('\u0000') as [string, string];
     const s = sql!;
     db!.exec('BEGIN');
     try {
-      const { id } = s.upsertLeg.get(venue, contractId, cached.cutoff, null, null) as { id: number };
-      for (const slot of gone) { s.deleteSlot.run(id, slot); s.deleteRead.run(id, slot); }
-      for (const { record, plan } of plans) {
-        if (plan.kind === 'same') continue;
-        if (plan.kind === 'rewrite') s.deleteSlot.run(id, record.slot);
-        for (let seq = plan.from; seq < record.events.length; seq += 1) {
-          const e = record.events[seq]!;
-          s.insertSettlement.run(id, record.slot, seq, e.settledAt, e.rawTime ?? null, e.rate, e.intervalHours, e.status, e.kind,
-            plan.slot.index.get(e.evidence)!, e.timeMappingEvidence === undefined ? null : plan.slot.index.get(e.timeMappingEvidence)!);
+      const { id } = s.upsertLeg.get(venue, contractId, rows.cutoff, rows.body, rows.head, rows.review, rows.background) as { id: number };
+      const records = groupRecords(rows.records);
+      for (const [recordKey, json] of next.records) {
+        if (previous?.records.get(recordKey) === json) continue;
+        const separators = recordKey.lastIndexOf(':');
+        s.deleteRecords.run(id, Number(recordKey.slice(0, separators)), recordKey.slice(separators + 1));
+        for (const record of records.get(recordKey)!) {
+          s.insertRecord.run(id, record.event.settledAt, record.event.kind, record.variant, record.event.rate,
+            record.event.rawTime ?? null, record.event.timeMappingEvidence ?? null, record.event.intervalHours,
+            record.event.status, record.event.evidence, record.firstSeenAt, record.confirmedAt, record.confirmedCutoff,
+            record.restored ? 1 : 0);
         }
-        s.upsertRead.run(id, record.slot, record.cutoff, record.observedAt, record.verifiedAt, record.body, JSON.stringify(plan.slot.strings));
+      }
+      for (const recordKey of previous?.records.keys() ?? []) {
+        if (next.records.has(recordKey)) continue;
+        const separators = recordKey.lastIndexOf(':');
+        s.deleteRecords.run(id, Number(recordKey.slice(0, separators)), recordKey.slice(separators + 1));
+      }
+      if (previous?.revisions !== next.revisions) {
+        s.deleteRevisions.run(id);
+        rows.revisions.forEach((revision, seq) => s.insertRevision.run(id, seq, revision.settledAt, revision.kind,
+          JSON.stringify(revision.from), revision.to, revision.adoptedAt));
+      }
+      if (previous?.ranges !== next.ranges) {
+        s.deleteRanges.run(id);
+        for (const range of rows.covered) s.insertRange.run(id, 'covered', range.start, range.end);
+        for (const range of rows.confirmed) s.insertRange.run(id, 'confirmed', range.start, range.end);
+      }
+      if (previous?.gaps !== next.gaps) {
+        s.deleteGaps.run(id);
+        for (const gap of rows.gaps) s.insertGap.run(id, gap.settledAt, gap.before, gap.after, gap.foundAt, gap.triedAt, gap.attempts);
       }
       db!.exec('COMMIT');
-      const slots = new Map(before?.slots);
-      for (const slot of gone) slots.delete(slot);
-      for (const { record, plan } of plans) slots.set(record.slot, plan.slot);
-      saved.set(key, { id, row, slots });
+      saved.set(key, { id, rows });
     } catch (err) {
       db!.exec('ROLLBACK');
       throw err;
@@ -247,12 +282,10 @@ export function openFundingHistoryStore(file: string): HistoryPersistence {
     if (!loaded) throw new Error('history-cache-not-loaded');
     if (!db) throw new Error('history-cache-unavailable');
     const keys = new Set(state.snapshot.legs.keys());
-    let lastYield = Date.now();
-    const pause = async () => { if (Date.now() - lastYield >= YIELD_EVERY_MS) { await yieldToLoop(); lastYield = Date.now(); } };
+    const pause = yielder();
     for (const key of keys) {
       if (!db) throw new Error('history-cache-closed');
-      const cached = state.snapshot.legs.get(key)!;
-      writeLeg(key, encodeLeg(cached), legRow(cached), cached);
+      writeLeg(key, encodeLeg(state.snapshot.legs.get(key)!));
       await pause();
     }
     for (const [key, leg] of [...saved]) {
@@ -290,27 +323,28 @@ export function openFundingHistoryStore(file: string): HistoryPersistence {
   };
 }
 
-const legRow = (cached: CachedHistoryLeg | undefined) => JSON.stringify([cached?.cutoff ?? null, null, null]);
-
-type SlotPlan = { kind: 'same' | 'append' | 'rewrite'; from: number; slot: SavedSlot };
-
-const sameEvent = (a: SettledFundingEvent, b: SettledFundingEvent) => a === b || (a.settledAt === b.settledAt
-  && a.rate === b.rate && a.intervalHours === b.intervalHours && a.status === b.status && a.kind === b.kind
-  && a.evidence === b.evidence && a.rawTime === b.rawTime && a.timeMappingEvidence === b.timeMappingEvidence);
-
-/** Records only grow at the end or are replaced; a re-read with equal values writes nothing. */
-function planSlot(before: SavedSlot | undefined, record: SlotRecord): SlotPlan {
-  const events = record.events;
-  const prefix = before !== undefined && before.events.length <= events.length
-    && before.events.every((event, i) => sameEvent(event, events[i]!));
-  if (prefix && before.events.length === events.length && before.body === record.body) return { kind: 'same', from: events.length, slot: before };
-  const from = prefix ? before.events.length : 0;
-  const strings = prefix ? [...before.strings] : [];
-  const index = prefix ? new Map(before.index) : new Map<string, number>();
-  for (let i = from; i < events.length; i += 1) {
-    for (const text of [events[i]!.evidence, events[i]!.timeMappingEvidence]) {
-      if (text !== undefined && !index.has(text)) { index.set(text, strings.length); strings.push(text); }
-    }
+const groupRecords = (rows: LegRows['records']): Map<string, LegRows['records']> => {
+  const out = new Map<string, LegRows['records']>();
+  for (const row of rows) {
+    const key = `${row.event.settledAt}:${row.event.kind}`;
+    const list = out.get(key) ?? [];
+    list.push(row);
+    out.set(key, list);
   }
-  return { kind: prefix ? 'append' : 'rewrite', from, slot: { body: record.body, strings, index, events: [...events] } };
+  return out;
+};
+
+/** What a leg writes, in comparable form: unchanged sections are not rewritten. */
+function sections(rows: LegRows): Section {
+  return {
+    header: JSON.stringify([rows.cutoff, rows.body, rows.head, rows.review, rows.background]),
+    records: new Map([...groupRecords(rows.records)].map(([key, list]) => [key, JSON.stringify(list)])),
+    revisions: JSON.stringify(rows.revisions),
+    ranges: JSON.stringify([...rows.covered, ...rows.confirmed]),
+    gaps: JSON.stringify(rows.gaps),
+  };
 }
+
+const sameSections = (a: Section, b: Section): boolean => a.header === b.header && a.revisions === b.revisions
+  && a.ranges === b.ranges && a.gaps === b.gaps && a.records.size === b.records.size
+  && [...a.records].every(([key, json]) => b.records.get(key) === json);

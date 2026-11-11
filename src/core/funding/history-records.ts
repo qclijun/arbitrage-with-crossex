@@ -144,10 +144,11 @@ function prune(table: LegRecords): LegRecords {
   const records = new Map([...table.records].filter(([, variants]) => variants[0]!.event.settledAt > horizon));
   return { ...table, records, streaks: new Map([...table.streaks].filter(([k]) => records.has(k))),
     revisions: table.revisions.filter((r) => r.settledAt > horizon),
-    covered: clip(table.covered, horizon), confirmed: clip(table.confirmed, horizon) };
+    covered: clipRanges(table.covered, horizon), confirmed: clipRanges(table.confirmed, horizon) };
 }
 
-function clip(ranges: LegRecords['covered'], horizon: number): LegRecords['covered'] {
+/** Proven ranges cut at `horizon`: nothing before it is kept or claimed. */
+export function clipRanges(ranges: LegRecords['covered'], horizon: number): LegRecords['covered'] {
   return ranges.filter((r) => r.end > horizon).map((r) => ({ start: Math.max(r.start, horizon), end: r.end }));
 }
 
