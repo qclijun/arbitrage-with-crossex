@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { describe, expect, it } from 'vitest';
-import { boardRow } from '../../test/fundingBoard';
+import { boardRow, legDiagnostics } from '../../test/fundingBoard';
 import { fill, renderForm, ROW, seedSubmission, serveDefaults, servePreviews, type } from '../../test/fundingOrderForm';
 import { fundingPreview, fundingReceipt } from '../../test/fundingPreview';
 import { env, server } from '../../test/server';
@@ -99,7 +99,7 @@ describe('FundingOrderForm', () => {
   it('keeps a same-venue sibling contract exactly, and refuses a quantity it cannot send as typed', async () => {
     const bodies = servePreviews(fundingPreview());
     const usdc = boardRow('BTC', 'BINANCE BTCUSDC', 'BYBIT BTCUSDT', 2, '0.2', {
-      short: { venue: 'BINANCE', contractId: 'BTCUSDC', symbol: 'BINANCE_FUTURE_BTC_USDC' } });
+      short: { venue: 'BINANCE', contractId: 'BTCUSDC', symbol: 'BINANCE_FUTURE_BTC_USDC', diagnostics: legDiagnostics() } });
     renderForm({ row: usdc });
     fill();
     for (const bad of ['0', '0.0000000000001', '1e-3', '-1', '1,5']) {
@@ -335,7 +335,7 @@ describe('FundingOrderForm', () => {
 
   it('a leg without a proven CrossEx symbol offers no form at all', () => {
     renderForm({ row: boardRow('BTC', 'BINANCE BTCUSDC', 'BYBIT BTCUSDT', 2, '0.2', {
-      short: { venue: 'BINANCE', contractId: 'BTCUSDC', symbol: null } }) });
+      short: { venue: 'BINANCE', contractId: 'BTCUSDC', symbol: null, diagnostics: legDiagnostics() } }) });
     expect(screen.queryByRole('button', { name: 'Preview' })).not.toBeInTheDocument();
     expect(screen.getByText(/no proven CrossEx symbol/)).toBeInTheDocument();
   });

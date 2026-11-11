@@ -15,6 +15,7 @@ it.each([
     options: { underlyings: ['BTC'], venues: ['HYPERLIQUID'] }, rows: [{
       venue: 'HYPERLIQUID', contractId: 'BTC', symbol: 'HYPERLIQUID_FUTURE_BTC_USDC', assetCode: 'BTC',
       lastAttempt: { at: cutoff + 60_000, outcome: 'error', reason },
+      diagnostics: { coveredThrough: cutoff - 3_600_000, gaps: 0, retriedGaps: 0, conflicts: 0, reviewedAt: cutoff },
       windows: [7, 30, 90, 180, 365].map((days) => ({ days: days as 7 | 30 | 90 | 180 | 365,
         cutoff: days === 365 ? oldCutoff : cutoff, coverage: 'complete', fresh: days !== 365, restored: false,
         total: '0.01', annualized: '0.1', observed: null, verifiedAt: (days === 365 ? oldCutoff : cutoff) + 60_000,

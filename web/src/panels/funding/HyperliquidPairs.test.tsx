@@ -3,7 +3,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { beforeEach, expect, it } from 'vitest';
-import { boardRow, fundingBoard } from '../../test/fundingBoard';
+import { boardRow, fundingBoard, legDiagnostics } from '../../test/fundingBoard';
 import { serveDefaults } from '../../test/fundingOrderForm';
 import { env, server } from '../../test/server';
 import { FundingOpportunitiesPanel } from '../FundingOpportunitiesPanel';
@@ -13,7 +13,7 @@ beforeEach(() => serveDefaults());
 
 it('shows the HL/OKX estimates in both directions and lets a ranked pair open with USDC valued at par', async () => {
   const forward = boardRow('ETH', 'HYPERLIQUID ETH', 'OKX ETH-USDT-SWAP', 1, '0.0657', {
-    short: { venue: 'HYPERLIQUID', contractId: 'ETH', symbol: 'HYPERLIQUID_FUTURE_ETH_USDC' },
+    short: { venue: 'HYPERLIQUID', contractId: 'ETH', symbol: 'HYPERLIQUID_FUTURE_ETH_USDC', diagnostics: legDiagnostics() },
     rateEstimate: { short: { price: 'oracle', settlement: 'USDC' }, long: { price: 'mark', settlement: 'USDT' } },
   });
   const reverse = boardRow('ETH', 'OKX ETH-USDT-SWAP', 'HYPERLIQUID ETH', 2, '-0.0657', {

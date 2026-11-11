@@ -54,6 +54,9 @@ const REASONS: Record<string, string> = {
   'unit-unsupported': 'not a one-coin contract',
 };
 
+/** `2, 'gap'` → `2 gaps`; one stays singular. */
+export const count = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
+
 /** `short:missing-settlement` → `short: missing settlements`. */
 export function reasonText(code: string, underlying = ''): string {
   if (code === 'coin-unsupported') return `${underlying} is not a supported coin`;

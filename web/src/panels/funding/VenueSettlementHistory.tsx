@@ -7,7 +7,7 @@ import { TipLabel } from '../../components/Th';
 import { VenueChip } from '../../components/VenueChip';
 import { fmtTime, toDate } from '../../lib/fmt';
 import { readJson, writeJson } from '../../lib/storage';
-import { micro, pct, reasonText } from './labels';
+import { count, micro, pct, reasonText } from './labels';
 
 const DAYS = [7, 30, 90, 180, 365];
 
@@ -93,18 +93,31 @@ function SettlementTable() {
         </tr></thead>
         <tbody>{data.rows.map((row) => {
           const cutoff = row.windows.find((window) => window.observed)?.cutoff;
+          const d = row.diagnostics;
+          const records = d.coveredThrough !== null ? `Records through ${time(d.coveredThrough)}` : 'No records yet';
+          const gaps = `${count(d.gaps, 'gap')}${d.retriedGaps ? ` (${d.retriedGaps} after a refill)` : ''}`;
+          const conflicts = count(d.conflicts, 'conflict');
+          const reviewed = d.reviewedAt !== null ? time(d.reviewedAt) : 'not yet';
           return <tr key={row.symbol} className="border-t border-ink-850">
             <td className="px-2.5 py-2 align-top" title={[
               `${row.venue} ${row.contractId}`,
+              records,
+              `Gaps\t${gaps}`,
+              `Conflicts\t${conflicts}`,
+              `Last review\t${reviewed}`,
               ...(cutoff ? [`Cutoff\t${time(cutoff)}`] : []),
               ...(row.lastAttempt ? [`Last try\t${time(row.lastAttempt.at)}`] : []),
-              ...(row.lastAttempt?.reason ? ['---', `* ${reasonText(row.lastAttempt.reason)}`] : []),
+              ...(row.lastAttempt?.reason ? [`Read failed\t${reasonText(row.lastAttempt.reason)}${row.lastAttempt.detail ? ` (${row.lastAttempt.detail})` : ''}`] : []),
             ].join('\n')}>
               <span className="inline-flex items-center gap-2"><VenueChip exchange={row.venue} />
                 <span className="num text-ink-100">{row.contractId}</span></span>
-              {!cutoff && <span className="mt-0.5 block text-[11px] text-ink-400">
-                {row.lastAttempt?.reason ? reasonText(row.lastAttempt.reason) : 'Waiting for collection'}
+              <span className="mt-0.5 block text-[11px] text-ink-400">
+                {records} · {gaps} · {conflicts} · Reviewed {reviewed}
+              </span>
+              {row.lastAttempt?.outcome === 'error' && <span className="mt-0.5 block text-[11px] text-warning">
+                {reasonText(row.lastAttempt.reason ?? 'source-error')}{row.lastAttempt.detail ? ` · ${row.lastAttempt.detail}` : ''}
               </span>}
+              {!cutoff && row.lastAttempt?.outcome !== 'error' && <span className="mt-0.5 block text-[11px] text-ink-400">Waiting for collection</span>}
             </td>
             {row.windows.map((window) => <Metric key={window.days} window={window} cumulative={cumulative} />)}
           </tr>;
