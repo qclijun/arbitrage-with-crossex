@@ -33,7 +33,11 @@ function Notices({ board }: { board: FundingBoard }) {
     || board.feeds.some((feed) => !feed.ok || feed.lastFailure);
   return (
     <div className="mb-3 flex items-center gap-2 empty:hidden">
-      {!board.admission?.open && <Chip sm tone="amber">Opening off</Chip>}
+      {!board.admission?.open && (
+        <Chip sm tone="amber" title={`Reason: ${board.admission?.reason ?? 'engine not running'}. Enable with POST /api/admission {"open": true}; any upgrade closes it again.`}>
+          Opening off
+        </Chip>
+      )}
       {hasDataStatus && (
         <details className="text-[11px] text-ink-400">
           <summary className="cursor-pointer select-none hover:text-ink-200">{t('funding.dataStatus')}</summary>
