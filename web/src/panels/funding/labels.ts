@@ -4,6 +4,10 @@ import type { BoardWindow } from '../../api/fundingOpportunities';
 /** Secondary 11px text shared by the funding panels. */
 export const micro = 'text-[11px] text-ink-400';
 
+/** Admission is closed. Said by the pair detail and again by the open form, since
+ * the form can outlive the button that revealed it (a sent intent keeps it inline). */
+export const MANUAL_OFF_TEXT = 'Manual opening is not enabled: you can preview this pair, not open it.';
+
 /** How a pair's APR is formed; carried by the window control and the APR column. */
 export const RANKING_TIP = `Directed pair APR
 Short leg minus long leg, settled funding only, annualised (× 365 ÷ window days). No costs are included.

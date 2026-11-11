@@ -17,6 +17,8 @@ it('labels ranked inferred schedules and displays the inferred leg intervals', a
     leg.cadence = { basis: 'inferred', intervals: [8], samples: 1095 };
   }
   server.use(http.get('/api/funding/opportunities', () => HttpResponse.json(env(board))));
+  // The detail panel also restores this pair's recorded opens (ticket 14).
+  server.use(http.get('/api/funding/intents', () => HttpResponse.json(env([]))));
   render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
     <FundingOpportunitiesPanel />
   </QueryClientProvider>);

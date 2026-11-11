@@ -9,7 +9,7 @@ import { TipLabel } from '../../components/Th';
 import { fmtUsd } from '../../lib/fmt';
 import { SubmissionCard } from './FundingReceiptView';
 import { useFundingSubmissions } from './FundingSubmissions';
-import { decimalSign, micro } from './labels';
+import { decimalSign, MANUAL_OFF_TEXT, micro } from './labels';
 import { DEFAULT_NOTIONAL_USD, leverageFor, quantityFor, TIMEOUT_RANGE, type OrderDraft } from './orderDraft';
 import { PreviewSummary, warningText } from './PreviewSummary';
 import { useFundingOrder } from './useFundingOrder';
@@ -135,6 +135,9 @@ export function FundingOrderForm({ row, days, snapshotId, admissionOpen, holdMs,
             Preview
           </button>
         </div>
+        {/* Admission is a page state, not a preview state: it is said here, before the
+            preview, so a closed page never looks like a draft that cannot be filled. */}
+        {!admissionOpen && <p className={micro}>{MANUAL_OFF_TEXT}</p>}
         {stage.kind === 'draft' && stage.message && <p role="alert" className="text-guava">{stage.message}</p>}
       </div>
       <div className="flex min-w-0 flex-col gap-4">
@@ -160,7 +163,6 @@ export function FundingOrderForm({ row, days, snapshotId, admissionOpen, holdMs,
               </HoldToConfirmButton>
               <p className={micro}>
                 {order.expired ? 'Preview expired — preview again.' : stage.kind === 'preview' ? `Valid for ${Math.max(0, Math.ceil((stage.deadline - order.clock) / 1000))} s.` : ''}
-                {!admissionOpen && ' Manual opening is not enabled: this preview can only be observed.'}
               </p>
             </div>
           </>
