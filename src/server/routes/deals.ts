@@ -6,7 +6,7 @@
  * edits (levels, not events).
  */
 import type { FastifyInstance, FastifyReply } from 'fastify';
-import { COIN_NOT_SUPPORTED_TEXT, FUNDING_ASSETS, isSupportedCoin } from '../../core/coins';
+import { COIN_NOT_SUPPORTED_TEXT, isFundingOpenCoin, isSupportedCoin } from '../../core/coins';
 import { CoreError } from '../../core/errors';
 import { normalizeEntryFloorBp } from '../../core/funding/entry-floor';
 import { formatRestPrice, parseSymbol } from '../../core/numbers';
@@ -128,7 +128,7 @@ export function dealsRoutes(deps: AppDeps) {
       const requested = [body.a, body.b].filter((l): l is NonNullable<typeof l> => Boolean(l?.symbol));
       const coinAllowed = (l: { symbol: string; reduceOnly?: boolean }): boolean => {
         const base = parseSymbol(l.symbol).base;
-        return isSupportedCoin(base) || (l.reduceOnly === true && FUNDING_ASSETS.includes(base.toUpperCase()));
+        return l.reduceOnly === true ? isFundingOpenCoin(base) : isSupportedCoin(base);
       };
       if (!requested.every(coinAllowed)) {
         return refuse(reply, {

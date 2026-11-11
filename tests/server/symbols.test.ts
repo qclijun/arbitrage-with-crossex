@@ -116,6 +116,23 @@ describe('GET /api/symbols', () => {
     expect(data.positionMaxUsd).toBe(49_000_000);
   });
 
+  it('GET /api/symbols/:symbol serves a funding asset the listing leaves out', async () => {
+    app = makeTestApp();
+    mockGateGet('/rule/symbols', { fixture: 'rule-symbols.json' });
+    // The SOL tiers are written by hand; Gate's live table has not been read for it.
+    mockGateGet('/rule/risk_limits', { fixture: 'risk-limits.json' });
+
+    const res = await app.inject({ method: 'GET', url: '/api/symbols/GATE_FUTURE_SOL_USDT', headers: HOST });
+
+    expect(res.statusCode).toBe(200);
+    const { data } = res.json();
+    expect(data.symbol).toBe('GATE_FUTURE_SOL_USDT');
+    // The funding form prefills each leverage field from leverageMax; a 0
+    // leaves the field blank, so Preview stays disabled.
+    expect(data.leverageMax).toBe(25);
+    expect(data.positionMaxUsd).toBe(4_900_000);
+  });
+
   it('GET /api/symbols/:symbol returns leverageMax 0 on no tiers, and does not cache that 0', async () => {
     app = makeTestApp();
     mockGateGet('/rule/symbols', { fixture: 'rule-symbols.json' });

@@ -17,3 +17,15 @@ export function isSupportedCoin(base: string): boolean {
  * alerts accept both. Extend here.
  */
 export const FUNDING_ASSETS: readonly string[] = ['ETH', 'BTC', 'SOL', 'XRP', 'DOGE'];
+
+/** True when `base` is one of the funding assets, whatever its case. */
+export function isFundingCoin(base: string): boolean {
+  return FUNDING_ASSETS.includes(base.toUpperCase());
+}
+
+/** True for every base a funding open may hold: the app's own coins plus the
+ * funding assets. Only the single-symbol route uses it — opening a deal still
+ * takes SUPPORTED_COINS alone. */
+export function isFundingOpenCoin(base: string): boolean {
+  return isSupportedCoin(base) || isFundingCoin(base);
+}

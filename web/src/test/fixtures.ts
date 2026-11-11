@@ -2655,7 +2655,9 @@ export const accountBodies = {
   },
 } satisfies Record<string, CrossexAccount>;
 
-/** Gate's /crossex/rule/risk_limits, read live 2026-09-21, mirrored in tests/fixtures/gate/risk-limits.json. */
+/** Gate's /crossex/rule/risk_limits, read live 2026-09-21; its ETH and HYPE rows are
+ * mirrored in tests/fixtures/gate/risk-limits.json (which also carries a SOL row
+ * written by hand for the funding-asset route test, not read from Gate). */
 const GATE_RISK_TIERS: MarginTiers = {
   GATE_FUTURE_ETH_USDT: [
     { from: 0, rate: 0.01, deduction: 0 },
