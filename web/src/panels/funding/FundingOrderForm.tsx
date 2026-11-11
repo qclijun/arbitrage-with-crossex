@@ -31,8 +31,15 @@ function Field({ label, value, error, disabled, onChange, placeholder, tip, hint
   );
 }
 
-/** The venue's cap, shown only once the value moves off it (the default is the cap). */
-const maxHint = (max: number | undefined, value: string) => (max && value !== leverageFor(max) ? `max ${leverageFor(max) ?? max}×` : undefined);
+/** The venue's cap, shown only once the value moves off it (the default is the cap).
+ * A leg whose read is still in flight says nothing: the default may yet land. A read
+ * that settles without a positive cap leaves the field blank, so it says that instead. */
+const maxHint = (max: number | undefined, value: string, pending: boolean) => {
+  if (pending) return undefined;
+  const cap = leverageFor(max);
+  if (!cap) return value === '' ? 'CrossEx sent no leverage cap, type one' : undefined;
+  return value !== cap ? `max ${cap}×` : undefined;
+};
 
 type TextField = Exclude<keyof OrderDraft, 'makerLeg'>;
 
@@ -68,8 +75,10 @@ export function FundingOrderForm({ row, days, snapshotId, admissionOpen, holdMs,
   const drafting = sent.length === 0 && !!row.short.symbol && !!row.long.symbol;
   // Opportunities defaults: $10k per leg priced off the short leg's touch, each leg at its max leverage.
   const book = useVenueTouch(drafting ? row.short.symbol : null);
-  const shortMax = useSymbolDetail(drafting ? row.short.symbol : null).data?.leverageMax;
-  const longMax = useSymbolDetail(drafting ? row.long.symbol : null).data?.leverageMax;
+  const shortDetail = useSymbolDetail(drafting ? row.short.symbol : null);
+  const longDetail = useSymbolDetail(drafting ? row.long.symbol : null);
+  const shortMax = shortDetail.data?.leverageMax;
+  const longMax = longDetail.data?.leverageMax;
   const mid = book.data?.mid;
   const order = useFundingOrder({ row, days, snapshotId, now, acceptTimeoutMs, suggested: {
     quantity: quantityFor(DEFAULT_NOTIONAL_USD, mid), leverageShort: leverageFor(shortMax), leverageLong: leverageFor(longMax) } });
@@ -87,8 +96,8 @@ export function FundingOrderForm({ row, days, snapshotId, admissionOpen, holdMs,
   const qty = Number(draft.quantity);
   const hints: Partial<Record<keyof OrderDraft, string>> = {
     quantity: mid ? (errors.quantity ? `short mid ${fmtUsd(mid)}` : `≈ ${fmtUsd(qty * mid, 0)} at short mid`) : book.isError ? 'no price read' : undefined,
-    leverageShort: maxHint(shortMax, draft.leverageShort),
-    leverageLong: maxHint(longMax, draft.leverageLong),
+    leverageShort: maxHint(shortMax, draft.leverageShort, shortDetail.isPending),
+    leverageLong: maxHint(longMax, draft.leverageLong, longDetail.isPending),
   };
   const preview = stage.kind === 'preview' || stage.kind === 'sending' ? stage.preview : null;
   const historySign = decimalSign(row.windows.find((w) => w.days === days)?.netTotal);
