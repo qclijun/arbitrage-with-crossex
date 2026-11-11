@@ -9,6 +9,8 @@ It is disabled by default. No live-account orders are needed to test it.
 Set `ENGINE_OBSERVATION=1` in the environment of the next deliberately started
 server process. Use the existing operational procedure for stopping/starting the
 terminal; this feature does not restart it or change `.env` automatically.
+`yarn start` sets it (POSIX shells only); installed apps launch the server
+directly and stay off.
 
 The collector owns only `<dataDir>/engine-observation/`:
 
