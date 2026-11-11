@@ -36,7 +36,7 @@ export const sum = (values: Exact[]): Exact => values.reduce(add, ZERO);
 
 const PLACES = 18;
 
-/** Display form: at most 18 decimals, half away from zero, trailing zeros dropped. */
-export function decimal(value: Exact): string {
-  return divideRounded(value.n * 10n ** BigInt(PLACES), value.d, PLACES);
+/** Display form: at most `places` decimals, half away from zero, trailing zeros dropped. */
+export function decimal(value: Exact, places = PLACES): string {
+  return divideRounded(value.n * 10n ** BigInt(places), value.d, places);
 }

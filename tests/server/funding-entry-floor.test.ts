@@ -18,7 +18,7 @@ it('previews the full hedge depth basis and defaults the floor ten bp below it',
   w.state.books[SHORT_SYMBOL] = { book: { bids: [[2500, 0.05], [2485, 0.1]], asks: [[2503, 10]], ts: 0 }, failure: null };
   const { body } = await w.preview({ quantity: '0.15', makerPrice: '2480' });
   expect(body.data.content.entrySpreadBp).toBe('40.160642570281124498');
-  expect(body.data.content.entryFloorBp).toBe('30.160642570281124498');
+  expect(body.data.content.entryFloorBp).toBe('30.16');
 });
 
 it('binds signed floors to the hash, rejects an old hash and persists the confirmed floor', async () => {

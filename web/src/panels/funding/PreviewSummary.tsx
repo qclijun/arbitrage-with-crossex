@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { cmp, exact } from '../../../../src/core/funding/exact';
+import { cmp, decimal, exact } from '../../../../src/core/funding/exact';
 import type { FundingPreview } from '../../api/fundingIntents';
 import { TipLabel } from '../../components/Th';
 import { micro } from './labels';
@@ -59,8 +59,8 @@ export function PreviewSummary({ preview }: { preview: FundingPreview }) {
           {c.quantity !== c.quantityInput && <span className={micro}> · you typed {c.quantityInput} {c.underlying}{c.rounding && ` (${c.rounding})`}</span>}
         </span>
         <span>Maker price <span className="num font-semibold text-ink-50">{c.makerPrice ?? 'UNKNOWN'}</span>{estimate}</span>
-        <span>{t('funding.entrySpreadLabel')} <span className="num font-semibold text-ink-50">{c.entrySpreadBp == null ? 'UNKNOWN' : `${c.entrySpreadBp} bp`}</span></span>
-        <span>{t('funding.entryFloorLabel')} <span className="num font-semibold text-ink-50">{c.entryFloorBp == null ? 'UNKNOWN' : `${c.entryFloorBp} bp`}</span></span>
+        <span>{t('funding.entrySpreadLabel')} <span className="num font-semibold text-ink-50">{spread === null ? 'UNKNOWN' : `${decimal(spread, 2)} bp`}</span></span>
+        <span>{t('funding.entryFloorLabel')} <span className="num font-semibold text-ink-50">{floor === null ? 'UNKNOWN' : `${decimal(floor, 2)} bp`}</span></span>
         <span>Daily net funding <span className="num font-semibold text-ink-50">{money(c.amounts.daily, c.currency)}</span></span>
       </p>
       {belowFloor && <p role="status" className="text-warning">{t('funding.entryBelowFloor')}</p>}

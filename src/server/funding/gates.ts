@@ -119,7 +119,7 @@ export function marginBlocker(
   const required = legs.reduce<Exact>((acc, l) => add(acc, add(div(l.n!, l.lev!), mul(l.n!, l.fee!))), { n: 0n, d: 1n });
   if (cmp(required, available) > 0) {
     return { code: 'margin-insufficient',
-      message: `needs ${decimal(required)} ${scenario.currency} of margin with fee reserve; ${decimal(available)} is available` };
+      message: `needs ${decimal(required, 2)} ${scenario.currency} of margin with fee reserve; ${decimal(available, 2)} is available` };
   }
   return null;
 }
