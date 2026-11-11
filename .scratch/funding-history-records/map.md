@@ -19,7 +19,7 @@
 | [05：缓存文件 v2、迁移与保留](issues/05-cache-v2-and-migration.md) | task | done | 02, 03, 04 |
 | [06：页面按腿显示记录状态](issues/06-diagnostics-ui.md) | task | done | 04, 05 |
 | [07：新旧评估对账](issues/07-reconciliation.md) | task | done | 05 |
-| [08：容量验收模拟](issues/08-capacity-simulation.md) | task | ready-for-agent | 02, 03 |
+| [08：容量验收模拟](issues/08-capacity-simulation.md) | task | done | 02, 03 |
 
 ## 结论
 
@@ -31,3 +31,5 @@
 - 05：done（本分支，未合入 `dev`），差异见工单评论。
 - 06：done（本分支，未合入 `dev`），差异见工单评论。
 - 07：done（本分支，未合入 `dev`）。同一冻结缓存上新旧评估 175/175 窗口逐位相等，见[对账报告](reconciliation-2026-11-11.md)；基线归档因实时缓存推进不再作为判定输入。
+- 08：done（本分支，未合入 `dev`）。20 币 × 7 场所模拟一整天：冷启动第 7 轮补齐 140/140 条腿，稳态最紧一轮 200/240 次请求、117s/240s，到期增量读取无一被挤掉，未改任何调度参数。见[容量报告](capacity-2026-11-05.md)。
+- 全部工单 done，`yarn verify` 除已知的 `web/src/panels/funding/InferredPairs.test.tsx` 外通过；剩余步骤是按 Q4 把分支整条合并进 `dev`。

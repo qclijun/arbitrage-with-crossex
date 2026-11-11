@@ -7,8 +7,9 @@ Use Node.js 22.13 or newer and Yarn 1.22.22. The root and `web/` are separate pa
 - `yarn dev` runs the server and Vite development server together; `yarn start` builds the web app and starts the server; `yarn stop` stops the server (and, under `yarn dev`, the Vite dev server too).
 - `yarn typecheck` checks server and shared TypeScript. `yarn test` runs unit and server tests; `yarn test:web` runs UI tests.
 - `yarn verify` runs typechecking and offline tests. Run `yarn --cwd web build` to validate the production web bundle, as CI does.
+- `yarn sim:funding` runs the offline funding-history capacity simulation (ticket 08): 20 coins × 7 fake venues through one simulated day, writes `.scratch/funding-history-records/capacity-<day>.md`, and fails on any request-cap, deadline or read-priority violation. About a minute; not part of `yarn verify`.
 
-Tests are Vitest projects defined in `vitest.config.ts` (`unit`, `server`, `live`; the web
+Tests are Vitest projects defined in `vitest.config.ts` (`unit`, `server`, `sim`; the web
 package is separate). Target one file or one test:
 
 ```bash

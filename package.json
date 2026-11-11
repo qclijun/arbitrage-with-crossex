@@ -14,6 +14,7 @@
     "test": "vitest run --project unit --project server",
     "test:watch": "vitest --project unit --project server",
     "test:web": "yarn --cwd web test",
+    "sim:funding": "vitest run --project sim",
     "server": "tsx src/server/index.ts",
     "dev": "concurrently -n server,web -c blue,magenta \"tsx watch src/server/index.ts\" \"yarn --cwd web dev\"",
     "start": "yarn --cwd web build && tsx src/server/index.ts",
