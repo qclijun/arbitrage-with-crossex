@@ -18,7 +18,7 @@
 | [04：新鲜度、快照发布与准入](issues/04-freshness-and-snapshots.md) | task | done | 01 |
 | [05：缓存文件 v2、迁移与保留](issues/05-cache-v2-and-migration.md) | task | done | 02, 03, 04 |
 | [06：页面按腿显示记录状态](issues/06-diagnostics-ui.md) | task | done | 04, 05 |
-| [07：新旧评估对账](issues/07-reconciliation.md) | task | ready-for-agent | 05 |
+| [07：新旧评估对账](issues/07-reconciliation.md) | task | done | 05 |
 | [08：容量验收模拟](issues/08-capacity-simulation.md) | task | ready-for-agent | 02, 03 |
 
 ## 结论
@@ -30,3 +30,4 @@
 - 04：done（本分支，未合入 `dev`），差异见工单评论。
 - 05：done（本分支，未合入 `dev`），差异见工单评论。
 - 06：done（本分支，未合入 `dev`），差异见工单评论。
+- 07：done（本分支，未合入 `dev`）。同一冻结缓存上新旧评估 175/175 窗口逐位相等，见[对账报告](reconciliation-2026-11-11.md)；基线归档因实时缓存推进不再作为判定输入。
