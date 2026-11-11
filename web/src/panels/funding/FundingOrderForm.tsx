@@ -9,7 +9,7 @@ import { TipLabel } from '../../components/Th';
 import { fmtUsd } from '../../lib/fmt';
 import { SubmissionCard } from './FundingReceiptView';
 import { useFundingSubmissions } from './FundingSubmissions';
-import { decimalSign, micro } from './labels';
+import { decimalSign, MANUAL_OFF_TEXT, micro } from './labels';
 import { DEFAULT_NOTIONAL_USD, leverageFor, quantityFor, TIMEOUT_RANGE, type OrderDraft } from './orderDraft';
 import { PreviewSummary, warningText } from './PreviewSummary';
 import { useFundingOrder } from './useFundingOrder';
@@ -31,8 +31,15 @@ function Field({ label, value, error, disabled, onChange, placeholder, tip, hint
   );
 }
 
-/** The venue's cap, shown only once the value moves off it (the default is the cap). */
-const maxHint = (max: number | undefined, value: string) => (max && value !== leverageFor(max) ? `max ${leverageFor(max) ?? max}×` : undefined);
+/** The venue's cap, shown only once the value moves off it (the default is the cap).
+ * A leg whose read is still in flight says nothing: the default may yet land. A read
+ * that settles without a positive cap leaves the field blank, so it says that instead. */
+const maxHint = (max: number | undefined, value: string, pending: boolean) => {
+  if (pending) return undefined;
+  const cap = leverageFor(max);
+  if (!cap) return value === '' ? 'CrossEx sent no leverage cap, type one' : undefined;
+  return value !== cap ? `max ${cap}×` : undefined;
+};
 
 type TextField = Exclude<keyof OrderDraft, 'makerLeg'>;
 
@@ -68,8 +75,10 @@ export function FundingOrderForm({ row, days, snapshotId, admissionOpen, holdMs,
   const drafting = sent.length === 0 && !!row.short.symbol && !!row.long.symbol;
   // Opportunities defaults: $10k per leg priced off the short leg's touch, each leg at its max leverage.
   const book = useVenueTouch(drafting ? row.short.symbol : null);
-  const shortMax = useSymbolDetail(drafting ? row.short.symbol : null).data?.leverageMax;
-  const longMax = useSymbolDetail(drafting ? row.long.symbol : null).data?.leverageMax;
+  const shortDetail = useSymbolDetail(drafting ? row.short.symbol : null);
+  const longDetail = useSymbolDetail(drafting ? row.long.symbol : null);
+  const shortMax = shortDetail.data?.leverageMax;
+  const longMax = longDetail.data?.leverageMax;
   const mid = book.data?.mid;
   const order = useFundingOrder({ row, days, snapshotId, now, acceptTimeoutMs, suggested: {
     quantity: quantityFor(DEFAULT_NOTIONAL_USD, mid), leverageShort: leverageFor(shortMax), leverageLong: leverageFor(longMax) } });
@@ -87,8 +96,8 @@ export function FundingOrderForm({ row, days, snapshotId, admissionOpen, holdMs,
   const qty = Number(draft.quantity);
   const hints: Partial<Record<keyof OrderDraft, string>> = {
     quantity: mid ? (errors.quantity ? `short mid ${fmtUsd(mid)}` : `≈ ${fmtUsd(qty * mid, 0)} at short mid`) : book.isError ? 'no price read' : undefined,
-    leverageShort: maxHint(shortMax, draft.leverageShort),
-    leverageLong: maxHint(longMax, draft.leverageLong),
+    leverageShort: maxHint(shortMax, draft.leverageShort, shortDetail.isPending),
+    leverageLong: maxHint(longMax, draft.leverageLong, longDetail.isPending),
   };
   const preview = stage.kind === 'preview' || stage.kind === 'sending' ? stage.preview : null;
   const historySign = decimalSign(row.windows.find((w) => w.days === days)?.netTotal);
@@ -126,6 +135,9 @@ export function FundingOrderForm({ row, days, snapshotId, admissionOpen, holdMs,
             Preview
           </button>
         </div>
+        {/* Admission is a page state, not a preview state: it is said here, before the
+            preview, so a closed page never looks like a draft that cannot be filled. */}
+        {!admissionOpen && <p className={micro}>{MANUAL_OFF_TEXT}</p>}
         {stage.kind === 'draft' && stage.message && <p role="alert" className="text-guava">{stage.message}</p>}
       </div>
       <div className="flex min-w-0 flex-col gap-4">
@@ -151,7 +163,6 @@ export function FundingOrderForm({ row, days, snapshotId, admissionOpen, holdMs,
               </HoldToConfirmButton>
               <p className={micro}>
                 {order.expired ? 'Preview expired — preview again.' : stage.kind === 'preview' ? `Valid for ${Math.max(0, Math.ceil((stage.deadline - order.clock) / 1000))} s.` : ''}
-                {!admissionOpen && ' Manual opening is not enabled: this preview can only be observed.'}
               </p>
             </div>
           </>

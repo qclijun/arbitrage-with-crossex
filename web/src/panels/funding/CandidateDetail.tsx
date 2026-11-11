@@ -9,7 +9,7 @@ import { fmtTime, toDate } from '../../lib/fmt';
 import { FundingOrderForm } from './FundingOrderForm';
 import { dealSummary } from './FundingReceiptView';
 import { useFundingSubmissions } from './FundingSubmissions';
-import { count, coverageLabel, ESTIMATE_TIP, micro, pct, pctExact, reasonText, windowStatus, windowValue } from './labels';
+import { count, coverageLabel, ESTIMATE_TIP, MANUAL_OFF_TEXT, micro, pct, pctExact, reasonText, windowStatus, windowValue } from './labels';
 
 const section = 'mt-4 border-t border-ink-800 pt-3';
 const link = 'text-link underline decoration-link/40 underline-offset-2';
@@ -34,6 +34,8 @@ function OpenPair(props: OpenPairProps) {
       <button type="button" className="btn btn-primary mt-1 px-4 font-semibold" disabled={!!submissions.blocked} onClick={() => setOpen(true)}>
         Open this pair <ArrowRight size={14} aria-hidden className="inline" />
       </button>
+      {/* Said before the modal opens, so a closed page never reads as a form that cannot be filled. */}
+      {!open && !props.admissionOpen && <p className={`mt-1 ${micro}`}>{MANUAL_OFF_TEXT}</p>}
       {/* The open form shows these itself. */}
       {!open && submissions.blocked && <p role="alert" className="mt-2 text-guava">{submissions.blocked}</p>}
       {!open && submissions.notices.filter((n) => n.candidateId === row.id).map((n) => <p key={n.text} role="status" className="mt-2 text-warning">{n.text}</p>)}

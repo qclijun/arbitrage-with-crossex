@@ -22,6 +22,14 @@
     ]
   },
   {
+    "symbol": "GATE_FUTURE_SOL_USDT",
+    "tiers": [
+      { "tier": "1", "min_risk_limit_value": "0", "max_risk_limit_value": "5000000", "quick_cal_amount": "0", "leverage_max": "25", "maintenance_rate": "0.015" },
+      { "tier": "2", "min_risk_limit_value": "5000000", "max_risk_limit_value": "10000000", "quick_cal_amount": "25000", "leverage_max": "20", "maintenance_rate": "0.02" },
+      { "tier": "3", "min_risk_limit_value": "10000000", "max_risk_limit_value": "20000000", "quick_cal_amount": "125000", "leverage_max": "10", "maintenance_rate": "0.03" }
+    ]
+  },
+  {
     "symbol": "HYPERLIQUID_FUTURE_HYPE_USDC",
     "tiers": [
       { "tier": "1", "min_risk_limit_value": "0", "max_risk_limit_value": "20000000", "quick_cal_amount": "0", "leverage_max": "10", "maintenance_rate": "0.05" }
