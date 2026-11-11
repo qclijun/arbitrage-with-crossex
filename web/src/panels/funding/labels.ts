@@ -29,7 +29,6 @@ const REASONS: Record<string, string> = {
   'history-unknown': 'history is UNKNOWN',
   'history-unsupported': 'history is UNSUPPORTED for this window',
   'history-stale': 'stale (a settlement may have come since it was read)',
-  'history-carry-invalid': 'a settlement is due since it was read',
   'history-restored': '重启前数据，待核验',
   'historical-source-unsupported': 'the source cannot serve this window',
   'no-history-source': 'no official history source is wired',

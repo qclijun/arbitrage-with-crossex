@@ -9,7 +9,6 @@ import {
   evaluateFundingHistory,
   snapshotCutoff,
   type FundingHistoryLeg,
-  type HistoryCarry,
   type FundingHistoryResult,
   type HistoryDays,
 } from './history';
@@ -46,7 +45,7 @@ const DAY = 24 * 60 * 60_000;
 const views = new WeakMap<CachedHistoryLeg, Map<number, ReturnType<typeof recordsLeg>>>();
 
 /** The leg's window evidence at up to `cutoff`, from its records (see `recordsLeg`); built once per published leg. */
-export function recordEvidence(cached: CachedHistoryLeg, days: HistoryDays, cutoff: number): HistoryWindowEvidence & { carry?: HistoryCarry } {
+export function recordEvidence(cached: CachedHistoryLeg, days: HistoryDays, cutoff: number): HistoryWindowEvidence {
   let at = views.get(cached);
   if (!at) views.set(cached, at = new Map());
   let read = at.get(cutoff);
@@ -85,7 +84,7 @@ export interface HistoryRoundReport {
   startedAt: number;
   finishedAt: number;
   cutoff: number;
-  /** `unchanged`: no leg was due and nothing moved, so the published snapshot stands. */
+  /** `unchanged`: nothing a reader could act on moved, so the published snapshot stands. */
   outcome: 'published' | 'unchanged' | 'failed';
   reason?: 'leg-list-failed' | 'round-error';
   requests: number;
@@ -174,8 +173,7 @@ export class FundingHistoryCache {
     if (a.cutoff !== cutoff) a = recordEvidence(short, pair.days, cutoff);
     if (b.cutoff !== cutoff) b = recordEvidence(long, pair.days, cutoff);
     return evaluateFundingHistory({ snapshotId: snap.id, underlying: pair.underlying, cutoff, days: pair.days,
-      short: a.leg, long: b.leg, now,
-      carry: { ...(a.carry ? { short: a.carry } : {}), ...(b.carry ? { long: b.carry } : {}) } });
+      short: a.leg, long: b.leg, now });
   }
 
   /** Server-side history admission: the caller's snapshot must still be current, at the current cutoff, and eligible now. */

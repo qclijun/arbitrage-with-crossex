@@ -59,7 +59,7 @@ it('reads a leg again each round until the venue posts the settlement due at its
   expect(await run(refresher)).toMatchObject({ outcome: 'unchanged', requests: 0 });
 });
 
-it('publishes a due attempt that failed before it sent any request', async () => {
+it('publishes the new hour once, then keeps that snapshot while retries change no records', async () => {
   vi.useFakeTimers({ now: T + M });
   const { cache, binance, refresher } = setup({ legs: [BTC.binance] });
   await run(refresher);
@@ -69,10 +69,13 @@ it('publishes a due attempt that failed before it sent any request', async () =>
   expect(await run(refresher)).toMatchObject({ outcome: 'published', requests: 0 });
   const failed = cache.view(Date.now()).snapshotId;
   expect(failed).not.toBe(published);
-  // The retry in the same hour fails the same way: its attempt is published too, not dropped as unchanged.
-  vi.setSystemTime(T + 6 * H + 11 * M);
-  expect(await run(refresher)).toMatchObject({ outcome: 'published', requests: 0 });
-  expect(cache.view(Date.now()).snapshotId).not.toBe(failed);
   expect(cache.snapshot()!.legs.get(legKey(BTC.binance))!.leg.lastAttempt)
-    .toMatchObject({ at: T + 6 * H + 11 * M, outcome: 'error', reason: 'source-error' });
+    .toMatchObject({ at: T + 6 * H + M, outcome: 'error', reason: 'source-error' });
+  // The same hour's retry fails again: the records did not move, so the snapshot
+  // (and any preview bound to it) stands, and the visible attempt stays the published one.
+  vi.setSystemTime(T + 6 * H + 11 * M);
+  expect(await run(refresher)).toMatchObject({ outcome: 'unchanged', requests: 0 });
+  expect(cache.view(Date.now()).snapshotId).toBe(failed);
+  expect(cache.snapshot()!.legs.get(legKey(BTC.binance))!.leg.lastAttempt)
+    .toMatchObject({ at: T + 6 * H + M, outcome: 'error', reason: 'source-error' });
 });

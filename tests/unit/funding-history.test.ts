@@ -135,22 +135,25 @@ describe('funding history contract', () => {
     expect(evaluate(short, long).short.coverage).toBe('unsupported');
   });
 
-  it('carries a read to a later cutoff only while nothing has settled since', () => {
+  it('treats a read as fresh past its cutoff only while no settlement has come due', () => {
     const short = leg('A', '0.001');
     const long = leg('B', '0');
     const later = cutoff + 3 * H;
-    const quiet = { from: cutoff, next: cutoff + 8 * H };
-    const at = (carry?: { short?: typeof quiet; long?: typeof quiet }) => evaluateFundingHistory({
-      snapshotId: 's1', underlying: 'BTC', cutoff: later, days: 7, short, long, now: later + 60_000, carry });
-    const carried = at({ short: quiet, long: quiet });
-    expect(carried).toMatchObject({ coverage: 'complete', fresh: true, historyEligible: true, start: later - 7 * D });
-    expect(carried.short.total).toBe('0.021');
+    // The rule is reviewed to reach past both evaluations; the read itself ends at `cutoff`.
+    const rule = { ...short.rules[0]!, until: cutoff + 9 * H };
+    short.rules = [rule];
+    long.rules = [{ ...rule }];
+    // At 03:00 the next settlement (08:00) is still ahead: the read still covers the window.
+    const quiet = evaluateFundingHistory({ snapshotId: 's1', underlying: 'BTC', cutoff: later, days: 7,
+      short, long, now: later + 60_000 });
+    expect(quiet).toMatchObject({ coverage: 'complete', fresh: true, historyEligible: true, start: later - 7 * D });
+    expect(quiet.short.total).toBe('0.021');
     expect(nextSettlement(short, cutoff)).toBe(cutoff + 8 * H);
-    // Without the carry the read does not reach the later cutoff.
-    expect(at().short.coverage).toBe('unknown');
-    // A carry whose next settlement has come proves nothing.
-    const due = at({ short: { from: cutoff, next: later }, long: quiet });
-    expect(due.short.reasons).toContain('history-carry-invalid');
+    // At the next settlement the same read no longer covers the window: the
+    // settlement it should have returned is missing, and it is not fresh.
+    const due = evaluateFundingHistory({ snapshotId: 's1', underlying: 'BTC', cutoff: cutoff + 8 * H, days: 7,
+      short, long, now: cutoff + 8 * H + 60_000 });
+    expect(due.short.reasons).toEqual(expect.arrayContaining(['page-incomplete', 'missing-settlement']));
     expect(due).toMatchObject({ fresh: false, historyEligible: false });
   });
 

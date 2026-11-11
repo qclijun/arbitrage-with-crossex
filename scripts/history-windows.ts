@@ -40,7 +40,7 @@ try {
       venue: cached.leg.venue, contractId: cached.leg.contractId,
       windows: Object.fromEntries(HISTORY_DAYS.map((days) => {
         const read = recordEvidence(cached, days, snapshot.cutoff);
-        const r = evaluateFundingLeg(read.leg, read.cutoff, days, Math.max(savedAt, read.cutoff), read.carry);
+        const r = evaluateFundingLeg(read.leg, read.cutoff, days, Math.max(savedAt, read.cutoff));
         return [days, { cutoff: read.cutoff, coverage: r.coverage, total: r.total, annualized: r.annualized,
           reasons: r.reasons, verifiedAt: r.verifiedAt }];
       })),

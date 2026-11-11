@@ -15,7 +15,7 @@
 | [01：结算记录表与窗口证据](issues/01-settlement-records.md) | task | done | None |
 | [02：增量读取与滚动复核](issues/02-incremental-reads.md) | task | done | 01 |
 | [03：缺口定点补读](issues/03-gap-refill.md) | task | done | 02 |
-| [04：新鲜度、快照发布与准入](issues/04-freshness-and-snapshots.md) | task | ready-for-agent | 01 |
+| [04：新鲜度、快照发布与准入](issues/04-freshness-and-snapshots.md) | task | done | 01 |
 | [05：缓存文件 v2、迁移与保留](issues/05-cache-v2-and-migration.md) | task | ready-for-agent | 02, 03, 04 |
 | [06：页面按腿显示记录状态](issues/06-diagnostics-ui.md) | task | ready-for-agent | 04, 05 |
 | [07：新旧评估对账](issues/07-reconciliation.md) | task | ready-for-agent | 05 |
@@ -27,3 +27,4 @@
 - 01：done（`6f090ab`），结论见工单评论。
 - 02：done（本分支，未合入 `dev`），差异见工单评论。
 - 03：done（本分支，未合入 `dev`），差异见工单评论。
+- 04：done（本分支，未合入 `dev`），差异见工单评论。

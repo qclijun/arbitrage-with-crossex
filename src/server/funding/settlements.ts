@@ -44,7 +44,7 @@ export function buildSettlementBoard(input: { query: SettlementQuery; history: P
         lastAttempt: cached?.leg.lastAttempt ?? null,
         windows: HISTORY_DAYS.map((days) => {
           const read = cached && snapshot ? recordEvidence(cached, days, snapshot.cutoff) : null;
-          const result = read && read.cutoff <= snapshotCutoff(now) ? evaluateFundingLeg(read.leg, read.cutoff, days, now, read.carry) : null;
+          const result = read && read.cutoff <= snapshotCutoff(now) ? evaluateFundingLeg(read.leg, read.cutoff, days, now) : null;
           const lastAttempt = cached?.leg.lastAttempt ?? null;
           const pending = result?.fresh && result.coverage === 'complete' ? null : lastAttempt?.reason;
           const reasons = [...(result?.reasons ?? ['history-leg-missing']), ...(result?.restored ? ['history-restored'] : []),

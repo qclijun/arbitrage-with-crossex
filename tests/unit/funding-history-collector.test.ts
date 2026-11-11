@@ -96,7 +96,7 @@ describe('funding history refresher', () => {
     expect(result.long.source).toMatchObject({ status: 'unknown', reason: 'no-history-source' });
   });
 
-  it('publishes a fresh partial leg when the venue misses a settlement, and pages through cursors', async () => {
+  it('marks a leg whose newest settlement the venue missed as partial and not fresh, and pages through cursors', async () => {
     const { cache, binance, refresher } = setup({ binance: { pageSize: 10 }, bybit: { drop: T - 2 * H } });
     await run(refresher);
     // 21 settlements in 7 days (first at 16:00) at 10 a page: three pages for the first segment.
@@ -104,7 +104,7 @@ describe('funding history refresher', () => {
       `BTCUSDT:${T - 7 * D}:${T - 7 * D + 158 * H}`]);
     const result = cache.evaluate(pair(7), Date.now())!;
     expect(result.short).toMatchObject({ coverage: 'complete', fresh: true, total: '0.0021' });
-    expect(result.long).toMatchObject({ coverage: 'partial', fresh: true, missingEvents: [T - 2 * H], total: null });
+    expect(result.long).toMatchObject({ coverage: 'partial', fresh: false, missingEvents: [T - 2 * H], total: null });
     expect(result).toMatchObject({ coverage: 'partial', historyEligible: false, netTotal: null });
   });
 

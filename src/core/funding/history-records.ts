@@ -4,7 +4,7 @@
  * settlement in it has a record; the records may come from different reads.
  * Spec: .scratch/funding-history-records/spec.md (tickets 01, 04).
  */
-import { nextSettlement, parseDecimal, scale, schedule, type FundingHistoryLeg, type FundingRuleSegment, type HistoryCarry,
+import { lastSettlement, parseDecimal, scale, schedule, type FundingHistoryLeg, type FundingRuleSegment,
   type HistoryPages, type SettledFundingEvent } from './history';
 import { inferFundingCadence } from './cadence-inference';
 
@@ -152,27 +152,46 @@ function clip(ranges: LegRecords['covered'], horizon: number): LegRecords['cover
 }
 
 /**
- * The records as one leg for the evaluator at up to `cutoff`. The leg reaches
- * `cutoff` when its newest read does, or when its rule puts the next settlement
- * after `cutoff` (a carry); otherwise it ends at that read's cutoff. An inferred
+ * The newest cadence taken to continue until the next read. The proof below is
+ * what shows no settlement in between went unrecorded, so this never hides one.
+ */
+function extending(rules: FundingRuleSegment[], cutoff: number): FundingRuleSegment[] {
+  const latest = [...rules].sort((a, b) => b.from - a.from)[0];
+  if (!latest || latest.until > cutoff) return rules;
+  return rules.map((rule) => (rule === latest ? { ...rule, until: cutoff + 1 } : rule));
+}
+
+/**
+ * The records as one leg for the evaluator at up to `cutoff`. The evaluator only
+ * needs the records to reach the newest settlement it expects at or before
+ * `cutoff`, confirmed after that settlement by a read of this process; a leg
+ * whose records stop before one stays at its newest read's cutoff. An inferred
  * cadence and listing are inferred again from all records, not the newest read.
  * `restored` here covers only the newest read; see `restoredBetween`.
  */
 export function recordsLeg(meta: FundingHistoryLeg, table: LegRecords, cutoff: number):
-  { cutoff: number; leg: FundingHistoryLeg; carry?: HistoryCarry } {
+  { cutoff: number; leg: FundingHistoryLeg } {
   const head = table.head;
-  if (!head) return { cutoff, leg: meta };
+  if (!head) {
+    const { restored: _r, settlementProof: _p, ...base } = meta;
+    return { cutoff, leg: base };
+  }
   const range = rangeAt(table.covered, head.cutoff) ?? { start: head.cutoff, end: head.cutoff };
-  const { restored: _r, ...base } = meta;
+  const { restored: _r, settlementProof: _p, ...base } = meta;
   let leg: FundingHistoryLeg = { ...base, observedAt: head.observedAt, verifiedAt: head.verifiedAt,
     pages: { complete: true, rangeStart: range.start, rangeEnd: head.cutoff, pages: head.pages, termination: 'records' },
     events: recordedEvents(table), ...(head.restored ? { restored: true as const } : {}) };
   if (meta.cadence?.basis === 'inferred') {
     leg = inferFundingCadence({ ...leg, listing: meta.listing?.kind === 'inferred' ? null : meta.listing });
   }
-  const next = head.cutoff < cutoff ? nextSettlement(leg, head.cutoff) : null;
-  const carry = next !== null && next > cutoff ? { from: head.cutoff, next } : undefined;
-  return { cutoff: head.cutoff >= cutoff || carry ? cutoff : head.cutoff, leg, ...(carry ? { carry } : {}) };
+  leg = { ...leg, rules: extending(leg.rules, cutoff) };
+  // The last settlement the evaluator will expect at this cutoff: a record of it,
+  // confirmed after it by a read of this process, is what proves the cutoff reached.
+  const newest = lastSettlement(leg, cutoff);
+  const record = newest === null ? undefined : table.records.get(`${newest}:regular`)
+    ?.find((candidate) => !candidate.restored && candidate.confirmedAt > newest);
+  const settlementProof = newest !== null && record ? { settledAt: newest, confirmedAt: record.confirmedAt } : null;
+  return { cutoff: settlementProof || head.cutoff >= cutoff ? cutoff : head.cutoff, leg: { ...leg, settlementProof } };
 }
 
 /**
@@ -196,6 +215,28 @@ export function restoredBetween(table: LegRecords, start: number, end: number): 
   if (!table.head) return false;
   const range = rangeAt(table.confirmed, Math.min(end, table.head.cutoff));
   return !range || range.start > start;
+}
+
+/**
+ * Whether two record tables hold the same evidence a reader can act on: recorded
+ * values (conflicts included), proven spans and live confirmation. Read and
+ * confirmation times alone do not count, so an unchanged round may keep its snapshot.
+ */
+export function sameRecords(a: LegRecords, b: LegRecords): boolean {
+  const sameEvent = (x: SettledFundingEvent, y: SettledFundingEvent) => x.settledAt === y.settledAt && x.kind === y.kind
+    && sameValue(x, y, true);
+  const sameRanges = (x: LegRecords['covered'], y: LegRecords['covered']) => x.length === y.length
+    && x.every((range, i) => range.start === y[i]!.start && range.end === y[i]!.end);
+  if (Number(a.head?.restored === true) !== Number(b.head?.restored === true)) return false;
+  if (!sameRanges(a.covered, b.covered) || !sameRanges(a.confirmed, b.confirmed)) return false;
+  if (a.records.size !== b.records.size) return false;
+  for (const [key, variants] of a.records) {
+    const other = b.records.get(key);
+    if (!other || other.length !== variants.length) return false;
+    if (!variants.every((record) => other.some((candidate) => Number(candidate.restored === true)
+      === Number(record.restored === true) && sameEvent(candidate.event, record.event)))) return false;
+  }
+  return true;
 }
 
 /** Records folded from whole reads, oldest first: a read of this process beats a restored one at the same cutoff. */

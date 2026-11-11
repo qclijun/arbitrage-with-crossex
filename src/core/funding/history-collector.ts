@@ -14,11 +14,11 @@ import {
   type HistorySnapshot,
 } from './history-cache';
 import { snapshotCutoff, type FundingHistoryLeg } from './history';
-import { gapDue, legDue, registerGaps, type SettlementHint } from './history-due';
+import { gapDue, legDue, registerGaps, type HistoryGap, type SettlementHint } from './history-due';
 import { legContext, placeholder, readRange, RoundStop, safeHistoryErrorDetail, segmentBefore, withTimeout,
   type LegContext } from './history-collection';
 import { inferFundingCadence } from './cadence-inference';
-import { appendRead, EMPTY_RECORDS, rangeAt, recordedEvents, type LegRecords } from './history-records';
+import { appendRead, EMPTY_RECORDS, rangeAt, recordedEvents, sameRecords, type LegRecords } from './history-records';
 import { HISTORY_BUDGET, makeCall, type FundingHistorySource, type HistoryBudget, type RoundState, type VenueState } from './history-call';
 
 export { legDue, type SettlementHint } from './history-due';
@@ -54,6 +54,26 @@ function failure(err: unknown): { reason: HistoryAttemptReason; detail?: string 
   return { reason: 'source-error', detail: safeHistoryErrorDetail(err) };
 }
 
+const sameGaps = (a: HistoryGap[] = [], b: HistoryGap[] = []) =>
+  a.length === b.length && a.every((gap) => b.some((other) => other.settledAt === gap.settledAt));
+
+/**
+ * Whether two published leg sets say the same thing a reader can act on. Read and
+ * attempt times, review progress and gap backoff do not count: a snapshot only
+ * changes when its records (or what they are judged against) do.
+ */
+function sameLegs(a: ReadonlyMap<string, CachedHistoryLeg>, b: ReadonlyMap<string, CachedHistoryLeg>): boolean {
+  if (a.size !== b.size) return false;
+  for (const [id, was] of a) {
+    const now = b.get(id);
+    if (!now || !sameRecords(was.records, now.records) || !sameGaps(was.gaps, now.gaps)
+      || was.leg.source.status !== now.leg.source.status || was.leg.source.reason !== now.leg.source.reason
+      || JSON.stringify(was.leg.rules) !== JSON.stringify(now.leg.rules)
+      || JSON.stringify(was.leg.listing) !== JSON.stringify(now.leg.listing)) return false;
+  }
+  return true;
+}
+
 /**
  * Each round reads, per venue and in this order, and across venues one phase at
  * a time, so a budget or deadline cut drops the last first: (1) every due leg
@@ -68,6 +88,11 @@ export function createFundingHistoryRefresher(deps: FundingHistoryRefresherDeps)
   const sources = new Map(deps.sources.map((s) => [s.venue, s]));
   let snapshotSeq = 0;
   let inflight: Promise<HistoryRoundReport> | null = null;
+  /**
+   * The last round's working set, published or not. Review progress, gap backoff
+   * and attempt times live in memory only, so an unchanged round still moves them.
+   */
+  let remembered: Map<string, CachedHistoryLeg> | null = null;
 
   /** The newest read's source, listing and rules, with cadence and listing inferred from all records when allowed. */
   function described(base: FundingHistoryLeg, records: LegRecords): FundingHistoryLeg {
@@ -96,12 +121,11 @@ export function createFundingHistoryRefresher(deps: FundingHistoryRefresherDeps)
     } catch {
       return failedReport(startedAt, 'leg-list-failed');
     }
-    const prior = deps.cache.snapshot()?.legs;
+    const prior = remembered ?? deps.cache.snapshot()?.legs;
     const next = new Map<string, CachedHistoryLeg>();
     const current = (id: string) => next.get(id) ?? prior?.get(id);
     const hint = deps.settlementHints?.() ?? (() => null);
     const byVenue = new Map<string, HistoryLegKey[]>();
-    let attempted = 0;
     const failed = (key: HistoryLegKey, reason: HistoryAttemptReason, detail?: string, sourceReason?: string): CachedHistoryLeg => {
       const was = current(legKey(key));
       const lastAttempt = { at: Date.now(), outcome: 'error' as const, reason, ...(detail ? { detail } : {}) };
@@ -130,7 +154,6 @@ export function createFundingHistoryRefresher(deps: FundingHistoryRefresherDeps)
     /** One read for one leg; whether it landed. */
     async function read(v: Venue, key: HistoryLegKey, phase: Phase, range: { start: number; end: number }): Promise<boolean> {
       const id = legKey(key);
-      attempted += 1;
       const cold = !current(id)?.records.head;
       let context: LegContext | undefined;
       try {
@@ -184,11 +207,18 @@ export function createFundingHistoryRefresher(deps: FundingHistoryRefresherDeps)
       await read(v, key, 'incremental', { start: Math.min(newest, cutoff) - DAY, end: cutoff });
     }, (v) => v.queue.filter((key) => current(legKey(key))?.records.head && legDue(prior?.get(legKey(key)), cutoff, hint(key)))
       .sort((a, b) => verified(a) - verified(b) || legKey(a).localeCompare(legKey(b))), true);
-    // A new hour (or the first after a restart) publishes once its due reads land, not after minutes of backfill.
-    const prev = deps.cache.snapshot();
-    if (prev && (prev.restored || prev.cutoff < cutoff)) {
+    /** The snapshot readers currently see; an early publish below may replace it. */
+    let published = deps.cache.snapshot();
+    let publishedEarly = false;
+    const nextSnapshot = (): HistorySnapshot => {
       snapshotSeq += 1;
-      deps.cache.publish({ id: `fh-${cutoff}-${startedAt}-${snapshotSeq}`, cutoff, publishedAt: Date.now(), legs: new Map(next) });
+      return { id: `fh-${cutoff}-${startedAt}-${snapshotSeq}`, cutoff, publishedAt: Date.now(), legs: new Map(next) };
+    };
+    // A new hour (or the first after a restart) publishes once its due reads land, not after minutes of backfill.
+    if (published && (published.restored || published.cutoff < cutoff)) {
+      published = nextSnapshot();
+      publishedEarly = true;
+      deps.cache.publish(published);
     }
 
     // (2) Refill: each leg's gaps found in an earlier round whose backoff is up, newest first; due gaps
@@ -257,17 +287,17 @@ export function createFundingHistoryRefresher(deps: FundingHistoryRefresherDeps)
     for (const [id, was] of next) if (was.records.head) next.set(id, withGaps(was));
     // A new leg its venue stopped before reaching still shows why it has no history.
     for (const v of venues) for (const key of v.queue) if (!next.has(legKey(key))) next.set(legKey(key), failed(key, v.tally.stopped ?? 'budget-exhausted'));
+    remembered = next;
     const report = Object.fromEntries([...state.venues].map(([venue, { left: _l, nextAt: _n, ...tally }]) => [venue, tally]));
-    // No leg was attempted and none moved since the round began: keep the published snapshot (and the previews bound to it).
-    if (!attempted && prev && !prev.restored && prev.cutoff === cutoff
-      && prev.legs.size === next.size && [...next.keys()].every((id) => prev.legs.has(id))) {
-      const unchanged: HistoryRoundReport = { startedAt, finishedAt: Date.now(), cutoff, outcome: 'unchanged', requests: 0, venues: report };
+    // Nothing a reader could act on moved: keep the published snapshot (and the previews bound to it).
+    const settles = published !== null && !published.restored && published.cutoff === cutoff && sameLegs(published.legs, next);
+    if (settles && !publishedEarly) {
+      const unchanged: HistoryRoundReport = { startedAt, finishedAt: Date.now(), cutoff, outcome: 'unchanged', requests: state.requests, venues: report };
       deps.cache.publish(null, unchanged);
       return unchanged;
     }
-    snapshotSeq += 1;
     const finished: HistoryRoundReport = { startedAt, finishedAt: Date.now(), cutoff, outcome: 'published', requests: state.requests, venues: report };
-    const snapshot: HistorySnapshot = { id: `fh-${cutoff}-${startedAt}-${snapshotSeq}`, cutoff, publishedAt: finished.finishedAt, legs: next };
+    const snapshot: HistorySnapshot = settles && published ? published : nextSnapshot();
     deps.cache.publish(snapshot, finished);
     try { deps.persist?.(snapshot); } catch { /* the cache file is optional; the round stands */ }
     return finished;

@@ -12,16 +12,17 @@ export interface SettlementHint { intervalHours: number; nextAt: number | null }
 /**
  * Whether a leg needs an incremental read this round: never read, restored, a
  * failed attempt, a read missing the settlement due at its cutoff, an unknown
- * cadence, or a settlement by its cadence or its venue's feed since. A leg not
- * due is carried by its rule at evaluation (`recordsLeg`).
+ * cadence, or a settlement by its cadence or its venue's feed since. A leg whose
+ * records reach the cutoff (see `recordsLeg`) is not read again for nothing.
  */
 export function legDue(prior: CachedHistoryLeg | undefined, cutoff: number, hint: SettlementHint | null): boolean {
   const leg = prior?.leg;
   const head = prior?.records.head;
   if (!prior || !leg || !head || head.restored || leg.lastAttempt?.outcome !== 'success') return true;
-  // The venue had not posted the settlement at the read's cutoff yet: read until it shows.
+  // The venue had not posted the settlement at the read's cutoff yet, or only a
+  // restored read had it: read until a read of this process returns it.
   const last = lastSettlement(leg, prior.cutoff);
-  if (last !== null && !prior.records.records.has(`${last}:regular`)) return true;
+  if (last !== null && !prior.records.records.get(`${last}:regular`)?.some((record) => !record.restored)) return true;
   if (prior.cutoff >= cutoff) return false;
   const byRule = nextSettlement(leg, prior.cutoff);
   if (byRule === null) return true;

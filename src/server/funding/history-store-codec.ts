@@ -39,7 +39,7 @@ export class CorruptHistoryCache extends Error {
   constructor(what: string) { super(`history-cache-corrupt: ${what}`); }
 }
 
-const legBody = ({ events: _events, restored: _restored, ...rest }: FundingHistoryLeg) => rest;
+const legBody = ({ events: _events, restored: _restored, settlementProof: _proof, ...rest }: FundingHistoryLeg) => rest;
 
 const readSlot = (slot: string, cutoff: number, leg: FundingHistoryLeg): SlotRecord => ({
   slot, cutoff, observedAt: leg.observedAt, verifiedAt: leg.verifiedAt, body: JSON.stringify(legBody(leg)), events: leg.events,
