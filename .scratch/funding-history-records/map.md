@@ -32,4 +32,6 @@
 - 06：done（本分支，未合入 `dev`），差异见工单评论。
 - 07：done（本分支，未合入 `dev`）。同一冻结缓存上新旧评估 175/175 窗口逐位相等，见[对账报告](reconciliation-2026-11-11.md)；基线归档因实时缓存推进不再作为判定输入。
 - 08：done（本分支，未合入 `dev`）。20 币 × 7 场所模拟一整天：冷启动第 7 轮补齐 140/140 条腿，稳态最紧一轮 200/240 次请求、117s/240s，到期增量读取无一被挤掉，未改任何调度参数。见[容量报告](capacity-2026-11-05.md)。
-- 全部工单 done，`yarn verify` 除已知的 `web/src/panels/funding/InferredPairs.test.tsx` 外通过；剩余步骤是按 Q4 把分支整条合并进 `dev`。
+- 全部工单 done。2026-11-11 整条分支合入 `dev`（`c7b1642`，父提交 `0953f0a` + `75f9559`），Q4 的一次切换完成：生产中只有记录表这一套证明模型。
+  - 合并后 `yarn verify`：类型检查与 token 预算通过；后端 242 文件 / 4209 通过 / 8 跳过；前端 2707 通过，唯一失败 `web/src/panels/funding/InferredPairs.test.tsx` 已确认在合并前的 `dev`（`0953f0a`）上同样失败，与本改造无关。`yarn --cwd web build` 通过。
+  - `feature/funding-history-records` 分支保留未删；`dev` 尚未推送（`origin/dev` 落后）。
