@@ -62,6 +62,11 @@ export function riskMeasurements(scope: RiskScope, input: RiskInputs, now: numbe
     }
   }
   const interest = read(input.interest, ['gate.interest_daily_usd'], '/account/interest: existing borrowing buckets');
+  // One neutral prefix for both causes: a Gate failure and a stale serve.
+  const interestGap = (d: AccountInterest): string => d.ratesError
+    ? `Interest-rate read incomplete (${d.ratesError}); borrowing cost unknown`
+    : !Array.isArray(d.buckets) ? 'Interest-rate read produced no buckets; borrowing cost unknown'
+      : 'Debt/rate buckets missing, invalid or inconsistent';
   if (interest && account) {
     const buckets = interest.data.buckets;
     const assets = account.data.assets;
@@ -83,7 +88,7 @@ export function riskMeasurements(scope: RiskScope, input: RiskInputs, now: numbe
     }
     put('gate.interest_daily_usd', complete ? sum(costs) : null,
       '/account/interest: current USD/day estimate; existing free allowance; stablecoins valued at $1 (not an independent quote)',
-      Math.min(account.observedAt, interest.observedAt), complete, 'Debt/rate buckets missing, invalid or inconsistent');
+      Math.min(account.observedAt, interest.observedAt), complete, interestGap(interest.data));
   }
   const positions = read(input.positions, ['gate.liquidation_distance_pct', 'data.age_seconds'], '/positions upstream snapshot');
   const rows = positions?.data.positions;

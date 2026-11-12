@@ -127,7 +127,10 @@ export interface CrossexAsset {
 
 export interface AccountInterest {
   account: CrossexAccount;
+  /** Null when the borrow-rate list could not be read or was served stale; `ratesError` then says which. */
   buckets: RebalanceBucket[] | null;
+  /** Why `buckets` is null: a Gate read failure, or a stale cached rate list. */
+  ratesError?: string;
 }
 
 export interface CrossexAccount {

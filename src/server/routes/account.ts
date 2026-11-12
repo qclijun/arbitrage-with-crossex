@@ -1,11 +1,20 @@
 import type { FastifyInstance } from 'fastify';
 import type { AppDeps } from '../app';
 import { TTL } from '../cache';
+import { classifyGateError } from '../../core/errors';
 import { bucketsFrom } from '../../core/rebalance/plan';
 import { computeExposure } from '../../core/positions';
 import { gateNumber, liquidationLines } from '../../../web/src/lib/liquidation';
 import type { CrossexAccount, CrossexPosition } from '../../../web/src/api/types';
 import { marginTiersFor } from './positions';
+import { sleep } from './rebalance';
+
+/** One delayed re-read of the borrow-rate list. Gate drops this cheap endpoint
+ * now and then (a 5xx or a stalled proxy connection), and a single re-read
+ * recovers the blip. Worst case is 2 × GATE_HTTP_TIMEOUT_MS + 250 ms, still
+ * inside the monitor's 60 s report allowance. */
+const INTEREST_RATE_ATTEMPTS = 2;
+const INTEREST_RATE_RETRY_MS = 250;
 
 export function accountRoutes(deps: AppDeps) {
   return async function plugin(app: FastifyInstance): Promise<void> {
@@ -32,14 +41,32 @@ export function accountRoutes(deps: AppDeps) {
     });
     app.get('/account/interest', async (req, reply) => {
       const fresh = (req.query as { fresh?: string }).fresh === '1';
-      const [account, rates] = await Promise.all([
+      const fetchRates = () => deps.cache.get('interest:rate', TTL.static,
+        async () => (await deps.getClients().crossEx.getCrossexInterestRate()).body, { fresh });
+      type RatesOutcome = { rates: Awaited<ReturnType<typeof fetchRates>> } | { ratesError: string };
+      const readRates = async (): Promise<RatesOutcome> => {
+        for (let attempt = 1; ; attempt += 1) {
+          try {
+            return { rates: await fetchRates() };
+          } catch (error) {
+            const { category, httpStatus, message } = classifyGateError(error);
+            // Not `retryable` verbatim: a labeled 5xx classifies as 'unknown'.
+            // A rate limit is never re-read — the cache backs off and stale-serves.
+            const transient = category === 'network' || (category !== 'rate-limited' && (httpStatus ?? 0) >= 500);
+            if (attempt >= INTEREST_RATE_ATTEMPTS || !transient) return { ratesError: message.slice(0, 200) };
+            await sleep(INTEREST_RATE_RETRY_MS);
+          }
+        }
+      };
+      const [account, rateOutcome] = await Promise.all([
         deps.cache.get('account', TTL.live, async () => (await deps.getClients().crossEx.getCrossexAccount()).body, { fresh }),
-        deps.cache.get('interest:rate', TTL.static,
-          async () => (await deps.getClients().crossEx.getCrossexInterestRate()).body, { fresh }).catch(() => null),
+        readRates(),
       ]);
+      const rates = 'rates' in rateOutcome ? rateOutcome.rates : null;
       // Interest unavailability must not discard independently valid account data.
       const buckets = rates && !rates.stale ? bucketsFrom(account.value, rates.value, {}) : null;
-      return reply.ok({ account: account.value, buckets }, { stale: account.stale,
+      const ratesError = 'ratesError' in rateOutcome ? rateOutcome.ratesError : rates?.stale ? 'Rate list served stale' : undefined;
+      return reply.ok({ account: account.value, buckets, ...(ratesError ? { ratesError } : {}) }, { stale: account.stale,
         observedAt: Math.min(account.observedAt, rates?.observedAt ?? account.observedAt) });
     });
     app.get('/account', async (req, reply) => {

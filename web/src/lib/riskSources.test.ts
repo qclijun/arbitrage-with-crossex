@@ -419,7 +419,7 @@ describe('Risk shared-snapshot acceptance', () => {
     expect(m['rollover.uncovered_funding_eth'].value).toBe(3);
     expect(m['rollover.uncovered_funding_seconds'].value).toBeNull();
   });
-  it.each(['zero', 'absent-coin', 'missing-debt', 'negative', 'duplicate', 'missing-rate', 'negative-rate', 'bucket-mismatch', 'failed'] as const)('validates borrowing %s', async kind => {
+  it.each(['zero', 'absent-coin', 'missing-debt', 'negative', 'duplicate', 'missing-rate', 'negative-rate', 'bucket-mismatch', 'null-buckets', 'failed'] as const)('validates borrowing %s', async kind => {
     const input = await fixture();
     const assets = input.account.data!.assets!;
     const buckets = input.interest.data!.buckets!;
@@ -431,11 +431,26 @@ describe('Risk shared-snapshot acceptance', () => {
     if (kind === 'missing-rate') buckets[0].ratePerYear = null;
     if (kind === 'negative-rate') buckets[0].ratePerYear = -1;
     if (kind === 'bucket-mismatch') buckets[0].venue = 'OKX';
+    if (kind === 'null-buckets') input.interest.data!.buckets = null;
     if (kind === 'failed') input.interest.isError = true;
     const m = riskMeasurements(scope, input, now).metrics;
     expect(m['gate.interest_daily_usd']?.value).toBe(kind === 'zero' ? 0 : null);
     expect(m['gate.im_coverage'].value).toBe(2);
     if (kind === 'failed') expect(m['gate.liability_usdt'].value).toBe(10);
+  });
+  it('names the failed rate read instead of blaming the buckets', async () => {
+    const input = await fixture();
+    const buckets = input.interest.data!.buckets!;
+    input.interest.data!.buckets = null;
+    input.interest.data!.ratesError = 'Gate API error (HTTP 500) [INTERNAL_SERVER_ERROR]: boom';
+    const nullable = riskMeasurements(scope, input, now).metrics['gate.interest_daily_usd'];
+    expect(nullable.reason).toContain('INTERNAL_SERVER_ERROR');
+    expect(nullable.reason).not.toContain('buckets missing');
+    delete input.interest.data!.ratesError;
+    expect(riskMeasurements(scope, input, now).metrics['gate.interest_daily_usd'].reason).toContain('produced no buckets');
+    // A short bucket list is producer disagreement, not a read failure.
+    input.interest.data!.buckets = [{ ...buckets[0], borrow: 1, ratePerYear: null, interestPerDayUsd: 0 }];
+    expect(riskMeasurements(scope, input, now).metrics['gate.interest_daily_usd'].reason).toContain('buckets missing, invalid');
   });
   it('keeps a prior shared snapshot historical when Risk first opens after its failure', async () => {
     const input = await fixture(); input.account.isError = true;

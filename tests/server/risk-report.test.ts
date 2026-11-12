@@ -582,4 +582,16 @@ describe('read-only shared Risk report', () => {
     app = makeTestApp();
     expect((await app.inject({ url: `/api/risk/report?address=${address}`, headers: { host: HOST.host } })).statusCode).toBe(401);
   });
+
+  it('carries the failed borrow-rate read into the borrowing check instead of blaming the buckets', async () => {
+    const f = await fixture();
+    f.snapshots.account.assets[0].liability = '10';
+    f.snapshots.interest = { buckets: null, ratesError: 'Gate API error (HTTP 500) [INTERNAL_SERVER_ERROR]: boom' };
+    const r = await readReport(f);
+    const c = r.checks.find((c: any) => c.id === 'gate.liability_usdt');
+    expect(c.status).toBe('WARNING');
+    expect(metric(r, 'gate.interest_daily_usd').value).toBeNull();
+    expect(c.reason).toContain('INTERNAL_SERVER_ERROR');
+    expect(c.reason).not.toContain('buckets missing, invalid');
+  });
 });

@@ -69,15 +69,80 @@ describe('GET /api/account', () => {
     expect(res.json().data.buckets[0].ratePerYear).toBeNull();
   });
 
-  it('keeps account data when interest rates are unavailable', async () => {
+  it('keeps account data when interest rates are unavailable, and says why', async () => {
     app = makeTestApp();
     mockGateGet('/accounts', { fixture: 'account.json' });
-    mockGateGet('/interest_rate', { status: 500, body: { label: 'INTERNAL_SERVER_ERROR' } });
+    // Two attempts: at most one re-read, so both interceptors are consumed.
+    const rates = mockGateGet('/interest_rate', { status: 500, body: { label: 'INTERNAL_SERVER_ERROR' }, times: 2 });
     const res = await app.inject({ method: 'GET', url: '/api/account/interest?fresh=1', headers: HOST });
     expect(res.statusCode).toBe(200);
-    expect(res.json().data.account.marginBalance).toBe('993.4877');
+    const body = res.json();
+    expect(body.data.account.marginBalance).toBe('993.4877');
+    expect(body.data.buckets).toBeNull();
+    expect(body.data.ratesError).toContain('INTERNAL_SERVER_ERROR');
+    expect(body.meta.stale).toBeUndefined();
+    expect(rates.isDone()).toBe(true); // the retry did fire, and only once
+  });
+
+  it('retries a failed interest-rate read once and reports the recovered buckets', async () => {
+    app = makeTestApp();
+    mockGateGet('/accounts', { body: { assets: [{ coin: 'USDT', exchange_type: 'CROSSEX', liability: '2000' }] } });
+    mockGateGet('/interest_rate', { status: 500, body: { label: 'INTERNAL_SERVER_ERROR' } });
+    mockGateGet('/interest_rate', { body: [{ coin: 'USDT', exchange_type: 'CROSSEX', hour_interest_rate: '0.00001' }] });
+    const res = await app.inject({ method: 'GET', url: '/api/account/interest?fresh=1', headers: HOST });
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+    expect(body.data.ratesError).toBeUndefined();
+    expect(body.data.buckets[0].interestPerDayUsd).toBeCloseTo(0.48);
+  });
+
+  it('does not retry a rejected credential', async () => {
+    app = makeTestApp();
+    mockGateGet('/accounts', { fixture: 'account.json' });
+    mockGateGet('/interest_rate', { status: 401, body: { label: 'INVALID_KEY' }, times: 1 });
+    const res = await app.inject({ method: 'GET', url: '/api/account/interest?fresh=1', headers: HOST });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().data.ratesError).toContain('INVALID_KEY');
+  });
+
+  it('does not re-hit Gate after a rate limit', async () => {
+    app = makeTestApp();
+    mockGateGet('/accounts', { fixture: 'account.json' });
+    // Two 429s available, but a correct client backs off after the first, so the
+    // second matching attempt must stay unconsumed — that is what proves no retry.
+    const rates = mockGateGet('/interest_rate', { status: 429, body: { label: 'RATE_LIMIT_EXCEEDED' }, times: 2 });
+    const res = await app.inject({ method: 'GET', url: '/api/account/interest?fresh=1', headers: HOST });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().data.ratesError).toContain('429');
+    expect(rates.isDone()).toBe(false);
+  });
+
+  it('does not re-hit Gate after a labeled rate limit carried on a 5xx', async () => {
+    app = makeTestApp();
+    mockGateGet('/accounts', { fixture: 'account.json' });
+    // classifyGateError files this as 'rate-limited' whatever the status, so the
+    // 5xx clause must not turn a back-off into another API call.
+    const rates = mockGateGet('/interest_rate', { status: 500, body: { label: 'RATE_LIMIT_EXCEEDED' }, times: 2 });
+    const res = await app.inject({ method: 'GET', url: '/api/account/interest?fresh=1', headers: HOST });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().data.ratesError).toContain('RATE_LIMIT_EXCEEDED');
+    expect(rates.isDone()).toBe(false);
+  });
+
+  it('reports a stale rate list instead of a silent null', async () => {
+    app = makeTestApp();
+    mockGateGet('/accounts', { fixture: 'account.json', times: 2 });
+    mockGateGet('/interest_rate', { body: [{ coin: 'USDT', exchange_type: 'CROSSEX', hour_interest_rate: '0.00001' }] });
+    expect((await app.inject({ method: 'GET', url: '/api/account/interest', headers: HOST })).json().data.ratesError).toBeUndefined();
+    // Past the 600 s static entry, with Gate rate-limiting the refresh: the cache
+    // serves the old list as stale, so the buckets are withheld and named.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.now() + 601_000);
+    mockGateGet('/interest_rate', { status: 429, body: { label: 'RATE_LIMIT_EXCEEDED' } });
+    const res = await app.inject({ method: 'GET', url: '/api/account/interest', headers: HOST });
+    vi.useRealTimers();
     expect(res.json().data.buckets).toBeNull();
-    expect(res.json().meta.stale).toBeUndefined();
+    expect(res.json().data.ratesError).toBe('Rate list served stale');
   });
 
   it('reports the nearest absolute liquidation move across coins', async () => {
