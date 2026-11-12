@@ -15,6 +15,8 @@ export interface EngineConfig {
   makerFastPollMs: number;
   /** Maker-average lower bound for the hedge minNotional check, skipping the hedge book read. */
   hedgeNotionalLowerBound: boolean;
+  /** Owed hedge reads only the hedge price (no Maker book/entry quote) and re-reads fills before sizing (docs/HEDGE-DEPENDENCY.md). */
+  skipUnrelatedMakerWait: boolean;
 }
 
 export function readEngineConfig(envPath: string): { config: EngineConfig; warnings: string[] } {
@@ -23,6 +25,7 @@ export function readEngineConfig(envPath: string): { config: EngineConfig; warni
     makerFastPoll: true,
     makerFastPollMs: 150,
     hedgeNotionalLowerBound: false,
+    skipUnrelatedMakerWait: false,
   };
   const warnings: string[] = [];
   const file = path.join(path.dirname(envPath), 'engine-config.json');
@@ -47,7 +50,7 @@ export function readEngineConfig(envPath: string): { config: EngineConfig; warni
       warnings.push(`${file}: signedPool needs {"enabled": true|false, "maxConnections": integer 1-16}; signed pool stays off.`);
     }
   }
-  for (const key of ['makerFastPoll', 'hedgeNotionalLowerBound'] as const) {
+  for (const key of ['makerFastPoll', 'hedgeNotionalLowerBound', 'skipUnrelatedMakerWait'] as const) {
     const v = raw[key];
     if (typeof v === 'boolean') config[key] = v;
     else if (v !== undefined) warnings.push(`${file}: ${key} must be true or false; using default ${config[key]}.`);

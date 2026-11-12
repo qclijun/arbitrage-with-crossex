@@ -32,7 +32,7 @@ import {
 
 export interface LoopDeps {
   readClaimEvidence?: (input: ClaimInput) => Promise<ClaimEvidence>;
-  /** Independent, default-off dependency optimization; rollout remains gated. */
+  /** engine-config.json skipUnrelatedMakerWait (docs/HEDGE-DEPENDENCY.md); default off. */
   skipUnrelatedMakerWait?: boolean;
   /** engine-config.json hedgeNotionalLowerBound (hedge-lower-bound.ts); default off. */
   hedgeNotionalLowerBound?: boolean;

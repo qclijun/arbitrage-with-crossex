@@ -178,6 +178,7 @@ let loopDeps: LoopDeps | undefined;
       : undefined,
     store,
     hedgeNotionalLowerBound: engineConfig.hedgeNotionalLowerBound,
+    skipUnrelatedMakerWait: engineConfig.skipUnrelatedMakerWait,
     makerFastPoll: engineConfig.makerFastPoll,
     makerFastPollMs: engineConfig.makerFastPollMs,
     venue: gateVenue(getClients, fn => engineTransport.use(fn)),

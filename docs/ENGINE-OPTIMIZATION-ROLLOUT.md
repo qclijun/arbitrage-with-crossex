@@ -79,9 +79,13 @@ window 的 safety/resources/queue/noNewErrors/confoundsCleared 审计仍全部�
 同一文件还有 Maker 挂单期间的快速轮询：`makerFastPoll`（默认 `true`）开关，
 `makerFastPollMs` 为挂单期间两轮之间的空闲间隔（150–1000 的整数毫秒，默认 150；
 无效时用默认值并告警）。例如 `{ "makerFastPollMs": 500 }`；改后需重启。
+`hedgeNotionalLowerBound` 与 `skipUnrelatedMakerWait`（均默认 `false`）分别开启
+[对冲最小名义下界](../src/engine/hedge-lower-bound.ts)与[对冲依赖等待优化](HEDGE-DEPENDENCY.md)；
+回退为改回 `false` 并重启。两项与签名连接池同受上述门禁约束，入口存在不代表可以启用。
 
 ## 独立回退
 
+以下为引擎内部 `LoopDeps` 语义（离线测试直接切换）；生产配置只在启动时读取，切换须重启。
 等待开关在首次订单观察与投影完成后读取一次；捕获之前的改动可影响当前 tick，
 捕获之后的阶段保留该选择，下个 tick 再读取。回退测试在 B 写请求阶段切换。
 池化沿用 EngineTransport.configure(null)：退役 session 不接受新操作，在途操作链的
