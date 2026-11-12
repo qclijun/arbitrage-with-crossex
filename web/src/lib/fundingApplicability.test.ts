@@ -166,10 +166,13 @@ describe('funding coverage applicability', () => {
 
   it('cannot prove anything on an account the producer does not fully read, and keeps a prior CRITICAL', async () => {
     const input = await withSlices(await inputs(), [twoLeg('F', '3', '3')]);
+    // A holding with no exposure leg cannot be read fully.
     input.positions.data!.positions.push({ symbol: 'GATE_FUTURE_HYPE_USDT', positionQty: '10', markPrice: '30', upnl: '0', updateTime: String(now * 1000) } as never);
-    input.positions.data!.exposure.push({ base: 'HYPE', legs: [{ symbol: 'GATE_FUTURE_HYPE_USDT', exchange: 'GATE', base: 'HYPE', quote: 'USDT', side: 'LONG', qty: 10, value: 300 }] } as never);
     const metrics = measure(input);
     expect(metrics['hedge.funding_unmatched'].value).toBeNull();
+    // Once its leg is read, the lone HYPE leg is an orphan, not UNKNOWN.
+    input.positions.data!.exposure.push({ base: 'HYPE', legs: [{ symbol: 'GATE_FUTURE_HYPE_USDT', exchange: 'GATE', base: 'HYPE', quote: 'USDT', side: 'LONG', qty: 10, value: 300 }] } as never);
+    expect(measure(input)['hedge.funding_unmatched'].value).toBe(true);
     const prior = { 'hedge.hl_size_gap_eth': { status: 'CRITICAL' as const, criticalMetrics: ['hedge.funding_unmatched'] } };
     expect(evaluateRisk(scope, metrics, now, prior).checks.find((c) => c.id === 'hedge.hl_size_gap_eth')!.status).toBe('CRITICAL');
   });

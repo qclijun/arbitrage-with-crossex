@@ -487,6 +487,20 @@ describe('read-only shared Risk report', () => {
       await app.close();
     }
   });
+  it('covers a well-formed non-ETH/BTC perp pair and counts its residual USD', async () => {
+    const base = metric(await readReport(await fixture()), 'hedge.residual_usd').value; await app.close();
+    const g = await fixture(), t = g.snapshots;
+    for (const [venue, quote, qty] of [['BYBIT', 'USDT', '1000'], ['LIGHTER', 'USDC', '-900']] as const) {
+      const symbol = `${venue}_FUTURE_DOGE_${quote}`;
+      t.positions.positions.push({ symbol, positionQty: qty, markPrice: '0.1', upnl: '0', updateTime: String(now * 1000) });
+      let e = t.positions.exposure.find((e: any) => e.base === 'DOGE');
+      if (!e) { e = { base: 'DOGE', legs: [] }; t.positions.exposure.push(e); }
+      e.legs.push({ symbol, exchange: venue, quote, side: qty.startsWith('-') ? 'SHORT' : 'LONG', qty: Math.abs(Number(qty)), value: 100 });
+    }
+    const r = await readReport(g);
+    expect(metric(r, 'gate.equity_usd').complete).toBe(true);
+    expect(metric(r, 'hedge.residual_usd').value).toBeCloseTo(base + 10, 9); // 100 DOGE unhedged × $0.1
+  });
   it('does not hide a known unhealthy pool when another pool lacks a price', async () => {
     const f = await fixture(); addBtc(f);
     f.snapshots.collateral.tokens[0].cross.netBalance = .001;

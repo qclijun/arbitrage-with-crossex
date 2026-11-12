@@ -102,7 +102,8 @@ export function accountRiskMeasurements(scope: RiskScope, input: RiskInputs, now
       const row = rows.find(r => r.symbol === p.symbol);
       const expectedQty = p.side === 'SHORT' ? -(p.qty18 ?? 0n) : p.qty18;
       const projectedQty = row ? Number(row.positionQty) : NaN;
-      return bases.includes(p.base as typeof bases[number]) && p.qty18 !== null && p.qty18 > 0n
+      // Any base is a supported perp hedge when its symbol proves it; Boros stays ETH/BTC-only.
+      return /^[A-Z0-9]+$/.test(p.base) && p.qty18 !== null && p.qty18 > 0n
       && ['LONG', 'SHORT'].includes(p.side) && p.symbol === `${p.exchange}_FUTURE_${p.base}_${p.quote}`
       && ['USDT', 'USDC', 'USD'].includes(p.quote)
       && finite(p.qty) && p.qty > 0 && finite(projectedQty) && p.qty === Math.abs(projectedQty)
@@ -123,7 +124,8 @@ export function accountRiskMeasurements(scope: RiskScope, input: RiskInputs, now
     seenAt, gatePnlComplete, 'Missing account PnL / positive equity or incomplete positions');
   const residuals: (Fx | null)[] = [], netDetails: Detail[] = [];
   const fundingPrices = new Map<string, Fx | null>();
-  for (const base of bases) {
+  const perpBases = [...new Set<string>([...bases, ...legs.map(p => p.base)])];
+  for (const base of perpBases) {
     const ls = exactLegs.filter(p => p.base === base);
     const net = ls.reduce((n, p) => n + (p.signedQty18 ?? 0n), 0n);
     const marks = ls.map(p => {
@@ -137,14 +139,14 @@ export function accountRiskMeasurements(scope: RiskScope, input: RiskInputs, now
       ? exactDecimal(String(collateralQuote)) : null));
     // The largest verified mark is conservative for absolute residual USD.
     const usd = !ls.length ? 0n : selected === null ? null : abs18(net) * selected.price! / SCALE18;
-    put(`hedge.perp_net_${base.toLowerCase()}`, perpsComplete ? metricNumber18(net) : null, positions?.time ?? null, perpsComplete, 'Incomplete or unsupported ETH/BTC perpetual contracts');
+    if ((bases as readonly string[]).includes(base)) put(`hedge.perp_net_${base.toLowerCase()}`, perpsComplete ? metricNumber18(net) : null, positions?.time ?? null, perpsComplete, 'Incomplete or unsupported ETH/BTC perpetual contracts');
     residuals.push(usd);
     const markReason = selected?.row
       ? `Selected highest fresh Gate /positions markPrice ${selected.row.markPrice} from ${selected.row.symbol}${/_USDT$/.test(selected.row.symbol) ? '; USDT is valued at the fixed 1:1 USD assumption' : /_USDC$/.test(selected.row.symbol) ? '; USDC is valued at the fixed 1:1 USD assumption' : ''}; observed at ${positions?.time}`
       : ls.length ? `Missing complete fresh Gate /positions markPrice for ${base}` : `No active ${base} perpetual positions`;
     netDetails.push({ label: base, value: usd === null ? null : metricNumber(usd), unit: 'USD', reason: markReason });
   }
-  const residual = perpsComplete && residuals.length === bases.length && residuals.every((v): v is Fx => v !== null)
+  const residual = perpsComplete && residuals.length === perpBases.length && residuals.every((v): v is Fx => v !== null)
     ? metricNumber(residuals.reduce((n, v) => n + v, 0n)) : null;
   put('hedge.residual_usd', residual, seenAt, perpsComplete, 'Missing complete per-asset marks / quantities', netDetails);
   put('hedge.residual_equity_ratio', residual !== null && equity !== null && equity > 0 ? residual / equity : null, seenAt,
