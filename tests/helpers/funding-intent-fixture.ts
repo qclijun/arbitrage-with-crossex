@@ -115,6 +115,8 @@ export function fundingWorld(opts: { at?: number; funding?: boolean } = {}): Fun
   const venue = new FakeVenue();
   venue.refPrices.set(LONG_SYMBOL, '2500');
   venue.books.set(LONG_SYMBOL, { bid: '2499.99', ask: '2500.01' });
+  // The engine's hedge book matches the preview's, so the bound entry floor judges the same spread.
+  venue.books.set(B_CONTRACT, { bid: '2501.9', ask: '2502.1' });
   const clock = new VirtualClock();
   if (opts.at !== undefined) clock.t = opts.at;
   store.admission.enable(clock.now());

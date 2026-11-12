@@ -16,6 +16,8 @@ export async function integratedFundingWorld(opts: { store?: Store } = {}) {
   });
   w.venue.refPrices.set(LONG_SYMBOL, '2500');
   w.venue.books.set(LONG_SYMBOL, { bid: '2499.99', ask: '2500.01' });
+  // Match the preview's hedge book so the bound entry floor judges the same spread.
+  w.venue.books.set(SHORT_SYMBOL, { bid: '2501.9', ask: '2502.1' });
   w.venue.leverage.set(LONG_SYMBOL, '10');
   w.venue.leverage.set(SHORT_SYMBOL, '3');
   for (const [venue, contractId, rateText] of [['OKX', 'ETH-USDT-SWAP', '0.0003'], ['BINANCE', 'ETHUSDT', '0.0001']]) {
