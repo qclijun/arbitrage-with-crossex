@@ -180,7 +180,11 @@ export class FundingHistoryCache {
   recheck(request: HistoryPairRequest & { snapshotId: string }, now: number): HistoryAdmission {
     const snap = this.current;
     if (!snap) return { admitted: false, reason: 'history-cold-start' };
-    if (snap.id !== request.snapshotId) return { admitted: false, reason: 'history-snapshot-superseded' };
+    if (snap.id !== request.snapshotId) {
+      // Counted to decide whether content-derived snapshot ids are worth building (ids carry the cutoff).
+      console.warn(`funding history-snapshot-superseded: preview=${request.snapshotId} current=${snap.id}`);
+      return { admitted: false, reason: 'history-snapshot-superseded' };
+    }
     if (snap.cutoff !== snapshotCutoff(now)) return { admitted: false, reason: 'history-cutoff-behind' };
     const result = this.evaluate(request, now);
     if (!result) return { admitted: false, reason: 'history-leg-missing' };
