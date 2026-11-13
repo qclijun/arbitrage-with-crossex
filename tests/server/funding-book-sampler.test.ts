@@ -18,6 +18,7 @@ const feed = (venue: string): BookFeed => ({
   venue, url: `wss://${venue}`, ping: 'ping', prepare: vi.fn(async () => {}),
   subscribe: (bases) => bases.map((b) => `sub:${b}`),
   parse: (frame) => {
+    if (frame === 'resync') return 'resync';
     const m = frame.startsWith('{') ? JSON.parse(frame) as { coin: string; bid: number; ask: number } : null;
     return m ? { base: m.coin, book: { bids: [[m.bid, 2]], asks: [[m.ask, 3]], ts: 0 } } : null;
   },
@@ -117,6 +118,18 @@ describe('book sampler', () => {
     }
     // ETH last pushed at 1000:30; its 1003 sample would be 2.5 minutes old.
     expect(records.map((r) => r.rows.map((row) => row.base))).toEqual([['ETH', 'BTC'], ['ETH', 'BTC'], ['BTC']]);
+  });
+
+  it('drops and reconnects a socket whose feed lost its place', () => {
+    okx().emit('open');
+    const first = okx();
+    first.push({ coin: 'ETH', bid: 1, ask: 2 });
+    first.push('resync');
+    expect(first.terminated).toBe(true);
+    vi.advanceTimersByTime(1_000);
+    expect(okx()).not.toBe(first);
+    vi.advanceTimersByTime(30_000);
+    expect(records.at(-1)!.rows).toEqual([]);
   });
 
   it('keeps sampling after the store fails a write', () => {

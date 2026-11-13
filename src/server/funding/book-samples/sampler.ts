@@ -81,7 +81,10 @@ export function createBookSampler(deps: SamplerDeps): { start(): void; stop(): v
       link.lastAt = Date.now();
       link.attempt = 0;
       const push = link.feed.parse(String(data));
-      if (push) link.books.set(push.base, { book: push.book, at: link.lastAt });
+      if (push === 'resync') {
+        deps.log(`book sampler ${link.feed.venue}: book lost its place, reconnecting`);
+        guard(`${link.feed.venue} terminate`, () => socket!.terminate());
+      } else if (push) link.books.set(push.base, { book: push.book, at: link.lastAt });
     });
     socket.on('error', (err) => deps.log(`book sampler ${link.feed.venue}: ${err.message}`));
     socket.on('close', closed);

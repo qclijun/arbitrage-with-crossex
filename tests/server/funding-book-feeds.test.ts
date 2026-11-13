@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { hyperliquidFeed, okxFeed } from '../../src/server/funding/book-samples/feeds';
+import { binanceFeed, bybitFeed, gateFeed, hyperliquidFeed, okxFeed, type BookFeed } from '../../src/server/funding/book-samples/feeds';
+
+/** The push a frame must parse to; a null or 'resync' answer fails the test. */
+function pushOf(result: ReturnType<BookFeed['parse']>) {
+  if (!result || result === 'resync') throw new Error(`expected a book push, got ${result}`);
+  return result;
+}
 
 // Trimmed from live public pushes (2026-11-13).
 const OKX_PUSH = JSON.stringify({
@@ -23,7 +29,7 @@ describe('okxFeed', () => {
       { channel: 'books5', instId: 'ETH-USDT-SWAP' }, { channel: 'books5', instId: 'BTC-USDT-SWAP' }] }]);
     expect(feed.parse(OKX_PUSH)).toBeNull(); // no ctVal yet: sizes would be off tenfold
     await feed.prepare(['ETH', 'BTC']);
-    const got = feed.parse(OKX_PUSH)!;
+    const got = pushOf(feed.parse(OKX_PUSH));
     expect(got.base).toBe('ETH');
     expect(got.book.asks[0]![0]).toBe(2006.24);
     expect(got.book.asks[0]![1]).toBeCloseTo(41.501, 9);
@@ -52,5 +58,81 @@ describe('hyperliquidFeed', () => {
     expect(JSON.parse(feed.ping)).toEqual({ method: 'ping' });
     expect(feed.parse(JSON.stringify({ channel: 'pong' }))).toBeNull();
     expect(feed.parse(JSON.stringify({ channel: 'subscriptionResponse', data: {} }))).toBeNull();
+  });
+});
+
+describe('binanceFeed', () => {
+  it('subscribes depth5 snapshots on one combined stream, sizes already in coins', () => {
+    const feed = binanceFeed();
+    expect(feed.url).toBe('wss://fstream.binance.com/stream');
+    expect(feed.subscribe(['ETH', 'BTC']).map((f) => JSON.parse(f))).toEqual([
+      { method: 'SUBSCRIBE', params: ['ethusdt@depth5@100ms', 'btcusdt@depth5@100ms'], id: 1 }]);
+    const push = JSON.stringify({ stream: 'ethusdt@depth5@100ms', data: { e: 'depthUpdate', s: 'ETHUSDT',
+      b: [['1947.71', '115.017'], ['1947.70', '0.040']], a: [['1947.72', '3.567']] } });
+    expect(feed.parse(push)).toEqual({ base: 'ETH', book: expect.objectContaining({
+      bids: [[1947.71, 115.017], [1947.7, 0.04]], asks: [[1947.72, 3.567]] }) });
+    // The keepalive is a harmless request the stream answers.
+    expect(JSON.parse(feed.ping)).toEqual({ method: 'LIST_SUBSCRIPTIONS', id: 2 });
+    expect(feed.parse(JSON.stringify({ result: ['ethusdt@depth5@100ms'], id: 2 }))).toBeNull();
+  });
+});
+
+describe('gateFeed', () => {
+  it('subscribes 5-level order_book snapshots and scales contracts by quanto_multiplier', async () => {
+    const feed = gateFeed(async (venue, base, quote) => (venue === 'GATE' && base === 'ETH' && quote === 'USDT' ? 0.01 : null));
+    expect(feed.subscribe(['ETH']).map((f) => JSON.parse(f))).toEqual([
+      { time: expect.any(Number), channel: 'futures.order_book', event: 'subscribe', payload: ['ETH_USDT', '5', '0'] }]);
+    const push = JSON.stringify({ channel: 'futures.order_book', event: 'all', result: { contract: 'ETH_USDT',
+      asks: [{ p: '1947.66', s: 6772 }, { p: '1947.69', s: 0 }], bids: [{ p: '1947.65', s: 412 }] } });
+    expect(feed.parse(push)).toBeNull();
+    await feed.prepare(['ETH']);
+    const got = pushOf(feed.parse(push));
+    expect(got.base).toBe('ETH');
+    // A zero-size row inside a snapshot is no level.
+    expect(got.book.asks).toHaveLength(1);
+    expect(got.book.asks[0]![1]).toBeCloseTo(67.72, 9);
+    expect(got.book.bids[0]![1]).toBeCloseTo(4.12, 9);
+    expect(JSON.parse(feed.ping)).toEqual({ channel: 'futures.ping' });
+    expect(feed.parse(JSON.stringify({ channel: 'futures.order_book', event: 'subscribe', result: { status: 'success' } }))).toBeNull();
+  });
+});
+
+describe('bybitFeed', () => {
+  let nextU = 100;
+  const frame = (type: 'snapshot' | 'delta', b: string[][], a: string[][], u = nextU++) =>
+    JSON.stringify({ topic: 'orderbook.50.ETHUSDT', type, data: { s: 'ETHUSDT', b, a, u } });
+
+  it('keeps a 50-level book from a snapshot and its deltas', () => {
+    const feed = bybitFeed();
+    expect(feed.subscribe(['ETH', 'BTC']).map((f) => JSON.parse(f))).toEqual([
+      { op: 'subscribe', args: ['orderbook.50.ETHUSDT', 'orderbook.50.BTCUSDT'] }]);
+    expect(feed.parse(frame('delta', [['1', '1']], []))).toBeNull(); // no snapshot yet
+    expect(pushOf(feed.parse(frame('snapshot', [['100', '1'], ['99', '2']], [['101', '3'], ['102', '4']]))).book)
+      .toMatchObject({ bids: [[100, 1], [99, 2]], asks: [[101, 3], [102, 4]] });
+    // Size 0 deletes a level, any other size replaces it, a new price inserts in order.
+    expect(pushOf(feed.parse(frame('delta', [['100', '0'], ['99.5', '7']], [['101', '1.5']]))).book)
+      .toMatchObject({ bids: [[99.5, 7], [99, 2]], asks: [[101, 1.5], [102, 4]] });
+    // A fresh snapshot replaces the whole book; u = 1 marks one after a service restart.
+    expect(pushOf(feed.parse(frame('snapshot', [['90', '1']], [['91', '1']]))).book).toMatchObject({ bids: [[90, 1]], asks: [[91, 1]] });
+    expect(pushOf(feed.parse(frame('delta', [['80', '1']], [['81', '1']], 1))).book).toMatchObject({ bids: [[80, 1]], asks: [[81, 1]] });
+    expect(JSON.parse(feed.ping)).toEqual({ op: 'ping' });
+    expect(feed.parse(JSON.stringify({ success: true, ret_msg: 'pong', op: 'ping' }))).toBeNull();
+  });
+
+  it('asks for a fresh snapshot when a delta skips an update id', () => {
+    const feed = bybitFeed();
+    feed.parse(frame('snapshot', [['100', '1']], [['101', '1']], 10));
+    expect(feed.parse(frame('delta', [['99', '1']], [], 11))).not.toBeNull();
+    expect(feed.parse(frame('delta', [['98', '1']], [], 13))).toBe('resync');
+    // The broken book is gone until the next snapshot.
+    expect(feed.parse(frame('delta', [['97', '1']], [], 14))).toBeNull();
+    expect(feed.parse(frame('snapshot', [['90', '1']], [['91', '1']], 20))).not.toBeNull();
+  });
+
+  it('starts over from the next snapshot after a reconnect', () => {
+    const feed = bybitFeed();
+    feed.parse(frame('snapshot', [['100', '1']], [['101', '1']]));
+    feed.subscribe(['ETH']); // a new socket subscribes again
+    expect(feed.parse(frame('delta', [['99', '1']], []))).toBeNull();
   });
 });
