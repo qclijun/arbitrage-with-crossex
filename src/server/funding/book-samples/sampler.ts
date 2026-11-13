@@ -3,7 +3,9 @@
  * latest book each live socket has pushed. A closed socket's books are dropped
  * at once, and a coin silent past STALE_MS is skipped, so a minute is never
  * filled from a stale connection or a dead subscription; the missing
- * minutes just lower the median's coverage. Nothing here may throw into, or
+ * minutes just lower the median's coverage. Venues without a usable socket
+ * feed (`polls`) are read over REST at the boundary instead, one coin at a
+ * time, and land a few seconds after it. Nothing here may throw into, or
  * wait on, the server: every failure is logged and retried.
  */
 import { bookEvidence } from '../../../core/funding/cost-evidence';
@@ -34,6 +36,15 @@ export interface SamplerDeps {
   store: Pick<BookSampleStore, 'record' | 'prune'>;
   connect(url: string): SocketLike;
   log(message: string): void;
+  /** Venues read over REST once a minute instead of a socket; a failed read is a missing minute. */
+  polls?: BookPoll[];
+}
+
+export interface BookPoll { venue: string; read(base: string): Promise<NormalizedBook | null> }
+
+function rowOf(venue: string, base: string, book: NormalizedBook): SampleRow | null {
+  const ev = bookEvidence({ book, failure: null }, venue, 0);
+  return ev.status === 'known' ? { venue, base, bids: ev.bids, asks: ev.asks } : null;
 }
 
 interface Link { feed: BookFeed; socket: SocketLike | null; open: boolean; books: Map<string, { book: NormalizedBook; at: number }>; lastAt: number; attempt: number }
@@ -42,6 +53,8 @@ export function createBookSampler(deps: SamplerDeps): { start(): void; stop(): v
   const links = deps.feeds.map((feed): Link => ({ feed, socket: null, open: false, books: new Map(), lastAt: 0, attempt: 0 }));
   const timers = new Set<NodeJS.Timeout>();
   let running = false;
+  // A read outliving stop() must not write, even if the sampler was started again since.
+  let generation = 0;
   const later = (fn: () => void, ms: number) => {
     const t = setTimeout(() => { timers.delete(t); fn(); }, ms);
     t.unref();
@@ -100,6 +113,22 @@ export function createBookSampler(deps: SamplerDeps): { start(): void; stop(): v
     later(keepalive, PING_MS);
   }
 
+  /** One coin at a time: a burst would crowd the trading reads out of the shared proxy pool. */
+  async function readPoll(poll: BookPoll, minute: number, gen: number): Promise<void> {
+    const rows: SampleRow[] = [];
+    for (const base of deps.bases) {
+      try {
+        const book = await poll.read(base);
+        const row = book && rowOf(poll.venue, base, book);
+        if (row) rows.push(row);
+      } catch (err) {
+        deps.log(`book sampler ${poll.venue} ${base}: ${(err as Error).message}`);
+      }
+      if (gen !== generation) return;
+    }
+    guard(`${poll.venue} record`, () => deps.store.record(minute, rows));
+  }
+
   function sample(): void {
     if (!running) return;
     // Rounded: a timer firing a hair before the boundary still names its own minute.
@@ -110,11 +139,14 @@ export function createBookSampler(deps: SamplerDeps): { start(): void; stop(): v
       if (!link.open) continue;
       for (const [base, { book, at }] of link.books) {
         if (Date.now() - at > STALE_MS) continue;
-        const ev = bookEvidence({ book, failure: null }, link.feed.venue, 0);
-        if (ev.status === 'known') rows.push({ venue: link.feed.venue, base, bids: ev.bids, asks: ev.asks });
+        const row = rowOf(link.feed.venue, base, book);
+        if (row) rows.push(row);
       }
     }
     guard('record', () => deps.store.record(minute, rows));
+    for (const poll of deps.polls ?? []) {
+      readPoll(poll, minute, generation).catch((err: Error) => deps.log(`book sampler ${poll.venue}: ${err.message}`));
+    }
     guard('prune', () => deps.store.prune(minute - RETAIN_MINUTES));
     later(sample, MINUTE_MS - (Date.now() % MINUTE_MS));
   }
@@ -132,6 +164,7 @@ export function createBookSampler(deps: SamplerDeps): { start(): void; stop(): v
     },
     stop() {
       running = false;
+      generation++;
       for (const t of timers) clearTimeout(t);
       timers.clear();
       for (const link of links) guard(`${link.feed.venue} terminate`, () => link.socket?.terminate());

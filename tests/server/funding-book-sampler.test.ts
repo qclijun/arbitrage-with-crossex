@@ -165,3 +165,38 @@ it('retries a connect that throws', () => {
   s.stop();
   vi.useRealTimers();
 });
+
+describe('book sampler REST polls', () => {
+  it('reads each polled venue coin by coin at the minute and records what answered under that minute, never after stop', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_000 * MINUTE + 30_000);
+    const rows: Array<{ minute: number; rows: SampleRow[] }> = [];
+    const reads: string[] = [];
+    let release: () => void = () => {};
+    const s = createBookSampler({
+      feeds: [], bases: ['ETH', 'BTC'], log: () => {}, connect: () => { throw new Error('no sockets'); },
+      store: { record: (minute, r) => { rows.push({ minute, rows: r }); }, prune: () => {} },
+      polls: [{ venue: 'KRAKEN', read: async (base) => {
+        reads.push(base);
+        if (base === 'BTC') throw new Error('timeout');
+        await new Promise<void>((resolve) => { release = resolve; });
+        return { bids: [[10, 1]], asks: [[11, 2]], ts: 0 };
+      } }],
+    });
+    s.start();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(reads).toEqual(['ETH']); // one coin at a time
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reads).toEqual(['ETH', 'BTC']);
+    expect(rows.filter((r) => r.rows.length)).toEqual([{ minute: 1_001, rows: [{ venue: 'KRAKEN', base: 'ETH', bids: [['10', '1']], asks: [['11', '2']] }] }]);
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    s.stop();
+    s.start(); // a late read from before the stop still must not write
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+    s.stop();
+    expect(rows.filter((r) => r.rows.length).map((r) => r.minute)).toEqual([1_001]);
+    vi.useRealTimers();
+  });
+});

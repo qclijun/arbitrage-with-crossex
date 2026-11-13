@@ -58,9 +58,9 @@ export function nativeSymbol(exchange: string, base: string, quote: string): str
     case 'HYPERLIQUID':
     case 'LIGHTER':
       return base;
-    // Kraken linear perps are PF_<BASE>USD regardless of the CrossEx quote label.
+    // Kraken linear perps are PF_<BASE>USD regardless of the CrossEx quote label; BTC is XBT there.
     case 'KRAKEN':
-      return `PF_${base}USD`;
+      return `PF_${base === 'BTC' ? 'XBT' : base}USD`;
     default:
       return null;
   }

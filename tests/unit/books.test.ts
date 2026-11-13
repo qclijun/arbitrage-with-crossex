@@ -16,7 +16,9 @@ describe('nativeSymbol', () => {
     expect(nativeSymbol('BINANCE', 'BTC', 'USDT')).toBe('BTCUSDT');
     expect(nativeSymbol('BYBIT', 'BTC', 'USDT')).toBe('BTCUSDT');
     expect(nativeSymbol('OKX', 'BTC', 'USDT')).toBe('BTC-USDT-SWAP');
-    expect(nativeSymbol('KRAKEN', 'BTC', 'USD')).toBe('PF_BTCUSD');
+    // Kraken spells BTC as XBT; PF_BTCUSD is refused (400 invalidArgument, 2026-11-13).
+    expect(nativeSymbol('KRAKEN', 'BTC', 'USD')).toBe('PF_XBTUSD');
+    expect(nativeSymbol('KRAKEN', 'ETH', 'USD')).toBe('PF_ETHUSD');
     expect(nativeSymbol('HYPERLIQUID', 'BTC', 'USDC')).toBe('BTC');
     expect(nativeSymbol('LIGHTER', 'ETH', 'USDC')).toBe('ETH');
   });
