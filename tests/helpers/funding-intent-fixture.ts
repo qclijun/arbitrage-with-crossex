@@ -10,6 +10,7 @@ import { snapshotCutoff, type FundingHistoryResult } from '../../src/core/fundin
 import { Store } from '../../src/engine/db';
 import { tickPair } from '../../src/engine/loop';
 import type { FundingReads } from '../../src/server/funding/reads';
+import type { FundingPorts } from '../../src/server/funding/evidence';
 import { A_CONTRACT, B_CONTRACT, FakeVenue, VirtualClock } from '../unit/engine-sim';
 import { HOST, makeTestApp } from '../server/helpers/gate-nock';
 
@@ -110,7 +111,7 @@ export interface FundingWorld {
   tick(dealId: string, n?: number): Promise<void>;
 }
 
-export function fundingWorld(opts: { at?: number; funding?: boolean } = {}): FundingWorld {
+export function fundingWorld(opts: { at?: number; funding?: boolean; bookSamples?: FundingPorts['bookSamples'] } = {}): FundingWorld {
   const store = new Store(':memory:', { programVersion: '9.9.9' });
   const venue = new FakeVenue();
   venue.refPrices.set(LONG_SYMBOL, '2500');
@@ -125,7 +126,7 @@ export function fundingWorld(opts: { at?: number; funding?: boolean } = {}): Fun
   const history = historyPort(clock);
   const app = makeTestApp({
     engine: { store, venue, clock },
-    ...(opts.funding === false ? {} : { funding: { history, legOf: (s: string) => LEGS[s] ?? null, reads } }),
+    ...(opts.funding === false ? {} : { funding: { history, legOf: (s: string) => LEGS[s] ?? null, reads, bookSamples: opts.bookSamples } }),
   });
   const send = async (method: 'GET' | 'POST', url: string, payload?: object) => {
     const res = await app.inject({ method, url, headers: HOST, ...(payload ? { payload } : {}) });

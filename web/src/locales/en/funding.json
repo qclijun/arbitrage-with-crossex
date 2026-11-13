@@ -22,6 +22,10 @@
   "entrySpreadLabel": "Entry spread",
   "entryFloorLabel": "Entry spread floor (bp)",
   "entryFloorTip": "Defaults to the preview entry spread minus {{offset}} bp. Signed values are allowed.",
+  "entryMedianLabel": "7-day median",
+  "entryMedianNone": "No median",
+  "entryMedianTip": "The pair's median entry spread over the last 7 days at this size. With under 7 days of samples or under 70% of minutes covered there is none, and the default floor follows the preview alone.",
+  "entryFloorMedianTip": "Defaults to the preview entry spread, or the 7-day median when there is one and it is higher, minus {{offset}} bp. Signed values are allowed.",
   "entryBelowFloor": "The current entry spread is below the floor. You can still open the deal; maker orders pause until the spread returns to the floor or above.",
   "entryUnknownFloor": "The entry spread is UNKNOWN. You can confirm a valid floor; maker orders pause until a reliable book is available."
 }

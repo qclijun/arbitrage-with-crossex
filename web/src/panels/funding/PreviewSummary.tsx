@@ -48,6 +48,9 @@ export function PreviewSummary({ preview }: { preview: FundingPreview }) {
   const spread = c.entrySpreadBp == null ? null : exact(c.entrySpreadBp);
   const floor = c.entryFloorBp == null ? null : exact(c.entryFloorBp);
   const belowFloor = spread !== null && floor !== null && cmp(spread, floor) < 0;
+  const median = c.entryMedian.status === 'known' ? exact(c.entryMedian.medianBp) : null;
+  // Green at or above the pair's typical entry, red below it, grey with nothing to compare.
+  const spreadTone = spread === null || median === null ? 'text-ink-400' : cmp(spread, median) >= 0 ? 'text-positive' : 'text-negative';
   const slowHedge = slowHedgeHint(preview);
   const estimate = c.makerPricing === 'best' && <span className={micro}> · estimate; fills at the same-side best when it fills</span>;
   const assumptions = `Scenarios use the current book and fees; they are not a cost cap or a promise. The conversion row assumes the whole maker leg converts.\nFX ${c.fx} · borrow ${c.borrow} · amounts in ${c.currency}`;
@@ -59,7 +62,9 @@ export function PreviewSummary({ preview }: { preview: FundingPreview }) {
           {c.quantity !== c.quantityInput && <span className={micro}> · you typed {c.quantityInput} {c.underlying}{c.rounding && ` (${c.rounding})`}</span>}
         </span>
         <span>Maker price <span className="num font-semibold text-ink-50">{c.makerPrice ?? 'UNKNOWN'}</span>{estimate}</span>
-        <span>{t('funding.entrySpreadLabel')} <span className="num font-semibold text-ink-50">{spread === null ? 'UNKNOWN' : `${decimal(spread, 2)} bp`}</span></span>
+        <span>{t('funding.entrySpreadLabel')} <span className={`num font-semibold ${spreadTone}`}>{spread === null ? 'UNKNOWN' : `${decimal(spread, 2)} bp`}</span></span>
+        <span title={t('funding.entryMedianTip')}>{t('funding.entryMedianLabel')} <span className="num font-semibold text-ink-50">{median === null
+          ? <span className="text-ink-400">{t('funding.entryMedianNone')}</span> : `${decimal(median, 2)} bp`}</span></span>
         <span>{t('funding.entryFloorLabel')} <span className="num font-semibold text-ink-50">{floor === null ? 'UNKNOWN' : `${decimal(floor, 2)} bp`}</span></span>
         <span>Daily net funding <span className="num font-semibold text-ink-50">{money(c.amounts.daily, c.currency)}</span></span>
       </p>

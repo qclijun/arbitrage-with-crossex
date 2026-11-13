@@ -42,3 +42,22 @@ describe('PreviewSummary maker pricing', () => {
     expect(screen.queryByText(/estimate/)).not.toBeInTheDocument();
   });
 });
+
+describe('PreviewSummary entry spread against the 7-day median', () => {
+  const spreadOf = () => screen.getAllByText('12.5 bp')[0]!;
+  it.each([
+    ['above the median: green', '10', 'text-positive'],
+    ['equal to the median: green', '12.5', 'text-positive'],
+    ['below the median: red', '15', 'text-negative'],
+  ])('colors a preview %s', (_, medianBp, tone) => {
+    render(<PreviewSummary preview={fundingPreview({}, { entryMedian: { status: 'known', medianBp, coverage: 0.98 } })} />);
+    expect(spreadOf()).toHaveClass(tone);
+    expect(screen.getAllByText(`${medianBp} bp`).length).toBeGreaterThan(0);
+  });
+
+  it('greys the spread and says there is no median without a week of samples', () => {
+    render(<PreviewSummary preview={fundingPreview()} />);
+    expect(spreadOf()).toHaveClass('text-ink-400');
+    expect(screen.getByText('No median')).toBeInTheDocument();
+  });
+});

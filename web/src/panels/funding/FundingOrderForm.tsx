@@ -91,7 +91,7 @@ export function FundingOrderForm({ row, days, snapshotId, admissionOpen, holdMs,
     return <p className={micro}>This pair cannot be opened: a leg has no proven CrossEx symbol.</p>;
   }
   const frozen = order.locked;
-  const fields = fieldsFor(row.underlying, t('funding.entryFloorLabel'), t('funding.entryFloorTip', { offset: ENTRY_FLOOR_OFFSET_BP }));
+  const fields = fieldsFor(row.underlying, t('funding.entryFloorLabel'), t('funding.entryFloorMedianTip', { offset: ENTRY_FLOOR_OFFSET_BP }));
   const needs = fields.filter((f) => errors[f.key]).map((f) => `${f.label} — ${errors[f.key]}`);
   const qty = Number(draft.quantity);
   const hints: Partial<Record<keyof OrderDraft, string>> = {

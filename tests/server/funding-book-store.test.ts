@@ -4,7 +4,7 @@ import * as path from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { openBookSampleStore, type BookSampleStore } from '../../src/server/funding/book-samples/store';
 import type { Level } from '../../src/core/funding/scenario';
-import { readEntrySpreadMedian } from '../../src/server/funding/book-samples/median';
+import { entryMedianOf, readSpreadHistory } from '../../src/server/funding/book-samples/median';
 
 let dir: string;
 let file: string;
@@ -60,7 +60,8 @@ it('answers the week\'s median for a venue pair from what it kept', () => {
     store.record(m, [{ venue: 'OKX', base: 'ETH', bids: ask('1'), asks: ask('100.5') },
       { venue: 'HYPERLIQUID', base: 'ETH', bids: ask('1'), asks: ask('100') }]);
   }
-  const query = { base: 'ETH', makerVenue: 'OKX', hedgeVenue: 'HYPERLIQUID', makerSide: 'SELL' as const, qty: '1', nowMs: now * 60_000 + 59_999 };
-  expect(readEntrySpreadMedian(store, query)).toEqual({ status: 'known', medianBp: '50', coverage: 1 });
-  expect(readEntrySpreadMedian(store, { ...query, hedgeVenue: 'BINANCE' })).toMatchObject({ status: 'none', reason: 'short-history' });
+  const query = { base: 'ETH', makerVenue: 'OKX', hedgeVenue: 'HYPERLIQUID', nowMs: now * 60_000 + 59_999 };
+  expect(entryMedianOf(readSpreadHistory(store, query), 'SELL', '1')).toEqual({ status: 'known', medianBp: '50', coverage: 1 });
+  expect(entryMedianOf(readSpreadHistory(store, { ...query, hedgeVenue: 'BINANCE' }), 'SELL', '1'))
+    .toMatchObject({ status: 'none', reason: 'short-history' });
 });

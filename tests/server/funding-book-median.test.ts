@@ -49,6 +49,14 @@ describe('entrySpreadMedian', () => {
       .toMatchObject({ status: 'none', reason: 'low-coverage' });
   });
 
+  it('skips a minute whose hedge book has a malformed level', () => {
+    const all = minutes(WINDOW_MINUTES);
+    const maker = all.map((m) => book(m, [['1', '9']], [['100.5', '9']]));
+    const hedge = all.map((m, i) => book(m, [['99', '9']], [['100', i === 0 ? '-1' : '9']]));
+    expect(entrySpreadMedian({ maker, hedge, makerSide: 'SELL', qty: '1', nowMinute: NOW, earliestMinute: all[0]! }))
+      .toEqual({ status: 'known', medianBp: '50', coverage: (WINDOW_MINUTES - 1) / WINDOW_MINUTES });
+  });
+
   it('ignores samples outside the window', () => {
     const all = minutes(WINDOW_MINUTES);
     const old = minutes(WINDOW_MINUTES, NOW - 2 * WINDOW_MINUTES + 1);

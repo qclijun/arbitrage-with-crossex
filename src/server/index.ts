@@ -299,7 +299,7 @@ const appDeps = {
   authToken: readOrCreateApiToken(path.dirname(envPath)),
   engine,
   opportunities: fundingServices.opportunities,
-  funding: fundingServices.funding,
+  funding: { ...fundingServices.funding, bookSamples: bookSampling?.store },
   // UPDATE_CHECK=0 lets an install opt out of the GitHub read entirely.
   install: readInstallInfo(repoRoot),
   updateCheck: { current: readLocalVersion(repoRoot), disabled: process.env.UPDATE_CHECK === '0' },

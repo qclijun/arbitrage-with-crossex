@@ -13,6 +13,7 @@ import { exact, sign } from '../../core/funding/exact';
 import { HISTORY_DAYS, type HistoryDays } from '../../core/funding/history';
 import type { Side } from '../../core/funding/scenario';
 import { parseSymbol } from '../../core/numbers';
+import type { EntryMedian } from './book-samples/median';
 import { TIMEOUT_DEFAULT_S, TIMEOUT_MAX_S, TIMEOUT_MIN_S } from './timeouts';
 
 export interface RequestLeg { venue: string; contractId: string; symbol: string }
@@ -120,6 +121,8 @@ export interface PreviewContent {
   rounding: string | null;
   makerPrice: string | null;
   entrySpreadBp: string | null;
+  /** The pair's 7-day median entry spread at this size, the default floor's other anchor. */
+  entryMedian: EntryMedian;
   entryFloorBp: string | null;
   /** 'best': the maker rests at, and follows, the same-side best, so `makerPrice` and the
    * costs are estimates; 'fixed': it rests at the typed price. Blank price ⇒ 'best'. */
@@ -143,7 +146,7 @@ export const contentHash = (content: PreviewContent): string =>
 /** Market-dependent estimates are not execution limits. Fresh admission still
  * checks execution evidence, margin and risk. Borrow carry is informational. */
 function orderTerms(content: PreviewContent) {
-  const { entrySpreadBp: _entrySpreadBp, amounts: _amounts, payback: _payback, borrow: _borrow, warnings, legs, ...terms } = content;
+  const { entrySpreadBp: _entrySpreadBp, entryMedian: _entryMedian, amounts: _amounts, payback: _payback, borrow: _borrow, warnings, legs, ...terms } = content;
   const { margin: _shortMargin, ...short } = legs.short;
   const { margin: _longMargin, ...long } = legs.long;
   return { ...terms, legs: { short, long }, warnings: warnings.filter((warning) =>

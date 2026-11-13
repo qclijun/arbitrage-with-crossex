@@ -13,6 +13,8 @@ import { stableParityRates } from '../../core/funding/pair-valuation';
 import type { FxRate, Side } from '../../core/funding/scenario';
 import { parseSymbol } from '../../core/numbers';
 import { signedPositions } from '../livePositions';
+import { readSpreadHistory, type SpreadHistory } from './book-samples/median';
+import type { BookSampleStore } from './book-samples/store';
 import type { FundingReads } from './reads';
 import { currencyOf, type PreviewRequest } from './request';
 
@@ -22,6 +24,8 @@ export interface FundingPorts {
   /** The venue-native contract a CrossEx symbol trades; null when unproven. */
   legOf(symbol: string): HistoryLegKey | null;
   reads: FundingReads;
+  /** The kept per-minute books behind the entry-spread median; absent, previews have none. */
+  bookSamples?: Pick<BookSampleStore, 'read' | 'earliest'>;
 }
 
 export interface FundingEvidence {
@@ -41,6 +45,8 @@ export interface FundingEvidence {
   openOrders: Set<string> | null;
   /** Rates into the common currency (stablecoins at par); null when a quote has none. */
   fx: FxRate[] | null;
+  /** The maker/hedge pair's week of book samples; null = no store or unreadable. */
+  spreadHistory?: SpreadHistory | null;
 }
 
 const orNull = <T>(p: Promise<T>): Promise<T | null> => p.catch(() => null);
@@ -71,7 +77,31 @@ export async function gatherEvidence(ports: FundingPorts, req: PreviewRequest, n
   ]);
   const { readAt: _r, ...legCosts } = costs;
   const fx = stableParityRates(symbols.map((s) => parseSymbol(s).quote), currencyOf(req), readAt);
-  return { readAt, history, legs, rules, leverageMax, leverage, costs: legCosts, account, interest, positions, openOrders, fx };
+  const spreadHistory = spreadHistoryOf(ports.bookSamples, req, readAt);
+  return { readAt, history, legs, rules, leverageMax, leverage, costs: legCosts, account, interest, positions, openOrders, fx, spreadHistory };
+}
+
+// A week of samples is ~20 000 rows read on the trading loop's thread (~50 ms), and the window
+// only moves once a minute: keep each pair's read for the rest of its minute, per store.
+const historyCache = new WeakMap<object, { minute: number; pairs: Map<string, SpreadHistory> }>();
+
+function spreadHistoryOf(store: FundingPorts['bookSamples'], req: PreviewRequest, readAt: number): SpreadHistory | null {
+  if (!store) return null;
+  const maker = parseSymbol(req[req.makerLeg].symbol);
+  const hedge = parseSymbol(req[req.makerLeg === 'short' ? 'long' : 'short'].symbol);
+  const minute = Math.floor(readAt / 60_000);
+  let cached = historyCache.get(store);
+  if (cached?.minute !== minute) historyCache.set(store, cached = { minute, pairs: new Map() });
+  const key = `${maker.base}|${maker.exchange}|${hedge.exchange}`;
+  const hit = cached.pairs.get(key);
+  if (hit) return hit;
+  try {
+    const history = readSpreadHistory(store, { base: maker.base, makerVenue: maker.exchange, hedgeVenue: hedge.exchange, nowMs: readAt });
+    cached.pairs.set(key, history);
+    return history;
+  } catch {
+    return null;
+  }
 }
 
 function openOrderContracts(body: unknown): Set<string> {

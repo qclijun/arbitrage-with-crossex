@@ -46,8 +46,8 @@ export function fundingIntentRoutes(deps: AppDeps) {
     const ready = (): { store: Store; now: () => number; ports: FundingPorts } => {
       if (!deps.engine) throw new CoreError('the engine is not running', 'not-configured');
       if (!deps.funding) throw new CoreError('funding history is not available on this install', 'not-configured');
-      const { history, legOf, reads } = deps.funding;
-      const ports = { history, legOf, reads: reads ?? gateFundingReads(deps.getClients) };
+      const { history, legOf, reads, bookSamples } = deps.funding;
+      const ports = { history, legOf, reads: reads ?? gateFundingReads(deps.getClients), bookSamples };
       return { store: deps.engine.store, now: () => deps.engine!.clock.now(), ports };
     };
 

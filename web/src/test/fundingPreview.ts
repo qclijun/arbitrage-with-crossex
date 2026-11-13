@@ -14,7 +14,7 @@ export function fundingPreview(over: Partial<FundingPreview> = {}, content: Part
         long: { venue: 'BYBIT', contractId: 'BTCUSDT', symbol: 'BYBIT_FUTURE_BTC_USDT', side: 'BUY', role: 'maker', leverage: '5', margin: '100' },
       },
       quantityInput: '0.01050', quantity: '0.01', rounding: 'rounded down to the common lot step 0.001',
-      entrySpreadBp: '12.5', entryFloorBp: '2.5',
+      entrySpreadBp: '12.5', entryMedian: { status: 'none', reason: 'short-history', coverage: 0.4 }, entryFloorBp: '2.5',
       makerPrice: '60000.1', makerPricing: 'best', timeoutSec: 300, onExpiry: 'convert-to-taker', holdDays: '14', currency: 'USDT',
       fees: { short: { maker: '0.0002', taker: '0.0005' }, long: { maker: '0.0001', taker: '0.00055' } },
       fx: 'none', borrow: 'not-applicable',
