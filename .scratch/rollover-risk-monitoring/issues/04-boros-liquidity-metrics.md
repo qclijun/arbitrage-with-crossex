@@ -1,6 +1,6 @@
 # 04: Boros Spread 与双边订单簿深度计算
 
-Status: ready-for-agent
+Status: resolved
 Type: task
 Created: 2026-10-07 Asia/Taipei
 Parent: [01](01-atomic-rollover-risk.md)

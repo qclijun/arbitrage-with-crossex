@@ -1,7 +1,7 @@
 # 01: 在 Funding 页面展示 SOL、XRP、DOGE 资金费套利候选
 
 Type: task
-Status: ready-for-agent
+Status: resolved
 
 **What to build:** Funding 页面在保留 BTC、ETH 的基础上，增加 SOL、XRP、DOGE 的资金费套利候选。用户可以筛选币种、比较受支持历史窗口、查看当前费率差及数据诊断。覆盖后台采集、缓存、候选排名、API、页面和离线回归；以已证明的合约映射为依据展示支持的交易所组合。
 

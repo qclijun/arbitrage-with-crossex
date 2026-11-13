@@ -1,6 +1,6 @@
 # 05: Boros market 流动性指标展示与第一阶段验收
 
-Status: ready-for-agent
+Status: resolved
 Type: task
 Progress: resolved
 Created: 2026-10-07 Asia/Taipei

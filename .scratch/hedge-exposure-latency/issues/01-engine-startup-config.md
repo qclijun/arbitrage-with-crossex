@@ -1,6 +1,6 @@
 # 01: 引擎启动配置文件（C/D/B 开关的唯一入口）
 
-Status: ready-for-agent
+Status: resolved
 Progress: resolved
 Source: [规格](../spec.md)
 Blocked by: none

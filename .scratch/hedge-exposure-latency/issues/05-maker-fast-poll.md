@@ -1,6 +1,6 @@
 # 05: D 挂单期间缩短观察间隔
 
-Status: ready-for-agent
+Status: resolved
 Progress: resolved
 Source: [规格](../spec.md)
 Blocked by: 01, 03

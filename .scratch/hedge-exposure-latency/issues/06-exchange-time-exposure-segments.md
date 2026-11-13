@@ -1,6 +1,6 @@
 # 06: 交易所时间口径的 Maker 成交→对冲成交分段
 
-Status: ready-for-agent
+Status: resolved
 Progress: resolved
 Source: [规格](../spec.md)
 Blocked by: none

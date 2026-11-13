@@ -1,6 +1,6 @@
 # 02: A 对冲腿执行时间统计与提示
 
-Status: ready-for-agent
+Status: resolved
 Progress: resolved
 Source: [规格](../spec.md)
 Blocked by: none

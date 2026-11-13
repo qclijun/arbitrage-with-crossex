@@ -1,6 +1,6 @@
 # 02: Boros market 流动性数据源与单位核验
 
-Status: ready-for-agent
+Status: resolved
 Type: research
 Created: 2026-10-07 Asia/Taipei
 Parent: [01](01-atomic-rollover-risk.md)

@@ -1,6 +1,6 @@
 # 03: Boros market 流动性快照只读获取
 
-Status: ready-for-agent
+Status: resolved
 Type: task
 Created: 2026-10-07 Asia/Taipei
 Parent: [01](01-atomic-rollover-risk.md)

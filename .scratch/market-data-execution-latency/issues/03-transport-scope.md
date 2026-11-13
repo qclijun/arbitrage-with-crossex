@@ -2,7 +2,7 @@
 
 Type: grilling
 Labels: wayfinder:grilling
-Status: ready-for-agent
+Status: resolved
 Progress: resolved
 Assignee: Codex (current wayfinder session)
 Parent: [降低盘口与执行延迟风险决策地图](../map.md)

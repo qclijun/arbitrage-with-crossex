@@ -1,7 +1,7 @@
 # 实现 ETH/BTC 账户级风险报告
 
 Type: task
-Status: ready-for-agent
+Status: resolved
 Progress: resolved
 Created: 2026-10-12
 Spec: ../spec.md

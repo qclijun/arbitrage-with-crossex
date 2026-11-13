@@ -1,6 +1,6 @@
 # 04: C 引擎签名连接池启用入口
 
-Status: ready-for-agent
+Status: resolved
 Progress: resolved
 Source: [规格](../spec.md)
 Blocked by: 01

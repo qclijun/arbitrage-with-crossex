@@ -2,7 +2,7 @@
 
 Type: research
 Labels: wayfinder:research
-Status: ready-for-agent
+Status: resolved
 Progress: resolved
 Assignee: freshness_research
 Parent: [降低盘口与执行延迟风险决策地图](../map.md)

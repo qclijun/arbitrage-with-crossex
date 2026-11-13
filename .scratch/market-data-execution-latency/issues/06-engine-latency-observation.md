@@ -1,6 +1,6 @@
 # 06: 引擎分段观测可用且不拖慢交易
 
-Status: ready-for-agent
+Status: resolved
 Progress: resolved
 Assignee: Codex
 Source: [首期实施规格](../spec.md)

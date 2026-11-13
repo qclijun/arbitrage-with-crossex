@@ -1,7 +1,7 @@
 # 01: 恢复HL BTC/ETH跨场所方向排名
 
 Type: task
-Status: ready-for-agent
+Status: resolved
 Blocked by: None (can start immediately)
 Progress: resolved
 

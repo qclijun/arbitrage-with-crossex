@@ -1,6 +1,6 @@
 # 03: B 最小名义金额校验的参考价下界
 
-Status: ready-for-agent
+Status: resolved
 Progress: resolved
 Source: [规格](../spec.md)
 Blocked by: 01

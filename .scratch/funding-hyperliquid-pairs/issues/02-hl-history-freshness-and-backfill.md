@@ -1,7 +1,7 @@
 # 02: 让HL重点合约在预算内持续更新，并显示过期原因
 
 Type: task
-Status: ready-for-agent
+Status: resolved
 Blocked by: None (can start immediately)
 Progress: resolved
 
