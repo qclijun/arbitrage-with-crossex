@@ -4,7 +4,9 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved（已由 `9de1e45` 取代，2026-11-13 关闭）
+
+关闭说明：`9de1e45` 没有按内容算 id，而是每轮用 `sameLegs`/`sameRecords` 与已发布快照逐腿比较内容，证据未变就沿用旧快照和旧 id，核心目标（证据没变时 Preview 仍可接受）已达到。未做的差距：`'unchanged'` outcome 仍在（这类轮次不重新发布腿的尝试与失败信息）；`source.reason` 参与比较，失败可能换 id；覆盖区间参与比较，Hyperliquid 回填期间 id 会变；前端“id 不变不清空 Preview”的测试没有加。`ba4a9fd` 在服务端复核时记录每次 `history-snapshot-superseded`（两个 id 都带 cutoff），若同一 cutoff 内的拒绝频繁，再另开小工单处理上述差距。
 
 背景：现在的 id 是 `fh-<cutoff>-<startedAt>-<seq>`，每次发布都换新。新 id 会让服务端开仓复核以 `history-snapshot-superseded` 拒绝旧 Preview，让前端订单表单丢掉已有 Preview，并让分页排名指纹变化。上一次改动（commit `7e644cb`）加了 `'unchanged'` 分支：一个腿都没尝试的轮次不发布，以保持 id 不变。但这只覆盖了一种情况。只读到 Hyperliquid 回填页、或只记了一次失败尝试的轮次，排名证据没变，id 照样会换。这个分支是在绕开“准入绑定轮次而非证据”的问题，本工单从根上解决它（2026-11-01 code review 第 9 条）。
 
