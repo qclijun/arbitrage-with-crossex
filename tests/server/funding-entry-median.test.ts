@@ -24,31 +24,31 @@ function samples(bp: number) {
   };
 }
 
-it('defaults the floor 5 bp below the week\'s median when the preview sits below it', async () => {
+it('defaults the floor 2 bp below the week\'s median when the preview sits below it', async () => {
   w = fundingWorld({ bookSamples: samples(10) });
   const { body } = await w.preview();
   expect(body.data.content.entrySpreadBp).toBe(PREVIEW_BP);
   expect(body.data.content.entryMedian).toEqual({ status: 'known', medianBp: '10', coverage: 1 });
-  expect(body.data.content.entryFloorBp).toBe('5');
+  expect(body.data.content.entryFloorBp).toBe('8');
 });
 
-it('keeps the floor 5 bp below the preview when the preview beats the median', async () => {
+it('keeps the floor 2 bp below the preview when the preview beats the median', async () => {
   w = fundingWorld({ bookSamples: samples(2) });
   const { body } = await w.preview();
   expect(body.data.content.entryMedian).toMatchObject({ status: 'known', medianBp: '2' });
-  expect(body.data.content.entryFloorBp).toBe('2.99');
+  expect(body.data.content.entryFloorBp).toBe('5.99');
 });
 
 it('falls back to the preview without a week of samples, or without a sample store', async () => {
   w = fundingWorld({ bookSamples: { read: () => [], earliest: () => null } });
   let { body } = await w.preview();
   expect(body.data.content.entryMedian).toEqual({ status: 'none', reason: 'short-history', coverage: 0 });
-  expect(body.data.content.entryFloorBp).toBe('2.99');
+  expect(body.data.content.entryFloorBp).toBe('5.99');
   await w.app.close();
   w = fundingWorld();
   ({ body } = await w.preview());
   expect(body.data.content.entryMedian).toEqual({ status: 'none', reason: 'unavailable', coverage: null });
-  expect(body.data.content.entryFloorBp).toBe('2.99');
+  expect(body.data.content.entryFloorBp).toBe('5.99');
 });
 
 it('falls back, and still previews, when the sample store cannot be read', async () => {
@@ -56,7 +56,7 @@ it('falls back, and still previews, when the sample store cannot be read', async
   const preview = await w.preview();
   expect(preview.status).toBe(200);
   expect(preview.body.data.content.entryMedian).toEqual({ status: 'none', reason: 'unavailable', coverage: null });
-  expect(preview.body.data.content.entryFloorBp).toBe('2.99');
+  expect(preview.body.data.content.entryFloorBp).toBe('5.99');
 });
 
 it('accepts the confirmed floor after the median moved, and keeps a manual floor over the median', async () => {
@@ -69,7 +69,7 @@ it('accepts the confirmed floor after the median moved, and keeps a manual floor
   w.clock.t += 2_000;
   const accepted = await w.accept(confirm(preview));
   expect(accepted.body.error?.label ?? accepted.status).toBe(202);
-  expect(w.store.getPair('fi-intent-001')?.entryFloorBp).toBe('5');
+  expect(w.store.getPair('fi-intent-001')?.entryFloorBp).toBe('8');
   const manual = await w.preview({ entryFloorBp: '-3' });
   expect(manual.body.data.content.entryFloorBp).toBe('-3');
 });

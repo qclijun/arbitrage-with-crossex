@@ -1,7 +1,7 @@
 import { cmp, decimal, exact, sub } from '../../core/funding/exact';
 
 /** Shared by the confirmation form and server's omitted-floor default. */
-export const ENTRY_FLOOR_OFFSET_BP = '5';
+export const ENTRY_FLOOR_OFFSET_BP = '2';
 
 /** The offset below the better of the current spread and the pair's typical (median) one:
  * an entry never gives up more than the offset against either. No spread, no default. */

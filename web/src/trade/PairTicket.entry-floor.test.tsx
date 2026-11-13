@@ -56,15 +56,15 @@ async function confirm() {
   fireEvent.pointerDown(button);
 }
 
-it('shows a native-coin quantity VWAP spread and sends its minus-5 bp floor for the Boros maker', async () => {
+it('shows a native-coin quantity VWAP spread and sends its minus-2 bp floor for the Boros maker', async () => {
   const state = serve();
   renderWithClient(<Harness />);
   const floor = await arm();
-  await waitFor(() => expect(floor).toHaveValue('1995'));
+  await waitFor(() => expect(floor).toHaveValue('1998'));
   expect(await screen.findByText('2000 bp')).toBeInTheDocument();
   await confirm();
   await waitFor(() => expect(state.requests).toHaveLength(1), { timeout: 2500 });
-  expect(state.requests[0]).toMatchObject({ purpose: 'boros-strategy', execution: 'maker', entryFloorBp: '1995' });
+  expect(state.requests[0]).toMatchObject({ purpose: 'boros-strategy', execution: 'maker', entryFloorBp: '1998' });
 });
 
 it.each([null, '-.5'])('recovers a confirmed floor %s and ID after a lost response and remount', async (manualFloor) => {
@@ -72,7 +72,7 @@ it.each([null, '-.5'])('recovers a confirmed floor %s and ID after a lost respon
   const first = renderWithClient(<Harness />);
   const floor = await arm();
   if (manualFloor !== null) fireEvent.change(floor, { target: { value: manualFloor } });
-  const confirmedFloor = manualFloor === null ? '1995' : '-0.5';
+  const confirmedFloor = manualFloor === null ? '1998' : '-0.5';
   await waitFor(() => expect(floor).toHaveValue(manualFloor ?? confirmedFloor));
   await confirm();
   await waitFor(() => expect(state.requests).toHaveLength(1), { timeout: 2500 });
@@ -106,11 +106,11 @@ it.each([false, true])('starts a fresh stage after a newer manual floor succeeds
   await waitFor(() => expect(state.requests).toHaveLength(2), { timeout: 2500 });
   expect(state.requests[1]).toMatchObject({ entryFloorBp: '5' });
   expect(state.requests[1].id).not.toBe(state.requests[0].id);
-  await waitFor(() => expect(floor).toHaveValue('1995'));
+  await waitFor(() => expect(floor).toHaveValue('1998'));
   if (repeatOldFloor) fireEvent.change(floor, { target: { value: '-.5' } });
   await confirm();
   await waitFor(() => expect(state.requests).toHaveLength(3), { timeout: 2500 });
-  expect(state.requests[2].entryFloorBp).toBe(repeatOldFloor ? '-0.5' : '1995');
+  expect(state.requests[2].entryFloorBp).toBe(repeatOldFloor ? '-0.5' : '1998');
   expect(state.requests[2].id).not.toBe(state.requests[0].id);
   expect(state.requests[2].id).not.toBe(state.requests[1].id);
 }, 10_000);
@@ -120,22 +120,22 @@ it('uses a new ID after remount when an automatic floor lost its response before
   const state = serve(options);
   const first = renderWithClient(<Harness />);
   const floor = await arm();
-  await waitFor(() => expect(floor).toHaveValue('1995'));
+  await waitFor(() => expect(floor).toHaveValue('1998'));
   await confirm();
   await screen.findByText('lost response');
   fireEvent.change(floor, { target: { value: '5' } });
   options.loseResponse = false;
   await confirm();
   await waitFor(() => expect(state.requests).toHaveLength(2), { timeout: 2500 });
-  await waitFor(() => expect(floor).toHaveValue('1995'));
+  await waitFor(() => expect(floor).toHaveValue('1998'));
   first.unmount();
   first.queryClient.clear();
   renderWithClient(<Harness />);
   const freshFloor = await arm();
-  await waitFor(() => expect(freshFloor).toHaveValue('1995'));
+  await waitFor(() => expect(freshFloor).toHaveValue('1998'));
   await confirm();
   await waitFor(() => expect(state.requests).toHaveLength(3), { timeout: 2500 });
-  expect(state.requests[2].entryFloorBp).toBe('1995');
+  expect(state.requests[2].entryFloorBp).toBe('1998');
   expect(state.requests[2].id).not.toBe(state.requests[0].id);
   expect(state.requests[2].id).not.toBe(state.requests[1].id);
 }, 10_000);
@@ -166,10 +166,10 @@ it('uses the SELL maker sign and a pinned intent price, and accepts a negative e
   const state = serve({ sellMaker: true });
   renderWithClient(<Harness />);
   const floor = await arm();
-  await waitFor(() => expect(floor).toHaveValue('-2005'));
+  await waitFor(() => expect(floor).toHaveValue('-2002'));
   expect(screen.getByText('-2000 bp')).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText(/Maker price/), { target: { value: '130' } });
-  await waitFor(() => expect(floor).toHaveValue('395'), { timeout: 4000 });
+  await waitFor(() => expect(floor).toHaveValue('398'), { timeout: 4000 });
   fireEvent.change(floor, { target: { value: '-.5' } });
   await confirm();
   await waitFor(() => expect(state.requests).toHaveLength(1), { timeout: 2500 });
@@ -180,7 +180,7 @@ it('freezes an automatic default across quote polling, lost-response retry, and 
   const state = serve({ loseResponse: true });
   const first = renderWithClient(<Harness />);
   const floor = await arm();
-  await waitFor(() => expect(floor).toHaveValue('1995'));
+  await waitFor(() => expect(floor).toHaveValue('1998'));
   await confirm();
   await waitFor(() => expect(state.requests).toHaveLength(1), { timeout: 2500 });
   await screen.findByText('lost response');
@@ -188,20 +188,20 @@ it('freezes an automatic default across quote polling, lost-response retry, and 
   state.hedge = 100;
   await first.queryClient.invalidateQueries({ queryKey: ['preview', 'ticket-pair'] });
   await waitFor(() => expect(screen.getByLabelText(/Maker price/)).toHaveValue('100.01'));
-  expect(floor).toHaveValue('1995');
+  expect(floor).toHaveValue('1998');
   expect(await screen.findByText(/current entry spread is below the floor/)).toBeInTheDocument();
   await confirm();
   await waitFor(() => expect(state.requests).toHaveLength(2), { timeout: 2500 });
-  expect(state.requests[1]).toMatchObject({ id: state.requests[0].id, entryFloorBp: '1995' });
+  expect(state.requests[1]).toMatchObject({ id: state.requests[0].id, entryFloorBp: '1998' });
   await screen.findByText('lost response');
   first.unmount();
   first.queryClient.clear();
   renderWithClient(<Harness />);
   await userEvent.click(screen.getByRole('button', { name: 'Arm four legs' }));
-  await waitFor(() => expect(screen.getByLabelText('Entry spread floor (bp)')).toHaveValue('1995'));
+  await waitFor(() => expect(screen.getByLabelText('Entry spread floor (bp)')).toHaveValue('1998'));
   await confirm();
   await waitFor(() => expect(state.requests).toHaveLength(3), { timeout: 2500 });
-  expect(state.requests[2]).toMatchObject({ id: state.requests[0].id, entryFloorBp: '1995' });
+  expect(state.requests[2]).toMatchObject({ id: state.requests[0].id, entryFloorBp: '1998' });
 }, 10_000);
 
 it('cancels a hold when the floor changes and gives an edited retry a fresh ID', async () => {
@@ -229,7 +229,7 @@ it('keeps automatic maker reference-price fallback UNKNOWN, but can price an exp
   expect(floor).toHaveValue('');
   expect(screen.getByText('UNKNOWN')).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText(/Maker price/), { target: { value: '99' } });
-  await waitFor(() => expect(floor).toHaveValue('2075'), { timeout: 4000 });
+  await waitFor(() => expect(floor).toHaveValue('2078'), { timeout: 4000 });
   expect(await screen.findByText('2080 bp')).toBeInTheDocument();
 });
 
@@ -237,7 +237,7 @@ it('uses the agreed stablecoin parity for a USDT/USDC pair without treating cont
   serve({ hedgeQuote: 'USDC' });
   renderWithClient(<Harness />);
   const floor = await arm();
-  await waitFor(() => expect(floor).toHaveValue('1995'));
+  await waitFor(() => expect(floor).toHaveValue('1998'));
   expect(await screen.findByText('2000 bp')).toBeInTheDocument();
 });
 
@@ -245,6 +245,6 @@ it('uses the confirmed touch-offset price when a Boros asset prefill opens a non
   serve();
   renderWithClient(<Harness fourLeg={false} />);
   const floor = await arm('99');
-  await waitFor(() => expect(floor).toHaveValue('2075'));
+  await waitFor(() => expect(floor).toHaveValue('2078'));
   expect(await screen.findByText('2080 bp')).toBeInTheDocument();
 });
