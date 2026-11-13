@@ -196,7 +196,7 @@ function readBook(evidence: BookEvidence, side: Side): Book | string[] {
 }
 
 /** Average price for the whole quantity; a book thinner than it is not extrapolated past its last level. */
-function walk(levels: Array<[Exact, Exact]>, qty: Exact): Exact | null {
+export function walk(levels: Array<[Exact, Exact]>, qty: Exact): Exact | null {
   let remaining = qty;
   let cost = ZERO;
   for (const [price, size] of levels) {

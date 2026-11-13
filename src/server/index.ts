@@ -25,6 +25,7 @@ import { createOfficialHistorySources } from '../core/funding/official-history';
 import { createOfficialPublicReader } from '../core/funding/official-public';
 import { createFundingServices } from './funding/services';
 import { openFundingHistoryStore } from './funding/history-store';
+import { openBookSampling } from './funding/book-samples';
 import { readBorosAgentConfig } from './borosAgent';
 import { makeBorosApiOrderClient } from '../core/boros/borosApi';
 import type { BorosOrderClient } from '../core/boros/orders';
@@ -286,6 +287,7 @@ const fundingServices = createFundingServices({
   }),
   persistence: fundingHistoryStore,
 });
+const bookSampling = openBookSampling(path.join(dataDir, 'book-samples.sqlite'), (m) => console.warn(m));
 
 const appDeps = {
   getClients,
@@ -335,6 +337,7 @@ const app = buildApp({ ...appDeps, readClaimEvidence });
 app.addHook('onClose', async () => {
   fundingServices.stop();
   fundingHistoryStore.close();
+  bookSampling?.stop();
   await engineTransport.close();
   await loopDeps?.observation?.close();
 });
@@ -366,6 +369,7 @@ app
     // conflict (second instance) can never run venue mutations first.
     if (loopDeps && engine) engine.wake = startLoop(loopDeps).wake;
     fundingServices.start();
+    bookSampling?.start();
     void telegramLink.settled().then(() => telegramSync.start());
     const shown = host === '127.0.0.1' ? 'localhost' : host;
     console.log(`arb-tools server listening on http://${shown}:${port}`);

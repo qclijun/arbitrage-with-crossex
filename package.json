@@ -34,10 +34,12 @@
     "gate-api": "^7.1.8",
     "https-proxy-agent": "^7.0.6",
     "proxy-from-env": "^2.1.0",
-    "viem": "^2.21.0"
+    "viem": "^2.21.0",
+    "ws": "^8.21.0"
   },
   "devDependencies": {
     "@types/node": "^22.7.0",
+    "@types/ws": "^8.18.2",
     "concurrently": "^10.0.3",
     "nock": "^14.0.16",
     "tsx": "^4.19.1",

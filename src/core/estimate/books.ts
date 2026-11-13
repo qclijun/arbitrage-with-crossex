@@ -281,6 +281,23 @@ const SAFE_ERROR_CODES = new Set([
   'ERR_TLS_CERT_ALTNAME_INVALID', 'ERR_CANCELED',
 ]);
 
+/** Base per contract for a venue that sizes its book in contracts, 1 where sizes are already base;
+ * null = unreadable. Shares the fetch path's memo, so a cached size costs no request. */
+export async function venueSizeMultiplier(exchange: string, base: string, quote: string): Promise<number | null> {
+  const src = BOOK_SOURCES[exchange.toUpperCase()];
+  if (!src?.meta) return src ? 1 : null;
+  const key = `${exchange.toUpperCase()}:${nativeSymbol(exchange, base, quote)}`;
+  const cached = sizeMultCache.get(key);
+  if (cached != null) return cached;
+  try {
+    const m = src.meta.extract((await axios.get(src.meta.url(base, quote), { ...bookRequestOptions(), signal: AbortSignal.timeout(TIMEOUT_MS) })).data);
+    if (m != null) sizeMultCache.set(key, m);
+    return m;
+  } catch {
+    return null;
+  }
+}
+
 /** Preserve the trading callers' book-or-null contract; do not retry failed reads. */
 export async function fetchVenueBook(exchange: string, base: string, quote: string): Promise<NormalizedBook | null> {
   return (await fetchVenueBookWithDiagnostics(exchange, base, quote)).book;
