@@ -1,27 +1,35 @@
-/** The funding reads' own keep-alive pool, as the server wires it (docs/ENGINE-SIGNED-POOL.md). */
+/** The server's signed pools as index.ts wires them: the engine's and the funding reads' (docs/ENGINE-SIGNED-POOL.md). */
 import nock from 'nock';
 import { afterEach, expect, it } from 'vitest';
 import { makeClients } from '../../src/core/clients';
-import { createFundingReadPool, FUNDING_READ_SOCKETS } from '../../src/server/funding/read-pool';
+import { FUNDING_READ_SOCKETS } from '../../src/server/funding/read-pool';
+import { createSignedTransports } from '../../src/server/signed-transports';
 import { gate, TEST_KEY, TEST_SECRET } from './helpers/gate-nock';
 
 afterEach(() => nock.cleanAll());
 
-it('reads through 8 pooled sockets, retires on credential commit, and refuses reads once closed', async () => {
+it('funding reads use their own 8-socket pool; a credential commit retires both pools and close shuts both', async () => {
   gate().persist().get('/api/v4/crossex/accounts').query(true).reply(200, { user_id: 1 });
   let clients = makeClients({ key: TEST_KEY, secret: TEST_SECRET });
-  const pool = createFundingReadPool(() => clients, () => undefined);
+  const transports = createSignedTransports(() => clients, () => undefined);
+  transports.engine.configure({ maxSockets: 4 }); // as engine-config.json signedPool does at boot
+  const engineRead = () => transports.engine.use((c) => c.getCrossexAccount());
+  try {
+    expect(await transports.fundingReads.reads.account()).toMatchObject({ userId: 1 });
+    await engineRead();
+    expect(transports.fundingReads.transport.stats()).toMatchObject({ maxSockets: FUNDING_READ_SOCKETS });
+    expect(transports.engine.stats()).toMatchObject({ maxSockets: 4 });
 
-  expect(await pool.reads.account()).toMatchObject({ userId: 1 });
-  expect(pool.transport.stats()).toMatchObject({ maxSockets: FUNDING_READ_SOCKETS, socketLimitAcrossSessions: 8 });
-
-  pool.transport.invalidate(); // what setClients does on a credential commit
-  expect(pool.transport.stats().maxSockets).toBeNull();
-  clients = makeClients({ key: TEST_KEY, secret: TEST_SECRET });
-  expect(await pool.reads.account()).toMatchObject({ userId: 1 });
-  expect(pool.transport.stats().maxSockets).toBe(8);
-
-  await pool.transport.close(); // what onClose does
-  await expect(pool.reads.account()).rejects.toThrow(/closed/);
-  expect(pool.transport.stats()).toMatchObject({ maxSockets: null, retiringSessions: 0 });
+    transports.invalidate(); // setClients, on a credential commit
+    expect(transports.fundingReads.transport.stats().maxSockets).toBeNull();
+    expect(transports.engine.stats().maxSockets).toBeNull();
+    clients = makeClients({ key: TEST_KEY, secret: TEST_SECRET });
+    expect(await transports.fundingReads.reads.account()).toMatchObject({ userId: 1 });
+    expect(transports.fundingReads.transport.stats().maxSockets).toBe(FUNDING_READ_SOCKETS);
+  } finally {
+    await transports.close(); // onClose
+  }
+  await expect(transports.fundingReads.reads.account()).rejects.toThrow(/closed/);
+  await expect(engineRead()).rejects.toThrow(/closed/);
+  expect(transports.fundingReads.transport.stats()).toMatchObject({ maxSockets: null, retiringSessions: 0 });
 });

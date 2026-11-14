@@ -10,7 +10,6 @@ import { fileURLToPath } from 'node:url';
 import fastifyStatic from '@fastify/static';
 import { fetchBorosMarkets, resolveBorosFetch, resolveCollateralPricesUsd, setClientTagContext } from '../core/boros/client';
 import { gateProxy, makeClientsIfConfigured, publicCrossEx, requireClients, type Clients } from '../core/clients';
-import { EngineTransport } from '../core/engine-transport';
 import { Store } from '../engine/db';
 import { isSqliteLockError } from '../engine/ledger/sqlite';
 import { LedgerRefusal } from '../engine/ledger/version';
@@ -27,7 +26,7 @@ import { createFundingServices } from './funding/services';
 import { openFundingHistoryStore } from './funding/history-store';
 import { openBookSampling } from './funding/book-samples';
 import { warmLighterMarkets } from '../core/estimate/books';
-import { createFundingReadPool } from './funding/read-pool';
+import { createSignedTransports } from './signed-transports';
 import { readBorosAgentConfig } from './borosAgent';
 import { makeBorosApiOrderClient } from '../core/boros/borosApi';
 import type { BorosOrderClient } from '../core/boros/orders';
@@ -96,10 +95,10 @@ const clientsRef: { current: Clients | null } = {
   current: makeClientsIfConfigured(),
 };
 const getClients = () => requireClients(clientsRef.current);
-// Off unless engine-config.json signedPool is enabled (configured once at boot below).
-const engineTransport = new EngineTransport(getClients, gateProxy);
-// The funding preview/acceptance reads' own keep-alive pool, apart from the engine's.
-const fundingReadPool = createFundingReadPool(getClients, gateProxy);
+// The engine's pool (off unless engine-config.json signedPool is enabled; configured once at boot
+// below) and the funding preview/acceptance reads' own pool, retired and closed together.
+const signedTransports = createSignedTransports(getClients, gateProxy);
+const engineTransport = signedTransports.engine;
 
 // Stamp the version onto every Boros API request, and mark this user "active" when credentials are
 // already configured. The credentials route flips active:true on a later
@@ -304,7 +303,7 @@ const appDeps = {
   engine,
   opportunities: fundingServices.opportunities,
   funding: { ...fundingServices.funding, bookSamples: bookSampling?.store,
-    reads: fundingReadPool.reads },
+    reads: signedTransports.fundingReads.reads },
   // UPDATE_CHECK=0 lets an install opt out of the GitHub read entirely.
   install: readInstallInfo(repoRoot),
   updateCheck: { current: readLocalVersion(repoRoot), disabled: process.env.UPDATE_CHECK === '0' },
@@ -330,8 +329,7 @@ const appDeps = {
     envPath,
     hardenConfigDir,
     setClients: (clients: Clients) => {
-      engineTransport.invalidate();
-      fundingReadPool.transport.invalidate();
+      signedTransports.invalidate();
       clientsRef.current = clients;
     },
   },
@@ -344,8 +342,7 @@ app.addHook('onClose', async () => {
   fundingServices.stop();
   fundingHistoryStore.close();
   bookSampling?.stop();
-  await engineTransport.close();
-  await fundingReadPool.transport.close();
+  await signedTransports.close();
   await loopDeps?.observation?.close();
 });
 

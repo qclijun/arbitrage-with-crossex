@@ -131,14 +131,15 @@ describe('safe public book failure diagnostics', () => {
       await stalled;
       return { data: { order_books: [] }, status: 200, statusText: 'OK', headers: {}, config };
     };
+    const warm = warmLighterMarkets().catch(() => 0);
     try {
-      const warm = warmLighterMarkets().catch(() => 0);
       const book = fetchVenueBookWithDiagnostics('LIGHTER', 'STALLX', 'USDC');
       await vi.advanceTimersByTimeAsync(2500);
       expect((await book).failure).toMatchObject({ category: 'timeout', stage: 'discovery' });
+    } finally {
+      // Unstall the warm-up even if an assertion failed, so its marker cannot leak into later tests.
       release();
       await warm;
-    } finally {
       vi.useRealTimers();
     }
   });

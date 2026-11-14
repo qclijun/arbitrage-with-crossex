@@ -1,0 +1,27 @@
+/**
+ * The server's signed keep-alive pools (docs/ENGINE-SIGNED-POOL.md): the engine's EngineTransport
+ * and the funding reads' own pool. One place retires both on a credential commit and closes both
+ * on shutdown, so a pool added here cannot be missed by either hook.
+ */
+import type { AxiosProxyConfig } from 'axios';
+import type { Clients } from '../core/clients';
+import { EngineTransport } from '../core/engine-transport';
+import { createFundingReadPool } from './funding/read-pool';
+
+export function createSignedTransports(getClients: () => Clients, getProxy: () => AxiosProxyConfig | undefined) {
+  const engine = new EngineTransport(getClients, getProxy);
+  const fundingReads = createFundingReadPool(getClients, getProxy);
+  return {
+    engine,
+    fundingReads,
+    /** On a validated credential commit, before the new keys are used. */
+    invalidate(): void {
+      engine.invalidate();
+      fundingReads.transport.invalidate();
+    },
+    /** On app close: each pool drains its in-flight reads/chains, as EngineTransport.close() does. */
+    async close(): Promise<void> {
+      await Promise.all([engine.close(), fundingReads.transport.close()]);
+    },
+  };
+}

@@ -6,6 +6,11 @@
 后续 10 号票须完成对照、记录最终连接数并接入受控启用，不能以本票离线通过启用。
 本票没有部署、重启、访问真实账户或执行交易。
 
+**现状（2026-11-15）**：引擎池已于 2026-11-08 经用户批准在生产启用，`engine-config.json` 设
+`"signedPool": { "enabled": true, "maxConnections": 4 }`（依据与回退见
+`docs/validation/engine-signed-pool-readonly-2026-11-08.zh-CN.md`）。上文“默认关闭”“尚未通过”与下文
+“候选起点为 1”“不能据此宣称……可以启用”是本票（启用前）的记录，不再描述生产状态。
+
 ## 范围与选择
 
 引擎的 `EngineTransport` 实例只由服务器的引擎 `gateVenue` 使用；每次 Venue 操作借用一个
@@ -14,9 +19,10 @@ UI、其他签名消费者、Spot/Futures、候选凭据验证、unsigned CrossE
 继续沿用原客户端/已有盘口池。唯一例外是资金费率预览/接受的只读证据
 （`src/server/funding/reads.ts`）：服务器经 `createFundingReadPool()`
 （`src/server/funding/read-pool.ts`）另建一个 `EngineTransport` 实例，与引擎池互不共享，
-启动时显式 `configure({maxSockets: 8})`。签名连接总上限因此是引擎池 N 加此池 8；
-两池各有 `stats()`，没有合计。
-它不受下文"默认关闭""候选起点为 1"的约束——那两条针对串行的引擎写者；预览每次
+启动时显式 `configure({maxSockets: 8})`。签名连接总上限因此是引擎池 N 加此池 8（按当前配置为 4 + 8 = 12）；
+两池各有 `stats()`，没有合计。凭据提交与关闭由 `createSignedTransports()`
+（`src/server/signed-transports.ts`）对两池一并执行。
+它不受本文"默认关闭""候选起点为 1"的约束——那两条针对串行的引擎写者；预览每次
 真实并发 7 个签名读取并每 10 秒重读，原客户端每次都要重新 CONNECT+TLS（经 GATE_PROXY
 约 1 秒，2026-11-15 实测 9 路读取 3.6–4.5 s → 约 0.2 s），8 由此而来（2026-11-15 用户批准）。
 其余规则与引擎池相同：凭据提交时 `invalidate()` 退役、`onClose` 时 `close()`、`stats()`
@@ -71,7 +77,7 @@ session 的连接/队列/在途计数，并显式列出退役数与各池上限�
 yarn typecheck
 yarn vitest run --project server tests/server/engine-signed-pool.test.ts tests/server/engine-pool-lifecycle.test.ts
 yarn vitest run --project server tests/server/engine-pool-connection.test.ts
-# 资金费率只读池：接线（8 路、退役、关闭）与逐读借用
+# 两池的凭据退役与关闭接线、资金费率只读池（8 路）与逐读借用
 yarn vitest run --project server tests/server/funding-read-pool.test.ts
 yarn vitest run --project unit tests/unit/funding-reads.test.ts
 ```
@@ -80,7 +86,7 @@ yarn vitest run --project unit tests/unit/funding-reads.test.ts
 origin / CONNECT proxy，使用固定假凭据和测试 CA。CA 只通过子进程 NODE_EXTRA_CA_CERTS
 加载，未设置 NODE_TLS_REJECT_UNAUTHORIZED=0。私钥为公开测试 fixture，绝不能用于部署。
 
-要重新保存候选证据，可在最后一个命令前设置
+要重新保存候选证据，可在 `engine-pool-connection.test.ts` 那条命令前设置
 `ENGINE_POOL_TEST_EVIDENCE=/tmp/engine-pool-local.json`。文件仅包含合成请求的耗时、
 socket/队列/FD/RSS 采样；不含真实账户资料。已保存的结果见
 [本机候选证据](validation/engine-signed-pool-local-2026-10-16.json)。
