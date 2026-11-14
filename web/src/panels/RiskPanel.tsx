@@ -7,6 +7,7 @@ import { riskMeasurements } from '../lib/riskSources';
 import { useTrackedAddress } from './trackedAddress';
 import { useStrategySlices } from '../api/sliceQueries';
 
+const IDENTITY_REREAD_MS = 30_000;
 const tones: Record<RiskStatus, string> = { CRITICAL: 'text-negative', WARNING: 'text-warning', UNKNOWN: 'text-ink-400', OK: 'text-positive', PAUSED: 'text-ink-500' };
 const featured = ['gate.equity_usd', 'gate.upnl_usd', 'gate.loss_equity_ratio', 'boros.equity_usd', 'boros.rate_mtm_usd',
   'boros.mtm_loss_equity_ratio', 'hedge.perp_net_eth', 'hedge.perp_net_btc', 'hedge.residual_equity_ratio',
@@ -28,14 +29,18 @@ export function RiskPanel() {
     pool: 'account' };
   const supplement = useRiskEvidence(scope);
   // The server mints a new identity per process, so after a restart every read carries
-  // an id the once-fetched credentials do not: re-read it, retrying a failed read every 30 s.
+  // an id the once-fetched credentials do not: re-read it, retrying a failed read at most every 30 s.
   const servedId = [account, positions].map(q => readEvidence(q.data)?.credentialId).find(id => id && id !== scope.credentialId);
-  const reread = useRef({ at: -Infinity, from: '' });
+  const lastReread = useRef(-Infinity);
   useEffect(() => {
-    if (!servedId || !credentials.data || credentials.isFetching || Date.now() - reread.current.at < 30_000) return;
-    reread.current = { at: Date.now(), from: scope.credentialId };
+    if (!servedId || credentials.isFetching || Date.now() - lastReread.current < IDENTITY_REREAD_MS) return;
+    lastReread.current = Date.now();
     void credentials.refetch();
   });
+  // The Gate user is the account that survives a restart; only read under the current identity counts.
+  const rawUser = (account.data as { userId?: unknown } | undefined)?.userId;
+  const gateUser = readEvidence(account.data)?.credentialId === scope.credentialId && scope.credentialId
+    && (typeof rawUser === 'string' || typeof rawUser === 'number') && String(rawUser).trim() ? String(rawUser).trim() : null;
   const deals = useActiveDeals();
   const orders = useOpenOrders();
   const alerts = useAlerts();
@@ -61,11 +66,20 @@ export function RiskPanel() {
   const opportunities = useOpportunities({ sizeBy: 'notional', sizeUsd: actualSize, borosEntry: 'market', entryMode: 'both-market', exitMode: 'roll' },
     shown && preliminary.days !== null && preliminary.days < 14 && actualSize > 0 && Boolean(supplement.data?.baseline && scopeKey(supplement.data.scope) === scopeKey(scope)));
   const adapted = riskMeasurements(scope, { ...inputs, opportunities }, now);
-  const local = useRef<{ key: string; state: RiskState; history: Record<string, MetricEvidence> }>({ key: '', state: {}, history: {} });
+  const local = useRef<{ key: string; subject: string; user: string | null; state: RiskState; history: Record<string, MetricEvidence> }>(
+    { key: '', subject: '', user: null, state: {}, history: {} });
   const key = scopeKey(scope);
-  // A restart re-read keeps known severity until verified recovery; values from the old identity are dropped.
-  if (local.current.key !== key) local.current = { key, history: {},
-    state: scopeKey({ ...scope, credentialId: reread.current.from }) === local.current.key ? local.current.state : {} };
+  const subject = scopeKey({ ...scope, credentialId: '' });
+  // A new identity on the same wallet keeps known severity until a different Gate user is proven;
+  // values read under the old identity are always dropped.
+  if (local.current.key !== key) {
+    const same = local.current.subject === subject;
+    local.current = { key, subject, user: same ? local.current.user : null, state: same ? local.current.state : {}, history: {} };
+  }
+  if (gateUser) {
+    if (local.current.user && local.current.user !== gateUser) local.current.state = {};
+    local.current.user = gateUser;
+  }
   for (const [id, metric] of Object.entries(adapted.metrics)) {
     if (!validateEvidence(id, metric, scope, now)) local.current.history[id] = metric;
     else if (local.current.history[id]) adapted.metrics[id] = { ...metric, historicalValue: local.current.history[id].value };
