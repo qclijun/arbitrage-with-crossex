@@ -13,7 +13,7 @@ import { useFundingSubmissions } from './FundingSubmissions';
 import { decimalSign, MANUAL_OFF_TEXT, micro } from './labels';
 import { DEFAULT_NOTIONAL_USD, leverageFor, quantityFor, TIMEOUT_RANGE, type OrderDraft } from './orderDraft';
 import { PreviewSummary, warningText } from './PreviewSummary';
-import { useFundingOrder } from './useFundingOrder';
+import { useFundingOrder, type OrderStage } from './useFundingOrder';
 
 const input = 'input num h-[26px] w-full !px-2 !py-0 text-[11px]';
 
@@ -67,6 +67,17 @@ type FormProps = {
  * this form never decides admission. An intent sent for this pair is shown, by
  * its id, in place of a new draft (ticket 14).
  */
+/** The line beside Hold to open: why the preview cannot be held, or how long it can. */
+function holdStatus(stage: OrderStage, o: { invalid: boolean; blocked: boolean; expired: boolean; clock: number }): string {
+  if (stage.kind === 'preview' && stage.stale) {
+    if (o.invalid) return 'Fix the inputs to preview again.';
+    if (o.blocked) return 'Previews resume once unblocked.';
+    return stage.error ? 'Retrying shortly.' : 'Inputs changed — recalculating…';
+  }
+  if (o.expired) return 'Preview expired — preview again.';
+  return stage.kind === 'preview' ? `Valid for ${Math.max(0, Math.ceil((stage.deadline - o.clock) / 1000))} s.` : '';
+}
+
 export function FundingOrderForm({ row, days, snapshotId, admissionOpen, holdMs, acceptTimeoutMs, now = Date.now }: FormProps) {
   const { t } = useTranslation();
   const submissions = useFundingSubmissions();
@@ -165,12 +176,12 @@ export function FundingOrderForm({ row, days, snapshotId, admissionOpen, holdMs,
               </TipLabel>
             )}
             <div className="flex items-center gap-3">
-              <HoldToConfirmButton onConfirm={() => void order.confirm()} onHoldChange={order.hold} disabled={!canHold} holdMs={holdMs}
+              <HoldToConfirmButton onConfirm={() => void order.confirm()} onHoldChange={order.setHolding} disabled={!canHold} holdMs={holdMs}
                 confirmKey={preview.previewId ?? undefined}>
                 Hold to open
               </HoldToConfirmButton>
               <p className={micro}>
-                {stale ? (needs.length ? 'Fix the inputs to preview again.' : 'Inputs changed — recalculating…') : order.expired ? 'Preview expired — preview again.' : stage.kind === 'preview' ? `Valid for ${Math.max(0, Math.ceil((stage.deadline - order.clock) / 1000))} s.` : ''}
+                {holdStatus(stage, { invalid: needs.length > 0, blocked: !!blocked, expired: order.expired, clock: order.clock })}
               </p>
             </div>
           </>

@@ -2,11 +2,12 @@
  * The opportunity order flow (ticket 13) over ticket 12's protocol: draft →
  * preview (valid until the server's expiresAt) → confirm → accept. A shown
  * preview re-previews in the background every REFRESH_MS; an edit marks it
- * stale (not holdable) and re-previews once typing pauses. A refusal that
- * carries a new preview replaces it and must be confirmed again. The
- * acceptance is recorded durably before its one send (ticket 14); a lost or 5xx answer is handed to
- * the page's submissions, which look it up by id. Nothing is retried or
- * re-created from here, and nothing here decides admission; the server does.
+ * stale (not holdable) and re-previews once typing pauses, retrying a failed
+ * re-preview every REFRESH_MS. A refusal that carries a new preview replaces
+ * it and must be confirmed again. The acceptance is recorded durably before
+ * its one send (ticket 14); a lost or 5xx answer is handed to the page's
+ * submissions, which look it up by id. No acceptance is retried or re-created
+ * from here, and nothing here decides admission; the server does.
  */
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -56,6 +57,10 @@ const EDIT_DEBOUNCE_MS = 500;
 const definitive = (err: unknown): err is ApiError =>
   err instanceof ApiError && err.httpStatus !== undefined && err.httpStatus >= 400 && err.httpStatus < 500 && err.label !== 'intent-conflict';
 
+/** Shown numbers no longer match the inputs: keep them on screen, not holdable, until re-previewed. */
+const markStale = (s: OrderStage): OrderStage => (s.kind === 'preview' ? { ...s, stale: true, notice: undefined, error: undefined }
+  : s.kind === 'previewing' || s.kind === 'draft' ? { kind: 'draft' } : s);
+
 export function useFundingOrder(opts: {
   row: BoardRow; days: HistoryDays; snapshotId: string; now: () => number; acceptTimeoutMs?: number;
   /** Live-read defaults; each fills its field once, while still blank and untouched. */
@@ -83,7 +88,7 @@ export function useFundingOrder(opts: {
   // A preview names its snapshot: a new snapshot makes it stale, though the draft stays.
   useEffect(() => {
     seq.current += 1;
-    setStage((s) => (s.kind === 'preview' ? { ...s, stale: true } : s.kind === 'previewing' ? { kind: 'draft' } : s));
+    setStage(markStale);
   }, [snapshotId]);
 
   const sQuantity = suggested?.quantity;
@@ -107,8 +112,7 @@ export function useFundingOrder(opts: {
     seq.current += 1;
     touched.current.add(field);
     setDraft((d) => ({ ...d, ...(!touched.current.has('entryFloorBp') ? { entryFloorBp: '' } : {}), [field]: value }));
-    setStage((s) => (s.kind === 'preview' ? { ...s, stale: true, notice: undefined, error: undefined }
-      : s.kind === 'previewing' || s.kind === 'draft' ? { kind: 'draft' } : s));
+    setStage(markStale);
   }, []);
 
   const show = (preview: FundingPreview, sentAt: number, notice?: string) => {
@@ -137,20 +141,22 @@ export function useFundingOrder(opts: {
   const refresh = useRef(requestPreview);
   refresh.current = requestPreview;
 
-  // Runs while stale too, so a re-preview that failed after an edit is retried.
-  const shown = stage.kind === 'preview';
+  const fresh = stage.kind === 'preview' && !stage.stale;
   useEffect(() => {
-    if (!shown) return;
+    if (!fresh) return;
     const t = setInterval(() => { if (!holding.current) void refresh.current(); }, REFRESH_MS);
     return () => clearInterval(t);
-  }, [shown]);
+  }, [fresh]);
 
-  const stale = stage.kind === 'preview' && stage.stale;
+  // A stale preview re-previews once typing pauses; a failed attempt (a new stage object
+  // carrying the error) is retried after REFRESH_MS; an unblocked page re-arms it too.
+  const staleStage = stage.kind === 'preview' && stage.stale ? stage : null;
+  const stale = staleStage !== null;
   useEffect(() => {
-    if (!stale) return;
-    const t = setTimeout(() => void refresh.current(), EDIT_DEBOUNCE_MS);
+    if (!staleStage) return;
+    const t = setTimeout(() => void refresh.current(), staleStage.error ? REFRESH_MS : EDIT_DEBOUNCE_MS);
     return () => clearTimeout(t);
-  }, [stale, draft, snapshotId]);
+  }, [staleStage, draft, snapshotId, locked]);
 
   const confirm = async () => {
     const previewId = stage.kind === 'preview' ? stage.preview.previewId : null;
@@ -194,6 +200,6 @@ export function useFundingOrder(opts: {
   };
 
   const expired = (stage.kind === 'preview' || stage.kind === 'sending') && clock >= stage.deadline;
-  const hold = useCallback((on: boolean) => { holding.current = on; }, []);
-  return { draft, errors, edit, stage, locked, expired, stale, clock, requestPreview, confirm, hold };
+  const setHolding = useCallback((on: boolean) => { holding.current = on; }, []);
+  return { draft, errors, edit, stage, locked, expired, stale, clock, requestPreview, confirm, setHolding };
 }
