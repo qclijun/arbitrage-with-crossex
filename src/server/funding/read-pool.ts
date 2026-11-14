@@ -1,0 +1,20 @@
+/**
+ * The funding preview/acceptance reads' own keep-alive signed pool: a second EngineTransport
+ * instance, apart from the engine's (docs/ENGINE-SIGNED-POOL.md). A preview issues 7 signed
+ * reads at once and re-reads every 10 s; without the pool each paid a fresh CONNECT+TLS.
+ * The server retires it on credential commit (`transport.invalidate()`) and closes it on
+ * shutdown (`transport.close()`). Kept out of reads.ts, which the web build type-checks.
+ */
+import type { AxiosProxyConfig } from 'axios';
+import type { Clients } from '../../core/clients';
+import { EngineTransport } from '../../core/engine-transport';
+import { gateFundingReads, type FundingReads } from './reads';
+
+export const FUNDING_READ_SOCKETS = 8;
+
+export function createFundingReadPool(getClients: () => Clients, getProxy: () => AxiosProxyConfig | undefined):
+  { reads: FundingReads; transport: EngineTransport } {
+  const transport = new EngineTransport(getClients, getProxy);
+  transport.configure({ maxSockets: FUNDING_READ_SOCKETS });
+  return { reads: gateFundingReads(getClients, (fn) => transport.use(fn)), transport };
+}

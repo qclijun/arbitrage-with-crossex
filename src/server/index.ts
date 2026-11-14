@@ -27,7 +27,7 @@ import { createFundingServices } from './funding/services';
 import { openFundingHistoryStore } from './funding/history-store';
 import { openBookSampling } from './funding/book-samples';
 import { warmLighterMarkets } from '../core/estimate/books';
-import { gateFundingReads } from './funding/reads';
+import { createFundingReadPool } from './funding/read-pool';
 import { readBorosAgentConfig } from './borosAgent';
 import { makeBorosApiOrderClient } from '../core/boros/borosApi';
 import type { BorosOrderClient } from '../core/boros/orders';
@@ -98,10 +98,8 @@ const clientsRef: { current: Clients | null } = {
 const getClients = () => requireClients(clientsRef.current);
 // Off unless engine-config.json signedPool is enabled (configured once at boot below).
 const engineTransport = new EngineTransport(getClients, gateProxy);
-// The funding preview/acceptance reads' own keep-alive pool, apart from the engine's: a preview
-// issues 7 signed reads at once and re-reads every 10 s (docs/ENGINE-SIGNED-POOL.md).
-const fundingReadTransport = new EngineTransport(getClients, gateProxy);
-fundingReadTransport.configure({ maxSockets: 8 });
+// The funding preview/acceptance reads' own keep-alive pool, apart from the engine's.
+const fundingReadPool = createFundingReadPool(getClients, gateProxy);
 
 // Stamp the version onto every Boros API request, and mark this user "active" when credentials are
 // already configured. The credentials route flips active:true on a later
@@ -306,7 +304,7 @@ const appDeps = {
   engine,
   opportunities: fundingServices.opportunities,
   funding: { ...fundingServices.funding, bookSamples: bookSampling?.store,
-    reads: gateFundingReads(getClients, (fn) => fundingReadTransport.use(fn)) },
+    reads: fundingReadPool.reads },
   // UPDATE_CHECK=0 lets an install opt out of the GitHub read entirely.
   install: readInstallInfo(repoRoot),
   updateCheck: { current: readLocalVersion(repoRoot), disabled: process.env.UPDATE_CHECK === '0' },
@@ -333,7 +331,7 @@ const appDeps = {
     hardenConfigDir,
     setClients: (clients: Clients) => {
       engineTransport.invalidate();
-      fundingReadTransport.invalidate();
+      fundingReadPool.transport.invalidate();
       clientsRef.current = clients;
     },
   },
@@ -347,7 +345,7 @@ app.addHook('onClose', async () => {
   fundingHistoryStore.close();
   bookSampling?.stop();
   await engineTransport.close();
-  await fundingReadTransport.close();
+  await fundingReadPool.transport.close();
   await loopDeps?.observation?.close();
 });
 

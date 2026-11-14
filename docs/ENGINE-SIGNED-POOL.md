@@ -1,18 +1,21 @@
 # 引擎专用签名连接池
 
-工单 08 提供可选择、有界且可退役的引擎传输。默认关闭，当前生产入口不会读取
+工单 08 提供可选择、有界且可退役的引擎传输。本节与下文的启用门槛针对引擎池（资金费率只读池是
+例外，见“范围与选择”）。引擎池默认关闭，当前生产入口不会读取
 环境变量来开启它；07 真实基线以及最终组合验收尚未通过（06 RSS 准入已于 2026-10-23 复测通过）。
 后续 10 号票须完成对照、记录最终连接数并接入受控启用，不能以本票离线通过启用。
 本票没有部署、重启、访问真实账户或执行交易。
 
 ## 范围与选择
 
-`EngineTransport` 只由服务器的引擎 `gateVenue` 使用；每次 Venue 操作借用一个
+引擎的 `EngineTransport` 实例只由服务器的引擎 `gateVenue` 使用；每次 Venue 操作借用一个
 固定客户端，覆盖订单查询、创建及随后的确认、取消，以及原标识探测/历史扫描。
 UI、其他签名消费者、Spot/Futures、候选凭据验证、unsigned CrossEx 与公开盘口
 继续沿用原客户端/已有盘口池。唯一例外是资金费率预览/接受的只读证据
-（`src/server/funding/reads.ts`）：服务器为它另建一个 `EngineTransport` 实例
-（`fundingReadTransport`，与引擎池互不共享），启动时显式 `configure({maxSockets: 8})`。
+（`src/server/funding/reads.ts`）：服务器经 `createFundingReadPool()`
+（`src/server/funding/read-pool.ts`）另建一个 `EngineTransport` 实例，与引擎池互不共享，
+启动时显式 `configure({maxSockets: 8})`。签名连接总上限因此是引擎池 N 加此池 8；
+两池各有 `stats()`，没有合计。
 它不受下文"默认关闭""候选起点为 1"的约束——那两条针对串行的引擎写者；预览每次
 真实并发 7 个签名读取并每 10 秒重读，原客户端每次都要重新 CONNECT+TLS（经 GATE_PROXY
 约 1 秒，2026-11-15 实测 9 路读取 3.6–4.5 s → 约 0.2 s），8 由此而来（2026-11-15 用户批准）。
@@ -23,7 +26,7 @@ UI、其他签名消费者、Spot/Futures、候选凭据验证、unsigned CrossE
 
 内部选择接口是 `owner.configure({maxSockets: N})`；`configure(null)` 独立关闭池化。
 必须显式给出整数上限 1..16；没有隐含默认值，不自动扩池。这个范围只是实现硬边界，
-不是已验收的生产参数。该接口供已批准的离线测试和后续受控接线使用，不新增 HTTP
+不是已验收的生产参数。该接口供已批准的离线测试、后续受控接线及上述资金费率只读池使用，不新增 HTTP
 交易写者或未验收的环境开关。
 
 每个池同时限制 maxSockets、maxTotalSockets、maxFreeSockets，采用 keepAlive/lifo，
@@ -68,6 +71,9 @@ session 的连接/队列/在途计数，并显式列出退役数与各池上限�
 yarn typecheck
 yarn vitest run --project server tests/server/engine-signed-pool.test.ts tests/server/engine-pool-lifecycle.test.ts
 yarn vitest run --project server tests/server/engine-pool-connection.test.ts
+# 资金费率只读池：接线（8 路、退役、关闭）与逐读借用
+yarn vitest run --project server tests/server/funding-read-pool.test.ts
+yarn vitest run --project unit tests/unit/funding-reads.test.ts
 ```
 
 本机连接测试需允许回环 listen 和测试子进程；全部目标为 127.0.0.1 的合成 TLS
@@ -91,7 +97,7 @@ socket/队列/FD/RSS 采样；不含真实账户资料。已保存的结果见
 
 这些每配置仅 16 个合成只读样本，没有三组交替和逐组 100 个成功样本；RSS 为短时
 采样高水位，FD 包含 Node/测试运行时，不是稳态增量或连接 FD 的独立归因。
-不能据此宣称生产 p95 改善、资源门禁通过、经济暴露下降或可以启用。
+不能据此宣称引擎池的生产 p95 改善、资源门禁通过、经济暴露下降或可以启用。
 
 引擎入口测试使用临时文件 SQLite 和现有 VirtualClock；行情可控，签名调用走真实
 SDK 与 nock 外部边界，验证写前 PENDING、每 tick 最多一次写、数量不重复追补，

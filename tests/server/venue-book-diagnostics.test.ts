@@ -102,6 +102,79 @@ describe('safe public book failure diagnostics', () => {
     expect(urls.at(-1)).toContain('market_id=7');
   });
 
+  it('a failed warm-up lets a waiting LIGHTER lookup run its own discovery', async () => {
+    vi.stubEnv('GATE_PROXY', '');
+    const urls: string[] = [];
+    let lists = 0;
+    axios.defaults.adapter = async (config) => {
+      urls.push(config.url!);
+      if (config.url!.endsWith('/orderBooks') && ++lists === 1) throw new AxiosError('down', 'ECONNRESET', config);
+      const data = config.url!.endsWith('/orderBooks')
+        ? { order_books: [{ symbol: 'FAILX', market_id: 9, market_type: 'perp', status: 'active' }] }
+        : {};
+      return { data, status: 200, statusText: 'OK', headers: {}, config };
+    };
+    const warm = warmLighterMarkets().catch(() => 'failed');
+    const book = await fetchVenueBookWithDiagnostics('LIGHTER', 'FAILX', 'USDC');
+    expect(await warm).toBe('failed');
+    expect(book.failure?.stage).toBe('book');
+    expect(urls.filter((u) => u.endsWith('/orderBooks'))).toHaveLength(2);
+    expect(urls.at(-1)).toContain('market_id=9');
+  });
+
+  it('a LIGHTER lookup waiting on a stalled warm-up still ends at its own 2.5 s budget', async () => {
+    vi.stubEnv('GATE_PROXY', '');
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    let release!: () => void;
+    const stalled = new Promise<void>((resolve) => { release = resolve; });
+    axios.defaults.adapter = async (config) => {
+      await stalled;
+      return { data: { order_books: [] }, status: 200, statusText: 'OK', headers: {}, config };
+    };
+    try {
+      const warm = warmLighterMarkets().catch(() => 0);
+      const book = fetchVenueBookWithDiagnostics('LIGHTER', 'STALLX', 'USDC');
+      await vi.advanceTimersByTimeAsync(2500);
+      expect((await book).failure).toMatchObject({ category: 'timeout', stage: 'discovery' });
+      release();
+      await warm;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a finished warm-up does not clear the marker of a later one', async () => {
+    vi.stubEnv('GATE_PROXY', '');
+    const urls: string[] = [];
+    const gates: Array<() => void> = [];
+    axios.defaults.adapter = async (config) => {
+      urls.push(config.url!);
+      let data = {};
+      if (config.url!.endsWith('/orderBooks')) {
+        const nth = gates.length;
+        await new Promise<void>((resolve) => gates.push(resolve));
+        // Only the second list knows OTHERX, so the first warm-up cannot satisfy the lookup.
+        data = { order_books: nth === 0 ? [] : [{ symbol: 'OTHERX', market_id: 3, market_type: 'perp', status: 'active' }] };
+      }
+      return { data, status: 200, statusText: 'OK', headers: {}, config };
+    };
+    const first = warmLighterMarkets();
+    const second = warmLighterMarkets();
+    await vi.waitFor(() => expect(gates).toHaveLength(2));
+    gates[0]();
+    await first;
+    await new Promise((r) => setTimeout(r, 0)); // let the first warm-up's cleanup run
+    // The second warm-up is still in flight: a cold lookup must wait on it, not download the list itself.
+    const book = fetchVenueBookWithDiagnostics('LIGHTER', 'OTHERX', 'USDC');
+    await new Promise((r) => setTimeout(r, 20));
+    const listsWhileWaiting = urls.filter((u) => u.endsWith('/orderBooks')).length;
+    gates.forEach((open) => open());
+    await second;
+    expect(listsWhileWaiting).toBe(2);
+    expect((await book).failure?.stage).toBe('book');
+    expect(urls.filter((u) => u.endsWith('/orderBooks'))).toHaveLength(2);
+  });
+
   it('preserves valid normalized books with no failure evidence', async () => {
     axios.defaults.adapter = async (config) => ({ data: { levels: [[{ px: '100', sz: '2' }], [{ px: '101', sz: '3' }]] }, status: 200, statusText: 'OK', headers: {}, config });
     const result = await fetchVenueBookWithDiagnostics('HYPERLIQUID', 'HYPE', 'USDC');

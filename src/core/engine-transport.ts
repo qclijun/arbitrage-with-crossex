@@ -1,4 +1,5 @@
-/** Engine-only signed transport. Selection is explicit; no production enablement here. */
+/** Signed keep-alive transport: the engine's, and a separate instance for the funding reads
+ * (src/server/funding/read-pool.ts). Selection is explicit; no production enablement here. */
 import https from 'node:https';
 import axios, { type AxiosInstance, type AxiosProxyConfig } from 'axios';
 import { HttpsProxyAgent } from 'https-proxy-agent';

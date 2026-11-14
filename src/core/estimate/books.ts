@@ -323,7 +323,11 @@ export function warmLighterMarkets(timeoutMs = 15_000): Promise<number> {
     for (const [base, id] of ids) marketIdCache.set(`LIGHTER:${base}`, id);
     return ids.size;
   })();
-  lighterWarming = warm.then(() => undefined, () => undefined).finally(() => { lighterWarming = null; });
+  // Clear only our own marker: a later warm-up may have replaced it.
+  const marker: Promise<void> = warm.then(() => undefined, () => undefined).finally(() => {
+    if (lighterWarming === marker) lighterWarming = null;
+  });
+  lighterWarming = marker;
   return warm;
 }
 
