@@ -222,9 +222,15 @@ describe('lighterMarketId', () => {
     expect(lighterMarketId({}, 'ETH')).toBeNull();
   });
 
-  it('lists every active perp once, first valid row per base', () => {
-    const dup = { order_books: [...list.order_books, { symbol: 'ETH', market_id: 77, market_type: 'perp', status: 'active' }] };
+  it('lists every active perp once; the first active perp row per base decides', () => {
+    const dup = { order_books: [
+      ...list.order_books,
+      { symbol: 'ETH', market_id: 77, market_type: 'perp', status: 'active' },
+      { symbol: 'BAD', market_id: 'x', market_type: 'perp', status: 'active' },
+      { symbol: 'BAD', market_id: 5, market_type: 'perp', status: 'active' },
+    ] };
     expect([...lighterMarketIds(dup)]).toEqual([['ETH', '0'], ['BTC', '1']]);
+    expect(lighterMarketId(dup, 'BAD')).toBeNull();
   });
 });
 

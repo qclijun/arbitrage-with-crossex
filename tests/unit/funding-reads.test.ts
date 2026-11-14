@@ -1,6 +1,5 @@
 /** The Gate read port behind funding previews (ticket 12): reads only. */
-import type { AxiosInstance } from 'axios';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { Clients } from '../../src/core/clients';
 import { gateFundingReads } from '../../src/server/funding/reads';
 
@@ -32,28 +31,17 @@ describe('gateFundingReads', () => {
     expect(pages).toHaveLength(10);
   });
 
-  it('reads through one keep-alive pool per credential set, not the shared client', async () => {
-    vi.stubEnv('GATE_PROXY', '');
-    try {
-      const made: AxiosInstance[] = [];
-      const credentials = () => ({
-        api: { basePath: 'https://api.gateio.ws/api/v4' },
-        crossEx: { getCrossexAccount: async () => ({ body: 'shared' }) },
-        engineClient: (http: AxiosInstance) => { made.push(http); return { getCrossexAccount: async () => ({ body: 'pooled' }) }; },
-      }) as unknown as Clients;
-      let clients = credentials();
-      const reads = gateFundingReads(() => clients);
-      expect(await reads.account()).toBe('pooled');
-      expect(await reads.account()).toBe('pooled');
-      expect(made).toHaveLength(1);
-      const { proxy, maxRedirects, httpsAgent } = made[0].defaults;
-      expect({ proxy, maxRedirects, keepAlive: httpsAgent.keepAlive, maxSockets: httpsAgent.maxSockets })
-        .toEqual({ proxy: false, maxRedirects: 0, keepAlive: true, maxSockets: 8 });
-      clients = credentials(); // swapped keys get their own pool
-      await reads.account();
-      expect(made).toHaveLength(2);
-    } finally {
-      vi.unstubAllEnvs();
-    }
+  it('leases the signed client through the given transport for every read, history as one lease', async () => {
+    const leases: string[] = [];
+    const pooled = {
+      getCrossexAccount: async () => ({ body: 'acct' }),
+      listCrossexHistoryOrders: async ({ page }: { page: number }) => ({ body: page === 1 ? Array(100).fill({}) : [{}] }),
+    };
+    const shared = { getCrossexAccount: async () => ({ body: 'shared' }) };
+    const reads = gateFundingReads(() => ({ crossEx: shared }) as unknown as Clients,
+      async (fn) => { leases.push('lease'); return fn(pooled as never); });
+    expect(await reads.account()).toBe('acct');
+    expect(await reads.historyOrders()).toHaveLength(101);
+    expect(leases).toHaveLength(2);
   });
 });

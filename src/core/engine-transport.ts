@@ -16,27 +16,6 @@ export function engineProxyRoute(proxy?: AxiosProxyConfig, endpoint = 'https://a
   return `${proxy.protocol}://${host}:${proxy.port}`;
 }
 
-/** A signed CrossEx client on its own bounded keep-alive pool: TLS only, no redirects, no
- * fallback. Engine sessions and the funding preview reads each build one; the caller owns `agent`. */
-export function keepAliveCrossEx(clients: Clients, route: string | undefined, maxSockets: number): { agent: https.Agent; client: CrossExApi } {
-  if (new URL(clients.api.basePath).protocol !== 'https:') throw new Error('Engine signed endpoint requires TLS');
-  const options = { keepAlive: true, maxSockets, maxTotalSockets: maxSockets,
-    maxFreeSockets: maxSockets, scheduling: 'lifo' as const, timeout: 30_000 };
-  if (route && !['http:', 'https:'].includes(new URL(route).protocol)) {
-    throw new Error('Unsupported engine proxy protocol');
-  }
-  const agent = route ? new HttpsProxyAgent(route, options) : new https.Agent(options);
-  try {
-    if (!clients.engineClient) throw new Error('Engine transport factory unavailable');
-    return { agent, client: clients.engineClient(axios.create({
-      // Same SDK timeout; coverage of queue/CONNECT/TLS is not an E2E guarantee.
-      timeout: GATE_HTTP_TIMEOUT_MS, proxy: false, httpsAgent: agent,
-      // A signed redirect must not send KEY/SIGN to another origin.
-      maxRedirects: 0,
-    })) };
-  } catch (err) { agent.destroy(); throw err; }
-}
-
 class Session {
   private readonly agent: https.Agent;
   private readonly client: CrossExApi;
@@ -46,9 +25,22 @@ class Session {
   readonly closed = new Promise<void>(resolve => { this.resolveClosed = resolve; });
 
   constructor(readonly clients: Clients, readonly route: string | undefined, readonly maxSockets: number) {
-    const pool = keepAliveCrossEx(clients, route, maxSockets);
-    this.agent = pool.agent;
-    this.client = pool.client;
+    if (new URL(clients.api.basePath).protocol !== 'https:') throw new Error('Engine signed endpoint requires TLS');
+    const options = { keepAlive: true, maxSockets, maxTotalSockets: maxSockets,
+      maxFreeSockets: maxSockets, scheduling: 'lifo' as const, timeout: 30_000 };
+    if (route && !['http:', 'https:'].includes(new URL(route).protocol)) {
+      throw new Error('Unsupported engine proxy protocol');
+    }
+    this.agent = route ? new HttpsProxyAgent(route, options) : new https.Agent(options);
+    try {
+      if (!clients.engineClient) throw new Error('Engine transport factory unavailable');
+      this.client = clients.engineClient(axios.create({
+        // Same SDK timeout; coverage of queue/CONNECT/TLS is not an E2E guarantee.
+        timeout: GATE_HTTP_TIMEOUT_MS, proxy: false, httpsAgent: this.agent,
+        // A signed redirect must not send KEY/SIGN to another origin.
+        maxRedirects: 0,
+      }));
+    } catch (err) { this.agent.destroy(); throw err; }
   }
 
   async use<T>(fn: (client: CrossExApi) => Promise<T>): Promise<T> {
@@ -80,7 +72,8 @@ class Session {
   }
 }
 
-/** Owns only engine sessions, never candidates/UI/Spot/Futures/public clients.
+/** Each instance owns one consumer's sessions: the engine's, or (a separate instance) the funding
+ * preview/acceptance reads'. Never candidates/UI/Spot/Futures/public clients.
  * One lease spans an entire Venue operation, including create's confirmation.
  * Retired sessions accept no new operations; already leased chains keep their account.
  */

@@ -158,15 +158,18 @@ export function lighterMarketId(json: unknown, base: string): string | null {
   return lighterMarketIds(json).get(base) ?? null;
 }
 
-/** Every active perp's market id by base; the first valid row per base wins. */
+/** Every active perp's market id by base. The first active perp row per base decides: one
+ * without a numeric id leaves that base out (no market), never falling through to a later row. */
 export function lighterMarketIds(json: unknown): Map<string, string> {
   const out = new Map<string, string>();
   const books = (json as { order_books?: unknown } | null)?.order_books;
   if (!Array.isArray(books)) return out;
+  const seen = new Set<string>();
   for (const b of books) {
     const o = b as { symbol?: unknown; market_type?: unknown; status?: unknown; market_id?: unknown };
-    if (typeof o.symbol !== 'string' || o.market_type !== 'perp' || o.status !== 'active' || typeof o.market_id !== 'number') continue;
-    if (!out.has(o.symbol)) out.set(o.symbol, String(o.market_id));
+    if (typeof o.symbol !== 'string' || o.market_type !== 'perp' || o.status !== 'active' || seen.has(o.symbol)) continue;
+    seen.add(o.symbol);
+    if (typeof o.market_id === 'number') out.set(o.symbol, String(o.market_id));
   }
   return out;
 }
@@ -305,14 +308,23 @@ export async function venueSizeMultiplier(exchange: string, base: string, quote:
   }
 }
 
+/** The boot warm-up while in flight: a cold LIGHTER discovery waits for it (within its own budget)
+ * instead of downloading the same large list alongside it. */
+let lighterWarming: Promise<void> | null = null;
+
 /** LIGHTER's market list is large: through a cold proxy tunnel it alone can outlast the 2.5 s book
  * budget, so a process's first LIGHTER book came back UNKNOWN. Boot reads it once, off the request
  * path and with a longer budget, filling every base's market id and warming the tunnel. */
-export async function warmLighterMarkets(timeoutMs = 15_000): Promise<number> {
-  const { data } = await axios.get(BOOK_SOURCES.LIGHTER.market!.url, { ...bookRequestOptions(), timeout: timeoutMs });
-  const ids = lighterMarketIds(data);
-  for (const [base, id] of ids) marketIdCache.set(`LIGHTER:${base}`, id);
-  return ids.size;
+export function warmLighterMarkets(timeoutMs = 15_000): Promise<number> {
+  const warm = (async () => {
+    const { data } = await axios.get(BOOK_SOURCES.LIGHTER.market!.url,
+      { ...bookRequestOptions(), timeout: timeoutMs, signal: AbortSignal.timeout(timeoutMs) });
+    const ids = lighterMarketIds(data);
+    for (const [base, id] of ids) marketIdCache.set(`LIGHTER:${base}`, id);
+    return ids.size;
+  })();
+  lighterWarming = warm.then(() => undefined, () => undefined).finally(() => { lighterWarming = null; });
+  return warm;
 }
 
 /** Preserve the trading callers' book-or-null contract; do not retry failed reads. */
@@ -360,6 +372,13 @@ export async function fetchVenueBookWithDiagnostics(exchange: string, base: stri
     if (src.market) {
       const key = `${exchange.toUpperCase()}:${base}`;
       marketId = marketIdCache.get(key) ?? null;
+      if (marketId === null && lighterWarming && exchange.toUpperCase() === 'LIGHTER') {
+        stage = 'discovery';
+        const aborted = new Promise<void>((resolve) => controller.signal.addEventListener('abort', () => resolve(), { once: true }));
+        await Promise.race([lighterWarming, aborted]);
+        if (controller.signal.aborted) return fail('timeout', 'ERR_CANCELED');
+        marketId = marketIdCache.get(key) ?? null;
+      }
       if (marketId === null) {
         stage = 'discovery';
         const { data, status } = await axios.get(src.market.url, requestOptions);

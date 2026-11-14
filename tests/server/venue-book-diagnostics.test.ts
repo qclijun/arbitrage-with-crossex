@@ -80,6 +80,28 @@ describe('safe public book failure diagnostics', () => {
     expect(urls[1]).toContain('market_id=42');
   });
 
+  it('a cold LIGHTER discovery during the warm-up waits for it instead of fetching the list again', async () => {
+    vi.stubEnv('GATE_PROXY', '');
+    const urls: string[] = [];
+    let release!: () => void;
+    const listed = new Promise<void>((resolve) => { release = resolve; });
+    axios.defaults.adapter = async (config) => {
+      urls.push(config.url!);
+      if (config.url!.endsWith('/orderBooks')) await listed;
+      const data = config.url!.endsWith('/orderBooks')
+        ? { order_books: [{ symbol: 'WAITX', market_id: 7, market_type: 'perp', status: 'active' }] }
+        : {};
+      return { data, status: 200, statusText: 'OK', headers: {}, config };
+    };
+    const warm = warmLighterMarkets();
+    const book = fetchVenueBookWithDiagnostics('LIGHTER', 'WAITX', 'USDC');
+    setTimeout(release, 50);
+    await warm;
+    expect((await book).failure?.stage).toBe('book');
+    expect(urls.filter((u) => u.endsWith('/orderBooks'))).toHaveLength(1);
+    expect(urls.at(-1)).toContain('market_id=7');
+  });
+
   it('preserves valid normalized books with no failure evidence', async () => {
     axios.defaults.adapter = async (config) => ({ data: { levels: [[{ px: '100', sz: '2' }], [{ px: '101', sz: '3' }]] }, status: 200, statusText: 'OK', headers: {}, config });
     const result = await fetchVenueBookWithDiagnostics('HYPERLIQUID', 'HYPE', 'USDC');

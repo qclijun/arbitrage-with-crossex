@@ -11,10 +11,14 @@
 固定客户端，覆盖订单查询、创建及随后的确认、取消，以及原标识探测/历史扫描。
 UI、其他签名消费者、Spot/Futures、候选凭据验证、unsigned CrossEx 与公开盘口
 继续沿用原客户端/已有盘口池。唯一例外是资金费率预览/接受的只读证据
-（`src/server/funding/reads.ts`）：它用同一 `keepAliveCrossEx()` 构建自己的池
-（8 个连接，按凭据与代理路由各一个，与引擎池互不共享），因为预览每 10 秒重读，
-原客户端每次签名读取都要重新 CONNECT+TLS（经 GATE_PROXY 约 1 秒）；只读、不重试，
-无法建池（非 TLS 端点、无工厂）时退回原客户端。SDK 的签名、时间戳、JSON/大整数/十进制处理及默认
+（`src/server/funding/reads.ts`）：服务器为它另建一个 `EngineTransport` 实例
+（`fundingReadTransport`，与引擎池互不共享），启动时显式 `configure({maxSockets: 8})`。
+它不受下文"默认关闭""候选起点为 1"的约束——那两条针对串行的引擎写者；预览每次
+真实并发 7 个签名读取并每 10 秒重读，原客户端每次都要重新 CONNECT+TLS（经 GATE_PROXY
+约 1 秒，2026-11-15 实测 9 路读取 3.6–4.5 s → 约 0.2 s），8 由此而来（2026-11-15 用户批准）。
+其余规则与引擎池相同：凭据提交时 `invalidate()` 退役、`onClose` 时 `close()`、`stats()`
+可查、路由含 basePath、只读且不重试，建池或路由失败时读取抛错（证据记 UNKNOWN），
+不退回原客户端。SDK 的签名、时间戳、JSON/大整数/十进制处理及默认
 `X-Gate-Size-Decimal`、`X-Gate-Channel-Id` 头仍由同一初始化函数设置。
 
 内部选择接口是 `owner.configure({maxSockets: N})`；`configure(null)` 独立关闭池化。

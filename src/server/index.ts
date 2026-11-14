@@ -27,6 +27,7 @@ import { createFundingServices } from './funding/services';
 import { openFundingHistoryStore } from './funding/history-store';
 import { openBookSampling } from './funding/book-samples';
 import { warmLighterMarkets } from '../core/estimate/books';
+import { gateFundingReads } from './funding/reads';
 import { readBorosAgentConfig } from './borosAgent';
 import { makeBorosApiOrderClient } from '../core/boros/borosApi';
 import type { BorosOrderClient } from '../core/boros/orders';
@@ -97,6 +98,10 @@ const clientsRef: { current: Clients | null } = {
 const getClients = () => requireClients(clientsRef.current);
 // Off unless engine-config.json signedPool is enabled (configured once at boot below).
 const engineTransport = new EngineTransport(getClients, gateProxy);
+// The funding preview/acceptance reads' own keep-alive pool, apart from the engine's: a preview
+// issues 7 signed reads at once and re-reads every 10 s (docs/ENGINE-SIGNED-POOL.md).
+const fundingReadTransport = new EngineTransport(getClients, gateProxy);
+fundingReadTransport.configure({ maxSockets: 8 });
 
 // Stamp the version onto every Boros API request, and mark this user "active" when credentials are
 // already configured. The credentials route flips active:true on a later
@@ -300,7 +305,8 @@ const appDeps = {
   authToken: readOrCreateApiToken(path.dirname(envPath)),
   engine,
   opportunities: fundingServices.opportunities,
-  funding: { ...fundingServices.funding, bookSamples: bookSampling?.store },
+  funding: { ...fundingServices.funding, bookSamples: bookSampling?.store,
+    reads: gateFundingReads(getClients, (fn) => fundingReadTransport.use(fn)) },
   // UPDATE_CHECK=0 lets an install opt out of the GitHub read entirely.
   install: readInstallInfo(repoRoot),
   updateCheck: { current: readLocalVersion(repoRoot), disabled: process.env.UPDATE_CHECK === '0' },
@@ -327,6 +333,7 @@ const appDeps = {
     hardenConfigDir,
     setClients: (clients: Clients) => {
       engineTransport.invalidate();
+      fundingReadTransport.invalidate();
       clientsRef.current = clients;
     },
   },
@@ -340,6 +347,7 @@ app.addHook('onClose', async () => {
   fundingHistoryStore.close();
   bookSampling?.stop();
   await engineTransport.close();
+  await fundingReadTransport.close();
   await loopDeps?.observation?.close();
 });
 
@@ -370,9 +378,10 @@ app
     // conflict (second instance) can never run venue mutations first.
     if (loopDeps && engine) engine.wake = startLoop(loopDeps).wake;
     fundingServices.start();
-    bookSampling?.start();
-    // Off the request path, so the first LIGHTER book a preview reads is not UNKNOWN.
+    // Off the request path, so the first LIGHTER book a preview reads is not UNKNOWN; started
+    // before the sampler, whose first LIGHTER read then waits for it instead of racing it.
     void warmLighterMarkets().catch((err) => console.warn(`LIGHTER market warm-up failed: ${(err as Error).message}`));
+    bookSampling?.start();
     void telegramLink.settled().then(() => telegramSync.start());
     const shown = host === '127.0.0.1' ? 'localhost' : host;
     console.log(`arb-tools server listening on http://${shown}:${port}`);
