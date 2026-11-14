@@ -13,7 +13,7 @@ Why: in 1.7.5 a held Boros single that covered only part of a perp unit turned t
 
 - Bind the server to `127.0.0.1`; preserve Host/Origin checks and mandatory `/api` token authentication. `buildApp` must fail without `authToken`.
 - The deal engine is the sole writer of state and venue mutations. Routes write intents and call `engine.wake()`; each tick makes at most one wire mutation.
-- SQLite is the system of record and its `EXCLUSIVE` lock is the single-instance guard. Keep `decide.ts` pure; IO belongs in `loop.ts`. Inspect live deals read-only via `GET /api/deals` (pair, orders, progress; header `x-arb-token` from `api-token`), since the running engine holds the lock.
+- SQLite is the system of record and its `EXCLUSIVE` lock is the single-instance guard. Keep `decide.ts` pure; IO belongs in `loop.ts`. Inspect live deals read-only via `GET /api/deals` (pair, orders, progress; header `x-arb-token` from `api-token`, which sits next to `.env`; server on `127.0.0.1:6688` unless `PORT` is set), since the running engine holds the lock.
 - Register orders before wire calls with deterministic client IDs. Resolve `unknown` outcomes (including 5xx) by probing; shrinking persisted quantities require alert and quarantine.
 - Recovery is the normal reconcile loop; do not add separate recovery state. Unknown venue order states render verbatim and are quarantined.
 - Money and quantities remain decimal strings. Credentials stay in `.env`; preserve owner-only permissions and `hardenConfigDir` behavior.
@@ -32,6 +32,7 @@ Why: in 1.7.5 a held Boros single that covered only part of a perp unit turned t
 ## Read when relevant
 
 - Before changing execution or recovery: read [MAKER-HEDGE](docs/MAKER-HEDGE.md).
+- Before changing risk evaluation, the Risk page, or `risk_monitor`: read [risk monitor contracts](docs/RISK-MONITOR-CONTRACTS.md).
 - When locating modules or changing engine, venue clients, API security, credentials, installers, or UI boundaries: read [architecture](docs/agents/architecture.md).
 - Before development setup, selecting tests, or preparing commits/PRs: read [development](docs/agents/development.md).
 - Before preparing or publishing a release: read [release workflow](docs/agents/release.md).

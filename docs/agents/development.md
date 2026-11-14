@@ -63,6 +63,9 @@ Use Vitest and name tests `*.test.ts` or, for web tests, `*.test.tsx`. Add or up
 `tests/live/guards.ts`), self-skips otherwise, and must never be part of routine
 verification. `yarn live:cleanup` sweeps orphaned `lt<runId>_…` test orders after a crashed
 run.
+
+A new test must fail with the fix removed, and a panel test asserts only states the App can reach: check its mount gating (e.g. `setupNeeded` in `App.tsx`) before testing a path the panel alone allows.
+
 ## Commits, Pull Requests, and Sensitive Data
 
-Recent commits use concise `chore: ...` subjects, descriptive feature subjects, and release titles such as `Release 1.7.2: ...`; follow these patterns. PRs should explain the change, list verification commands, include screenshots for visible UI changes, and call out trading or credential implications. Never commit `.env` files, `api-token`, `data/`, SQLite files, or recorded live-account fixtures.
+Recent commits use concise `chore: ...` subjects, descriptive feature subjects, and release titles such as `Release 1.7.2: ...`; follow these patterns. Commit each fix round on its branch before `/code-review`, and review the next round against the last reviewed commit. PRs should explain the change, list verification commands, include screenshots for visible UI changes, and call out trading or credential implications. Never commit `.env` files, `api-token`, `data/`, SQLite files, or recorded live-account fixtures.
