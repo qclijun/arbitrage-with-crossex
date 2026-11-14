@@ -8,7 +8,7 @@ import { useTrackedAddress } from './trackedAddress';
 import { useStrategySlices } from '../api/sliceQueries';
 
 export const IDENTITY_REREAD_MS = 30_000;
-const tones: Record<RiskStatus, string> = { CRITICAL: 'text-negative', WARNING: 'text-warning', UNKNOWN: 'text-ink-400', OK: 'text-positive', PAUSED: 'text-ink-500' };
+const tones: Record<RiskStatus, string> = { CRITICAL: 'text-guava', WARNING: 'text-warning', UNKNOWN: 'text-ink-400', OK: 'text-grass', PAUSED: 'text-ink-500' };
 const featured = ['gate.equity_usd', 'gate.upnl_usd', 'gate.loss_equity_ratio', 'boros.equity_usd', 'boros.rate_mtm_usd',
   'boros.mtm_loss_equity_ratio', 'hedge.perp_net_eth', 'hedge.perp_net_btc', 'hedge.residual_equity_ratio',
   'hedge.funding_gap_ratio', 'hedge.funding_gap_usd', 'boros.settlement_net_24h_usd', 'boros.buffer_runway_days', 'rollover.days_to_maturity',

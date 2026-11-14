@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { RiskPanel } from './RiskPanel';
@@ -173,6 +173,12 @@ describe('rendered Risk / shared API evidence', () => {
     expect(check('monitor.heartbeat_age_s').querySelector('summary')).toHaveTextContent('UNKNOWN');
     expect(check('service.http_ok')).toHaveTextContent('Terminal HTTP availability');
     expect(check('boros.im_coverage')).toHaveTextContent('1.2500 ratio');
+  });
+  it('tones each severity badge with a color token the theme defines', () => {
+    mount();
+    const badge = (status: string) => within(screen.getByLabelText('Risk severity counts')).getByText(status);
+    const expected: Record<string, string> = { CRITICAL: 'text-guava', WARNING: 'text-warning', UNKNOWN: 'text-ink-400', OK: 'text-grass', PAUSED: 'text-ink-500' };
+    for (const [status, tone] of Object.entries(expected)) expect(badge(status)).toHaveClass(tone);
   });
   it('renders exact per-pool settlement amounts and their USD quote provenance', async () => {
     mount();
