@@ -78,4 +78,10 @@ describe('PreviewSummary headline rows', () => {
     expect(second).toMatch(/^Entry spread 12\.5 bp7-day median .*Entry spread floor \(bp\) 2\.5 bp$/);
     expect(second).not.toMatch(/Daily net funding/);
   });
+
+  it('shows the margin APR after daily net funding: 0.07 × 365 ÷ (166.67 + 100)', () => {
+    render(<PreviewSummary preview={fundingPreview()} />);
+    const [first] = rows();
+    expect(first).toMatch(/Daily net funding 0\.07 USDTMargin APR 9\.58%$/);
+  });
 });

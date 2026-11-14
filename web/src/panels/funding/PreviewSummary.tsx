@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { cmp, decimal, exact } from '../../../../src/core/funding/exact';
+import { add, cmp, decimal, div, exact, mul, sign } from '../../../../src/core/funding/exact';
 import type { FundingPreview } from '../../api/fundingIntents';
 import { TipLabel } from '../../components/Th';
 import { decimalSign, micro } from './labels';
@@ -39,6 +39,15 @@ function slowHedgeHint(preview: FundingPreview): string | null {
     + ` vs ${maker.medianMs} ms over ${fills(maker.samples)}); consider making ${legs[h].venue} the maker leg.`;
 }
 
+/** Daily net funding × 365 over both legs' margin, as a percent; null when any input is unknown. */
+function marginApr(c: FundingPreview['content']): string | null {
+  const daily = c.amounts.daily === null ? null : exact(c.amounts.daily);
+  const margins = [c.legs.short.margin, c.legs.long.margin].map((m) => (m == null ? null : exact(m)));
+  if (!daily || margins.some((m) => !m)) return null;
+  const margin = add(margins[0]!, margins[1]!);
+  return sign(margin) > 0 ? `${decimal(div(mul(daily, { n: 36500n, d: 1n }), margin), 2)}%` : null;
+}
+
 /** Everything the user confirms, exactly as the server bound it. The scenarios' fixed assumptions
  * sit in the Scenario header's tip, not as small print under every preview. */
 export function PreviewSummary({ preview }: { preview: FundingPreview }) {
@@ -53,6 +62,7 @@ export function PreviewSummary({ preview }: { preview: FundingPreview }) {
   const spreadSign = decimalSign(spreadBp);
   const spreadTone = spreadSign === null ? 'text-ink-400' : spreadSign > 0 ? 'text-grass' : spreadSign < 0 ? 'text-guava' : 'text-ink-50';
   const slowHedge = slowHedgeHint(preview);
+  const apr = marginApr(c);
   const assumptions = `Scenarios use the current book and fees; they are not a cost cap or a promise. The conversion row assumes the whole maker leg converts.\nFX ${c.fx} · amounts in ${c.currency}`;
   return (
     <section aria-label="Preview" className="flex flex-col gap-4 rounded border border-ink-700 p-4 [&_td]:py-1 [&_th]:pb-1 [&_th]:font-normal">
@@ -64,6 +74,7 @@ export function PreviewSummary({ preview }: { preview: FundingPreview }) {
           </span>
           <span>Maker price <span className="num font-semibold text-ink-50">{c.makerPrice ?? 'UNKNOWN'}</span></span>
           <span>Daily net funding <span className="num font-semibold text-ink-50">{money(c.amounts.daily, c.currency)}</span></span>
+          <span title="Daily net funding × 365 ÷ both legs' margin">Margin APR <span className="num font-semibold text-ink-50">{apr ?? 'UNKNOWN'}</span></span>
         </p>
         <p className="flex flex-wrap gap-x-5 gap-y-1">
           <span>{t('funding.entrySpreadLabel')} <span className={`num font-semibold ${spreadTone}`}>{spreadBp === null ? 'UNKNOWN' : `${spreadBp} bp`}</span></span>
