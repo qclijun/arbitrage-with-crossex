@@ -7,8 +7,16 @@ import type { AxiosProxyConfig } from 'axios';
 import type { Clients } from '../core/clients';
 import { EngineTransport } from '../core/engine-transport';
 import { createFundingReadPool } from './funding/read-pool';
+import type { FundingReads } from './funding/reads';
 
-export function createSignedTransports(getClients: () => Clients, getProxy: () => AxiosProxyConfig | undefined) {
+export interface SignedTransports {
+  engine: EngineTransport;
+  fundingReads: { reads: FundingReads; transport: EngineTransport };
+  invalidate(): void;
+  close(): Promise<void>;
+}
+
+export function createSignedTransports(getClients: () => Clients, getProxy: () => AxiosProxyConfig | undefined): SignedTransports {
   const engine = new EngineTransport(getClients, getProxy);
   const fundingReads = createFundingReadPool(getClients, getProxy);
   return {

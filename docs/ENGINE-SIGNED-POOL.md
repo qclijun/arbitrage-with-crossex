@@ -6,10 +6,12 @@
 后续 10 号票须完成对照、记录最终连接数并接入受控启用，不能以本票离线通过启用。
 本票没有部署、重启、访问真实账户或执行交易。
 
-**现状（2026-11-15）**：引擎池已于 2026-11-08 经用户批准在生产启用，`engine-config.json` 设
+**现状（2026-11-15）**：引擎池已于 2026-11-08 由用户决定在生产启用，`engine-config.json` 设
 `"signedPool": { "enabled": true, "maxConnections": 4 }`（依据与回退见
-`docs/validation/engine-signed-pool-readonly-2026-11-08.zh-CN.md`）。上文“默认关闭”“尚未通过”与下文
-“候选起点为 1”“不能据此宣称……可以启用”是本票（启用前）的记录，不再描述生产状态。
+`docs/validation/engine-signed-pool-readonly-2026-11-08.zh-CN.md`）。这是用户决定，不是验收通过：
+该记录写明它“不是 ROLLOUT 意义上的完整验收”，上文“07 真实基线以及最终组合验收尚未通过”仍然成立。
+不再描述生产状态的只有：上文“默认关闭”“记录最终连接数并接入受控启用”，下文“候选起点为 1”
+“最终连接数仍 UNKNOWN”（生产现用 4，仍待完整验收定值）与“不能据此宣称……可以启用”。
 
 ## 范围与选择
 
@@ -19,10 +21,11 @@ UI、其他签名消费者、Spot/Futures、候选凭据验证、unsigned CrossE
 继续沿用原客户端/已有盘口池。唯一例外是资金费率预览/接受的只读证据
 （`src/server/funding/reads.ts`）：服务器经 `createFundingReadPool()`
 （`src/server/funding/read-pool.ts`）另建一个 `EngineTransport` 实例，与引擎池互不共享，
-启动时显式 `configure({maxSockets: 8})`。签名连接总上限因此是引擎池 N 加此池 8（按当前配置为 4 + 8 = 12）；
-两池各有 `stats()`，没有合计。凭据提交与关闭由 `createSignedTransports()`
+启动时显式 `configure({maxSockets: 8})`。每一代签名连接上限因此是引擎池 N 加此池 8（按当前配置
+为 4 + 8 = 12）；凭据切换时退役中的旧一代可与新一代短暂重叠（见“路由、失败与账号归属”一节末段），所以 12 不是切换
+期间的硬总数。两池各有 `stats()`，没有合计。凭据提交与关闭由 `createSignedTransports()`
 （`src/server/signed-transports.ts`）对两池一并执行。
-它不受本文"默认关闭""候选起点为 1"的约束——那两条针对串行的引擎写者；预览每次
+它不受本文“默认关闭”“候选起点为 1”的约束——那两条针对串行的引擎写者；预览每次
 真实并发 7 个签名读取并每 10 秒重读，原客户端每次都要重新 CONNECT+TLS（经 GATE_PROXY
 约 1 秒，2026-11-15 实测 9 路读取 3.6–4.5 s → 约 0.2 s），8 由此而来（2026-11-15 用户批准）。
 其余规则与引擎池相同：凭据提交时 `invalidate()` 退役、`onClose` 时 `close()`、`stats()`
@@ -78,7 +81,7 @@ yarn typecheck
 yarn vitest run --project server tests/server/engine-signed-pool.test.ts tests/server/engine-pool-lifecycle.test.ts
 yarn vitest run --project server tests/server/engine-pool-connection.test.ts
 # 两池的凭据退役与关闭接线、资金费率只读池（8 路）与逐读借用
-yarn vitest run --project server tests/server/funding-read-pool.test.ts
+yarn vitest run --project server tests/server/signed-transports.test.ts
 yarn vitest run --project unit tests/unit/funding-reads.test.ts
 ```
 
