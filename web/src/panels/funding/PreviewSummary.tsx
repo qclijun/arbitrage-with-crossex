@@ -49,7 +49,7 @@ export function PreviewSummary({ preview }: { preview: FundingPreview }) {
   const belowFloor = spread !== null && floor !== null && cmp(spread, floor) < 0;
   const median = c.entryMedian.status === 'known' ? exact(c.entryMedian.medianBp) : null;
   // By sign: a positive entry spread is favourable (green), a negative one adverse (red), zero plain.
-  const spreadTone = spread === null ? 'text-ink-400' : sign(spread) > 0 ? 'text-positive' : sign(spread) < 0 ? 'text-negative' : 'text-ink-50';
+  const spreadTone = spread === null ? 'text-ink-400' : sign(spread) > 0 ? 'text-grass' : sign(spread) < 0 ? 'text-guava' : 'text-ink-50';
   const slowHedge = slowHedgeHint(preview);
   const assumptions = `Scenarios use the current book and fees; they are not a cost cap or a promise. The conversion row assumes the whole maker leg converts.\nFX ${c.fx} · amounts in ${c.currency}`;
   return (

@@ -41,8 +41,8 @@ describe('PreviewSummary maker pricing', () => {
 describe('PreviewSummary entry spread sign', () => {
   const spreadSpan = () => screen.getByText('Entry spread').querySelector('.num')!;
   it.each([
-    ['positive: green', '12.5', 'text-positive'],
-    ['negative: red', '-2.06', 'text-negative'],
+    ['positive: green', '12.5', 'text-grass'],
+    ['negative: red', '-2.06', 'text-guava'],
     ['zero: plain', '0', 'text-ink-50'],
   ])('colors a %s entry spread', (_, spreadBp, tone) => {
     render(<PreviewSummary preview={fundingPreview({}, { entrySpreadBp: spreadBp })} />);
@@ -54,5 +54,19 @@ describe('PreviewSummary entry spread sign', () => {
     render(<PreviewSummary preview={fundingPreview({}, { entrySpreadBp: null })} />);
     expect(spreadSpan()).toHaveClass('text-ink-400');
     expect(screen.getByText('No median')).toBeInTheDocument();
+  });
+});
+
+describe('PreviewSummary headline rows', () => {
+  const rows = () => Array.from(screen.getByRole('region', { name: 'Preview' }).querySelectorAll('p'))
+    .map((p) => p.textContent!.trim());
+
+  it('puts daily net funding on the first row after maker price, and the three spread facts on the second', () => {
+    render(<PreviewSummary preview={fundingPreview()} />);
+    const [first, second] = rows();
+    expect(first!.indexOf('Maker price')).toBeLessThan(first!.indexOf('Daily net funding'));
+    expect(first).not.toMatch(/Entry spread|7-day median/);
+    expect(second).toMatch(/^Entry spread 12\.5 bp7-day median .*Entry spread floor \(bp\) 2\.5 bp$/);
+    expect(second).not.toMatch(/Daily net funding/);
   });
 });

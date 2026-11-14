@@ -26,3 +26,7 @@ Status: resolved
 - 性能：一周约 2 万行在交易循环所在的线程上计算。纯精确运算要约 100 ms，现在先用浮点数排序，只对中间的 1～2 分钟按 preview 自己的 `walk` 和 `entrySpreadBp` 精确重算，结果仍是精确价差，耗时 3～5 ms。读库约 50 ms，同一币对同一分钟只读一次。
 - 页面：显示 7 日中位数，或灰色"无中位数"。入场价差 ≥ 中位数显示绿色（`text-positive`），否则红色（`text-negative`），没有中位数时灰色。资金费下单表单的下限提示改为新的文案键；boros 入口仍用原来的提示和 `preview − 5`，由现有的 PairTicket 回归测试保护。
 - `yarn verify` 通过：后端 4288 个测试，前端 2731 个测试；`yarn --cwd web build` 通过。
+
+## Comments
+
+- 2026-11-14：Answer 里写的 `text-positive` / `text-negative` 在 `web/tailwind.config.cjs` 里从来没有定义过（配色只有 `grass`/`guava`/`gold`/`info` 等），Tailwind 会静默丢掉未知工具类，所以"价差绿/红"实际一直没渲染出来，页面上是继承的普通颜色。同时用户要求（b9bad7c）把着色规则从"与中位数比较"改为按价差正负：正值（有利）绿、负值（不利）红、0 普通色，中位数只显示不参与着色。现在用 `text-grass` / `text-guava`，规则见 `../spec.md` 的"展示"一节。`web/src/panels/RiskPanel.tsx:11` 仍用着这两个不存在的类，属同一类遗留问题，未在本次处理。
