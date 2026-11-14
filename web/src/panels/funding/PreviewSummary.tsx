@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { cmp, decimal, exact } from '../../../../src/core/funding/exact';
+import { cmp, decimal, exact, sign } from '../../../../src/core/funding/exact';
 import type { FundingPreview } from '../../api/fundingIntents';
 import { TipLabel } from '../../components/Th';
 import { micro } from './labels';
@@ -48,24 +48,28 @@ export function PreviewSummary({ preview }: { preview: FundingPreview }) {
   const floor = c.entryFloorBp == null ? null : exact(c.entryFloorBp);
   const belowFloor = spread !== null && floor !== null && cmp(spread, floor) < 0;
   const median = c.entryMedian.status === 'known' ? exact(c.entryMedian.medianBp) : null;
-  // Green at or above the pair's typical entry, red below it, grey with nothing to compare.
-  const spreadTone = spread === null || median === null ? 'text-ink-400' : cmp(spread, median) >= 0 ? 'text-positive' : 'text-negative';
+  // By sign: a positive entry spread is favourable (green), a negative one adverse (red), zero plain.
+  const spreadTone = spread === null ? 'text-ink-400' : sign(spread) > 0 ? 'text-positive' : sign(spread) < 0 ? 'text-negative' : 'text-ink-50';
   const slowHedge = slowHedgeHint(preview);
   const assumptions = `Scenarios use the current book and fees; they are not a cost cap or a promise. The conversion row assumes the whole maker leg converts.\nFX ${c.fx} · amounts in ${c.currency}`;
   return (
     <section aria-label="Preview" className="flex flex-col gap-4 rounded border border-ink-700 p-4 [&_td]:py-1 [&_th]:pb-1 [&_th]:font-normal">
-      <p className="flex flex-wrap gap-x-5 gap-y-1">
-        <span>
-          Quantity <span className="num font-semibold text-ink-50">{c.quantity ?? 'UNKNOWN'} {c.underlying}</span>
-          {c.quantity !== c.quantityInput && <span className={micro}> · you typed {c.quantityInput} {c.underlying}{c.rounding && ` (${c.rounding})`}</span>}
-        </span>
-        <span>Maker price <span className="num font-semibold text-ink-50">{c.makerPrice ?? 'UNKNOWN'}</span></span>
-        <span>{t('funding.entrySpreadLabel')} <span className={`num font-semibold ${spreadTone}`}>{spread === null ? 'UNKNOWN' : `${decimal(spread, 2)} bp`}</span></span>
-        <span title={t('funding.entryMedianTip', { minutes: MIN_MINUTES })}>{t('funding.entryMedianLabel')} <span className="num font-semibold text-ink-50">{median === null
-          ? <span className="text-ink-400">{t('funding.entryMedianNone')}</span> : `${decimal(median, 2)} bp`}</span></span>
-        <span>{t('funding.entryFloorLabel')} <span className="num font-semibold text-ink-50">{floor === null ? 'UNKNOWN' : `${decimal(floor, 2)} bp`}</span></span>
-        <span>Daily net funding <span className="num font-semibold text-ink-50">{money(c.amounts.daily, c.currency)}</span></span>
-      </p>
+      <div className="flex flex-col gap-y-1">
+        <p className="flex flex-wrap gap-x-5 gap-y-1">
+          <span>
+            Quantity <span className="num font-semibold text-ink-50">{c.quantity ?? 'UNKNOWN'} {c.underlying}</span>
+            {c.quantity !== c.quantityInput && <span className={micro}> · you typed {c.quantityInput} {c.underlying}{c.rounding && ` (${c.rounding})`}</span>}
+          </span>
+          <span>Maker price <span className="num font-semibold text-ink-50">{c.makerPrice ?? 'UNKNOWN'}</span></span>
+          <span>Daily net funding <span className="num font-semibold text-ink-50">{money(c.amounts.daily, c.currency)}</span></span>
+        </p>
+        <p className="flex flex-wrap gap-x-5 gap-y-1">
+          <span>{t('funding.entrySpreadLabel')} <span className={`num font-semibold ${spreadTone}`}>{spread === null ? 'UNKNOWN' : `${decimal(spread, 2)} bp`}</span></span>
+          <span title={t('funding.entryMedianTip', { minutes: MIN_MINUTES })}>{t('funding.entryMedianLabel')} <span className="num font-semibold text-ink-50">{median === null
+            ? <span className="text-ink-400">{t('funding.entryMedianNone')}</span> : `${decimal(median, 2)} bp`}</span></span>
+          <span>{t('funding.entryFloorLabel')} <span className="num font-semibold text-ink-50">{floor === null ? 'UNKNOWN' : `${decimal(floor, 2)} bp`}</span></span>
+        </p>
+      </div>
       {belowFloor && <p role="status" className="text-warning">{t('funding.entryBelowFloor')}</p>}
       <table aria-label="Legs" className="w-full">
         <thead className={`text-left ${micro}`}><tr><th>Leg</th><th>Role</th><th>Leverage</th><th>Margin</th><th>Fees maker / taker</th>

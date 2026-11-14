@@ -38,21 +38,21 @@ describe('PreviewSummary maker pricing', () => {
   });
 });
 
-describe('PreviewSummary entry spread against the 7-day median', () => {
-  const spreadOf = () => screen.getAllByText('12.5 bp')[0]!;
+describe('PreviewSummary entry spread sign', () => {
+  const spreadSpan = () => screen.getByText('Entry spread').querySelector('.num')!;
   it.each([
-    ['above the median: green', '10', 'text-positive'],
-    ['equal to the median: green', '12.5', 'text-positive'],
-    ['below the median: red', '15', 'text-negative'],
-  ])('colors a preview %s', (_, medianBp, tone) => {
-    render(<PreviewSummary preview={fundingPreview({}, { entryMedian: { status: 'known', medianBp, minutes: 9000 } })} />);
-    expect(spreadOf()).toHaveClass(tone);
-    expect(screen.getAllByText(`${medianBp} bp`).length).toBeGreaterThan(0);
+    ['positive: green', '12.5', 'text-positive'],
+    ['negative: red', '-2.06', 'text-negative'],
+    ['zero: plain', '0', 'text-ink-50'],
+  ])('colors a %s entry spread', (_, spreadBp, tone) => {
+    render(<PreviewSummary preview={fundingPreview({}, { entrySpreadBp: spreadBp })} />);
+    expect(spreadSpan()).toHaveTextContent(`${spreadBp} bp`);
+    expect(spreadSpan()).toHaveClass(tone);
   });
 
-  it('greys the spread and says there is no median with under a day of samples', () => {
-    render(<PreviewSummary preview={fundingPreview()} />);
-    expect(spreadOf()).toHaveClass('text-ink-400');
+  it('greys an unknown spread and says there is no median with under a day of samples', () => {
+    render(<PreviewSummary preview={fundingPreview({}, { entrySpreadBp: null })} />);
+    expect(spreadSpan()).toHaveClass('text-ink-400');
     expect(screen.getByText('No median')).toBeInTheDocument();
   });
 });
