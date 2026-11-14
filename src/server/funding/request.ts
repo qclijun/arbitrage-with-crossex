@@ -108,7 +108,7 @@ export const candidateIdOf = (r: PreviewRequest): string =>
 
 /** The displayed preview: order terms plus live estimates. The full hash binds
  * the user's confirmation to this display; fresh evidence must preserve the
- * order terms, fee rates, FX status and execution warnings, not borrow estimates. */
+ * order terms, fee rates, FX status and warnings. */
 export interface PreviewContent {
   candidateId: string;
   underlying: string;
@@ -134,7 +134,6 @@ export interface PreviewContent {
   currency: string;
   fees: Record<Side, { maker: string; taker: string } | null>;
   fx: string;
-  borrow: string;
   amounts: Record<'normalOneTime' | 'conversionOneTime' | 'daily' | 'normalHold' | 'conversionHold', string | null>;
   payback: { normal: string; conversion: string };
   warnings: string[];
@@ -144,15 +143,13 @@ export const contentHash = (content: PreviewContent): string =>
   createHash('sha256').update(JSON.stringify(content)).digest('hex');
 
 /** Market-dependent estimates are not execution limits. Fresh admission still
- * checks execution evidence, margin and risk. Borrow carry is informational. */
+ * checks execution evidence, margin and risk. */
 function orderTerms(content: PreviewContent) {
-  const { entrySpreadBp: _entrySpreadBp, entryMedian: _entryMedian, amounts: _amounts, payback: _payback, borrow: _borrow, warnings, legs, ...terms } = content;
+  const { entrySpreadBp: _entrySpreadBp, entryMedian: _entryMedian, amounts: _amounts, payback: _payback, legs, ...terms } = content;
   const { margin: _shortMargin, ...short } = legs.short;
   const { margin: _longMargin, ...long } = legs.long;
-  return { ...terms, legs: { short, long }, warnings: warnings.filter((warning) =>
-    warning !== 'borrow-cost-unknown' && warning !== 'scenario-borrow-not-positive') };
+  return { ...terms, legs: { short, long } };
 }
 
-// Borrow estimates and their warnings may move; execution warnings stay bound.
 export const sameOrderTerms = (a: PreviewContent, b: PreviewContent): boolean =>
   JSON.stringify(orderTerms(a)) === JSON.stringify(orderTerms(b));

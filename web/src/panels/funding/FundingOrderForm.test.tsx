@@ -145,10 +145,11 @@ describe('FundingOrderForm', () => {
     const scenarios = await screen.findByRole('table', { name: 'Cost scenarios' });
     expect(scenarios).toHaveTextContent('Maker fills, hedge taker-0.42 USDT0.56 USDT6.0 d');
     expect(scenarios).toHaveTextContent('Maker remainder converts to taker-0.63 USDT0.35 USDT9.0 d');
-    expect(screen.getByText(/no price or total-cost cap/)).toBeInTheDocument();
+    const risks = screen.getByText('Execution risks');
+    expect(risks).toHaveAttribute('title', expect.stringMatching(/no price or total-cost cap/));
     const hold = screen.getByRole('button', { name: 'Hold to open' });
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
-    expect(screen.getByText(/At the maker deadline, or after 20 consecutive post-only rejects while quoting at the best, the unfilled maker remainder converts to taker/)).toBeInTheDocument();
+    expect(risks).toHaveAttribute('title', expect.stringMatching(/At the maker deadline, or after 20 consecutive post-only rejects while quoting at the best, the unfilled maker remainder converts to taker/));
     expect(hold).toBeEnabled();
     fireEvent.pointerDown(hold);
     await screen.findByRole('status');

@@ -13,8 +13,6 @@ const WARNINGS: Record<string, string> = {
   'trading-permission-inferred-from-signed-reads': 'Trading permission is inferred from signed reads; a key without it fails only at the first order.',
   'risk-exempts-only-reconciled-floating-quantity': 'Risk exempts only the reconciled floating quantity from Boros cover; other risks stay.',
   'scenario-not-positive': 'This scenario is not positive: the daily income or the hold result is zero or negative.',
-  'scenario-borrow-not-positive': 'Borrowing costs make this scenario zero or negative.',
-  'borrow-cost-unknown': 'Borrowing cost is UNKNOWN; net funding, hold results and payback remain UNKNOWN. Opening is still allowed.',
 };
 
 export function warningText(code: string): string {
@@ -53,8 +51,7 @@ export function PreviewSummary({ preview }: { preview: FundingPreview }) {
   // Green at or above the pair's typical entry, red below it, grey with nothing to compare.
   const spreadTone = spread === null || median === null ? 'text-ink-400' : cmp(spread, median) >= 0 ? 'text-positive' : 'text-negative';
   const slowHedge = slowHedgeHint(preview);
-  const estimate = c.makerPricing === 'best' && <span className={micro}> · estimate; fills at the same-side best when it fills</span>;
-  const assumptions = `Scenarios use the current book and fees; they are not a cost cap or a promise. The conversion row assumes the whole maker leg converts.\nFX ${c.fx} · borrow ${c.borrow} · amounts in ${c.currency}`;
+  const assumptions = `Scenarios use the current book and fees; they are not a cost cap or a promise. The conversion row assumes the whole maker leg converts.\nFX ${c.fx} · amounts in ${c.currency}`;
   return (
     <section aria-label="Preview" className="flex flex-col gap-4 rounded border border-ink-700 p-4 [&_td]:py-1 [&_th]:pb-1 [&_th]:font-normal">
       <p className="flex flex-wrap gap-x-5 gap-y-1">
@@ -62,7 +59,7 @@ export function PreviewSummary({ preview }: { preview: FundingPreview }) {
           Quantity <span className="num font-semibold text-ink-50">{c.quantity ?? 'UNKNOWN'} {c.underlying}</span>
           {c.quantity !== c.quantityInput && <span className={micro}> · you typed {c.quantityInput} {c.underlying}{c.rounding && ` (${c.rounding})`}</span>}
         </span>
-        <span>Maker price <span className="num font-semibold text-ink-50">{c.makerPrice ?? 'UNKNOWN'}</span>{estimate}</span>
+        <span>Maker price <span className="num font-semibold text-ink-50">{c.makerPrice ?? 'UNKNOWN'}</span></span>
         <span>{t('funding.entrySpreadLabel')} <span className={`num font-semibold ${spreadTone}`}>{spread === null ? 'UNKNOWN' : `${decimal(spread, 2)} bp`}</span></span>
         <span title={t('funding.entryMedianTip', { minutes: MIN_MINUTES })}>{t('funding.entryMedianLabel')} <span className="num font-semibold text-ink-50">{median === null
           ? <span className="text-ink-400">{t('funding.entryMedianNone')}</span> : `${decimal(median, 2)} bp`}</span></span>
@@ -90,7 +87,7 @@ export function PreviewSummary({ preview }: { preview: FundingPreview }) {
       {slowHedge && <p role="status" className="text-amber-300">{slowHedge}</p>}
       <table aria-label="Cost scenarios" className="w-full">
         <thead className={`text-left ${micro}`}>
-          <tr><th><TipLabel title={assumptions}>Scenario</TipLabel></th><th>One-time costs{estimate}</th><th>Hold {c.holdDays} d result</th><th>Payback</th></tr>
+          <tr><th><TipLabel title={assumptions}>Scenario</TipLabel></th><th>One-time costs</th><th>Hold {c.holdDays} d result</th><th>Payback</th></tr>
         </thead>
         <tbody>
           <tr className="border-t border-ink-800">

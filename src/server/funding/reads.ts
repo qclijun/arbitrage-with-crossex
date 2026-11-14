@@ -3,7 +3,7 @@
  * (ticket 12). Every method is one fresh read — no cache, no write — and
  * throws on failure; the caller turns a throw into UNKNOWN, never a pass.
  */
-import type { CrossexAccount, CrossexInterestRate, CrossexOrder, Symbol as RuleSymbol } from 'gate-api';
+import type { CrossexAccount, CrossexOrder, Symbol as RuleSymbol } from 'gate-api';
 import type { Clients } from '../../core/clients';
 import { fetchVenueBookWithDiagnostics, type VenueBookResult } from '../../core/estimate/books';
 import type { VenueFeeRow } from '../../core/estimate/fees';
@@ -18,7 +18,6 @@ export interface FundingReads {
   fees(): Promise<VenueFeeRow[]>;
   book(exchange: string, base: string, quote: string): Promise<VenueBookResult>;
   account(): Promise<CrossexAccount>;
-  interestRates(): Promise<CrossexInterestRate[]>;
   positions(): Promise<unknown>;
   openOrders(): Promise<unknown>;
   /** Most recent order history, newest first. */
@@ -39,7 +38,6 @@ export function gateFundingReads(getClients: () => Clients): FundingReads {
     fees: async () => (await crossEx().getCrossexFee()).body as VenueFeeRow[],
     book: fetchVenueBookWithDiagnostics,
     account: async () => (await crossEx().getCrossexAccount()).body,
-    interestRates: async () => (await crossEx().getCrossexInterestRate()).body ?? [],
     positions: async () => (await crossEx().listCrossexPositions()).body,
     openOrders: async () => (await crossEx().listCrossexOpenOrders({})).body,
     // shortcut: only the latest 1000 orders, raise the page cap if older fills matter.

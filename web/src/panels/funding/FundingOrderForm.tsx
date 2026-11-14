@@ -1,5 +1,6 @@
 import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
+import { ACKNOWLEDGED } from '../../../../src/server/funding/acknowledged';
 import { ENTRY_FLOOR_OFFSET_BP } from '../../../../src/server/funding/entry-floor';
 import type { HistoryDays } from '../../../../src/core/funding/history';
 import type { BoardRow } from '../../api/fundingOpportunities';
@@ -149,14 +150,19 @@ export function FundingOrderForm({ row, days, snapshotId, admissionOpen, holdMs,
             {stage.kind === 'preview' && stage.notice && <p role="alert" className="text-warning">{stage.notice}</p>}
             {stage.kind === 'preview' && stage.error && <p role="alert" className="text-guava">{stage.error}</p>}
             <PreviewSummary preview={preview} />
-            {(negativeHistory || preview.content.warnings.some((w) => w === 'scenario-not-positive' || w === 'scenario-borrow-not-positive')) && (
+            {(negativeHistory || preview.content.warnings.includes('scenario-not-positive')) && (
               <p role="alert" className="font-semibold text-warning">
                 {negativeHistory ? `The ${days}d historical spread is zero or negative. ` : ''}You may still confirm, at your own risk.
               </p>
             )}
             <ul className="list-disc space-y-0.5 pl-4 text-ink-300">
-              {preview.content.warnings.map((w) => <li key={w}>{warningText(w)}</li>)}
+              {preview.content.warnings.filter((w) => !ACKNOWLEDGED.includes(w)).map((w) => <li key={w}>{warningText(w)}</li>)}
             </ul>
+            {preview.content.warnings.some((w) => ACKNOWLEDGED.includes(w)) && (
+              <TipLabel className={`self-start ${micro}`} title={preview.content.warnings.filter((w) => ACKNOWLEDGED.includes(w)).map(warningText).join('\n')}>
+                Execution risks
+              </TipLabel>
+            )}
             <div className="flex items-center gap-3">
               <HoldToConfirmButton onConfirm={() => void order.confirm()} disabled={!canHold} holdMs={holdMs}>
                 Hold to open

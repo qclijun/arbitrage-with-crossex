@@ -1,13 +1,12 @@
 /**
  * The account-side gates of a funding acceptance (ticket 12), pure over one
- * evidence round: position and execution conflicts on both contracts, the
- * borrow carry the scenario must charge, and margin. An unread source is a
+ * evidence round: position and execution conflicts on both contracts, and
+ * margin. An unread source is a
  * blocker, never a pass.
  */
-import type { CrossexAccount, CrossexInterestRate } from 'gate-api';
-import { add, cmp, decimal, div, exact, mul, sign, sum, type Exact } from '../../core/funding/exact';
-import type { BorrowEvidence, FundingScenario, Side } from '../../core/funding/scenario';
-import { parseSymbol } from '../../core/numbers';
+import type { CrossexAccount } from 'gate-api';
+import { add, cmp, decimal, div, exact, mul, type Exact } from '../../core/funding/exact';
+import type { FundingScenario, Side } from '../../core/funding/scenario';
 import type { Reconciliation } from '../../engine/slice-reconcile';
 import { fx } from '../../engine/fx';
 
@@ -58,47 +57,6 @@ export function positionBlockers(
   return out;
 }
 
-const ACCOUNT_SOURCE = 'GET /crossex/accounts';
-const owes = (liability: string | undefined): boolean => sign(exact(liability ?? '0') ?? { n: 1n, d: 1n }) !== 0;
-
-/** The carry this position adds: none when the account owes nothing in the
- * legs' quote coins, the existing liability's interest when it owes one. */
-export function borrowEvidence(
-  account: CrossexAccount | null,
-  interest: CrossexInterestRate[] | null,
-  quotes: string[],
-  readAt: number,
-): BorrowEvidence {
-  if (!account) return { status: 'unknown', reason: 'account-unread' };
-  const liable = (account.assets ?? []).filter((a) => quotes.includes((a.coin ?? '').toUpperCase()) && owes(a.liability));
-  if (!liable.length) {
-    return { status: 'not-applicable', source: ACCOUNT_SOURCE, at: readAt, basis: 'real',
-      evidence: `the account owes no ${quotes.join('/')} and margin is checked to cover this position` };
-  }
-  const coins = new Set(liable.map((a) => a.coin!.toUpperCase()));
-  if (coins.size > 1 || liable.some((a) => {
-    const principal = exact(a.liability ?? '');
-    return !principal || sign(principal) <= 0;
-  })) return { status: 'unknown', reason: 'liabilities-unmodeled' };
-  const coin = [...coins][0];
-  const principal = sum(liable.map((a) => exact(a.liability!)!));
-  let hourlyCost: Exact = { n: 0n, d: 1n };
-  for (const asset of liable) {
-    // Rates belong to wallets (coin + exchangeType), not to a coin alone.
-    const wallet = asset.exchangeType?.toUpperCase();
-    const rates = (interest ?? []).filter((r) => wallet && r.coin?.toUpperCase() === coin && r.exchangeType?.toUpperCase() === wallet);
-    const hourly = rates.map((r) => exact(r.hourInterestRate ?? ''));
-    const rate = hourly[0];
-    if (!rate || sign(rate) < 0 || hourly.some((r) => !r || cmp(r, rate) !== 0)) {
-      return { status: 'unknown', reason: 'interest-rate-unknown' };
-    }
-    hourlyCost = add(hourlyCost, mul(exact(asset.liability!)!, rate));
-  }
-  const dailyRate = div(mul(hourlyCost, { n: 24n, d: 1n }), principal);
-  return { status: 'known', currency: coin, principal: decimal(principal), dailyRate: decimal(dailyRate),
-    source: `${ACCOUNT_SOURCE} liability × GET /crossex/interest_rate`, at: readAt, basis: 'real' };
-}
-
 /** Initial margin at the confirmed leverage, plus both legs' taker fee, must
  * fit the available margin. Amounts in the scenario's common currency. */
 export function marginBlocker(
@@ -123,5 +81,3 @@ export function marginBlocker(
   }
   return null;
 }
-
-export const quoteOf = (symbol: string): string => parseSymbol(symbol).quote.toUpperCase();

@@ -17,7 +17,7 @@ export function fundingPreview(over: Partial<FundingPreview> = {}, content: Part
       entrySpreadBp: '12.5', entryMedian: { status: 'none', reason: 'few-samples', minutes: 600 }, entryFloorBp: '2.5',
       makerPrice: '60000.1', makerPricing: 'best', timeoutSec: 300, onExpiry: 'convert-to-taker', holdDays: '14', currency: 'USDT',
       fees: { short: { maker: '0.0002', taker: '0.0005' }, long: { maker: '0.0001', taker: '0.00055' } },
-      fx: 'none', borrow: 'not-applicable',
+      fx: 'none',
       amounts: { normalOneTime: '-0.42', conversionOneTime: '-0.63', daily: '0.07', normalHold: '0.56', conversionHold: '0.35' },
       payback: { normal: '6.0', conversion: '9.0' },
       warnings: ['maker-expiry-converts-remainder-to-taker', 'taker-ioc-has-no-price-or-cost-cap', 'one-leg-exposure-until-hedged',

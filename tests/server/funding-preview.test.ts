@@ -32,7 +32,7 @@ describe('funding preview', () => {
       makerPrice: '2499.9', timeoutSec: 300, onExpiry: 'convert-to-taker', currency: 'USDT',
       legs: { long: { role: 'maker', side: 'BUY', leverage: '5' }, short: { role: 'hedge', side: 'SELL', leverage: '3' } },
       fees: { short: { maker: '0.0002', taker: '0.0005' }, long: { maker: '0.0001', taker: '0.00045' } },
-      fx: 'none', borrow: 'not-applicable',
+      fx: 'none',
     });
     // Initial margin per leg: quantity × the leg's mid ÷ its leverage (0.15 × 2502 ÷ 3, 0.15 × 2500 ÷ 5).
     expect([data.content.legs.short.margin, data.content.legs.long.margin]).toEqual(['125.1', '75']);
@@ -140,54 +140,15 @@ describe('funding preview', () => {
     expect(cross.body.data.scenario.legs.long.fx).toMatchObject({ from: 'USDC', to: 'USDT', rate: '1', basis: 'assumed' });
   });
 
-  it('charges known borrow carry, and leaves unpriced carry informational', async () => {
+  it.each(['short', 'long'])('prices the HL/Binance preview with %s maker', async (makerLeg) => {
     w = fundingWorld();
-    w.state.account.assets = [{ coin: 'USDT', liability: '1000', exchangeType: 'CROSSEX' }, { coin: 'USDC', liability: '0' }];
-    w.state.interest = [{ coin: 'USDT', exchangeType: 'CROSSEX', hourInterestRate: '0.00001', time: '0' }];
-    const res = await w.preview();
-    expect(res.body.data.content.borrow).toBe('known:USDT');
-    expect(res.body.data.scenario.carry).toMatchObject({ item: 'borrow', rate: '0.00024', amount: { status: 'known', value: '0.24' } });
-    w.state.interest = [];
-    const unknown = await w.preview();
-    expect(codes(unknown)).toEqual([]);
-    expect(unknown.body.data.previewId).toEqual(expect.any(String));
-    expect(unknown.body.data.content).toMatchObject({ borrow: 'unknown', amounts: { daily: null, normalHold: null } });
-    expect(unknown.body.data.content.warnings).toContain('borrow-cost-unknown');
-    expect(unknown.body.data.scenario.carry.amount.status).toBe('unknown');
-  });
-
-  it.each(['failed', 'invalid', 'conflicting'])('does not block on a %s interest rate', async (failure) => {
-    w = fundingWorld();
-    w.state.account.assets = [{ coin: 'USDT', liability: '1000', exchangeType: 'CROSSEX' }];
-    if (failure === 'failed') w.state.fail.add('interest');
-    else w.state.interest = failure === 'invalid'
-      ? [{ coin: 'USDT', exchangeType: 'CROSSEX', hourInterestRate: 'bad' }]
-      : ['0.00001', '0.00002'].map((hourInterestRate) => ({ coin: 'USDT', exchangeType: 'CROSSEX', hourInterestRate }));
-    const res = await w.preview();
-    expect(codes(res)).toEqual([]);
-    expect(res.body.data.previewId).toEqual(expect.any(String));
-    expect(res.body.data.content.borrow).toBe('unknown');
-    w.state.fail.add('account');
-    expect(codes(await w.preview())).toContain('margin-unknown');
-  });
-
-  it.each(['short', 'long'])('prices the HL/Binance preview with %s maker using the liability wallet rate', async (makerLeg) => {
-    w = fundingWorld();
-    w.state.account.assets = [{ coin: 'USDT', liability: '1000', exchangeType: 'CROSSEX' }];
-    w.state.interest = [
-      { coin: 'USDT', exchangeType: 'BINANCE', hourInterestRate: '0.000006', time: '0' },
-      { coin: 'USDT', exchangeType: 'CROSSEX', hourInterestRate: '0.00001', time: '0' },
-      { coin: 'USDT', exchangeType: 'OKX', hourInterestRate: '0.00000457', time: '0' },
-    ];
     const res = await w.preview({
       short: { venue: 'HYPERLIQUID', contractId: 'ETH', symbol: CROSS_LONG },
       quantity: '4.462', makerLeg, leverage: { short: '25', long: '25' }, holdDays: '90',
     });
     expect(codes(res)).toEqual([]);
     expect(res.body.data.previewId).toEqual(expect.any(String));
-    expect(res.body.data.scenario.carry).toMatchObject({
-      item: 'borrow', rate: '0.00024', amount: { status: 'known', value: '0.24' },
-    });
+    expect(res.body.data.content.amounts.daily).not.toBeNull();
   });
 
   it.each([
