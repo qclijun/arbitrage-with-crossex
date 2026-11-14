@@ -3,10 +3,10 @@
  * (ticket 12). `readAt` is when the round began: everything it returns is at
  * most as old as that, and the 10 s acceptance limit runs from it. A failed
  * read is recorded as missing (null / UNKNOWN), never filled from a cache or
- * re-stamped. Optional interest is used only if ready with the required reads.
+ * re-stamped.
  * Nothing here writes anywhere.
  */
-import type { CrossexAccount, CrossexInterestRate, Symbol as RuleSymbol } from 'gate-api';
+import type { CrossexAccount, Symbol as RuleSymbol } from 'gate-api';
 import { readCostEvidence, type LegCostEvidence } from '../../core/funding/cost-evidence';
 import type { HistoryAdmission, HistoryLegKey, HistoryPairRequest } from '../../core/funding/history-cache';
 import { stableParityRates } from '../../core/funding/pair-valuation';
@@ -38,7 +38,6 @@ export interface FundingEvidence {
   leverage: Record<string, unknown> | null;
   costs: Record<Side, LegCostEvidence>;
   account: CrossexAccount | null;
-  interest: CrossexInterestRate[] | null;
   /** Signed net per contract (upper-case). */
   positions: Map<string, string> | null;
   /** Contracts with an open venue order. */
@@ -61,10 +60,6 @@ export async function gatherEvidence(ports: FundingPorts, req: PreviewRequest, n
     short: { venue: req.short.venue, contractId: req.short.contractId },
     long: { venue: req.long.venue, contractId: req.long.contractId },
   }, readAt);
-  // Start the optional quote alongside execution reads, but never wait for it.
-  // Late results stay local and cannot mutate the returned evidence/preview.
-  let interest: CrossexInterestRate[] | null = null;
-  void orNull(reads.interestRates()).then((rates) => { interest = rates; });
   const [rules, leverageMax, leverage, costs, account, positions, openOrders] = await Promise.all([
     orNull(reads.rules(symbols)),
     orNull(reads.leverageMax(symbols)),
@@ -78,7 +73,7 @@ export async function gatherEvidence(ports: FundingPorts, req: PreviewRequest, n
   const { readAt: _r, ...legCosts } = costs;
   const fx = stableParityRates(symbols.map((s) => parseSymbol(s).quote), currencyOf(req), readAt);
   const spreadHistory = spreadHistoryOf(ports.bookSamples, req, readAt);
-  return { readAt, history, legs, rules, leverageMax, leverage, costs: legCosts, account, interest, positions, openOrders, fx, spreadHistory };
+  return { readAt, history, legs, rules, leverageMax, leverage, costs: legCosts, account, positions, openOrders, fx, spreadHistory };
 }
 
 // A week of samples is ~20 000 rows read on the trading loop's thread (~50 ms), and the window

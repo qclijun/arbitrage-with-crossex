@@ -8,14 +8,14 @@
 import { FUNDING_ASSETS } from '../../core/coins';
 import { cmp, exact, mul } from '../../core/funding/exact';
 import { underlyingOf } from '../../core/funding/spreads';
-import { estimateFundingScenario, type BorrowEvidence, type FundingScenario, type Side } from '../../core/funding/scenario';
+import { estimateFundingScenario, type FundingScenario, type Side } from '../../core/funding/scenario';
 import { parseSymbol } from '../../core/numbers';
 import type { AdmissionState } from '../../engine/admission';
 import { fx } from '../../engine/fx';
 import type { LegSpec } from '../../engine/types';
 import { contentOf } from './content';
 import type { FundingEvidence } from './evidence';
-import { borrowEvidence, marginBlocker, positionBlockers, quoteOf, type Blocker, type LedgerView } from './gates';
+import { marginBlocker, positionBlockers, type Blocker, type LedgerView } from './gates';
 import { currencyOf, type PreviewContent, type PreviewRequest } from './request';
 import { makerPrice, size, type Sizing } from './sizing';
 
@@ -80,9 +80,7 @@ function costBlockers(req: PreviewRequest, ev: FundingEvidence): Blocker[] {
   return out;
 }
 
-function scenarioOf(
-  req: PreviewRequest, ev: FundingEvidence, sizing: Sizing, price: string | null, borrow: BorrowEvidence,
-): FundingScenario | null {
+function scenarioOf(req: PreviewRequest, ev: FundingEvidence, sizing: Sizing, price: string | null): FundingScenario | null {
   if (!sizing.qty || !price || !ev.history.admitted) return null;
   const { short, long } = ev.history.result;
   try {
@@ -91,7 +89,9 @@ function scenarioOf(
       makerLeg: req.makerLeg, makerPrice: price,
       short: { symbol: req.short.symbol, fundingTotal: short.total, ...ev.costs.short },
       long: { symbol: req.long.symbol, fundingTotal: long.total, ...ev.costs.long },
-      fx: ev.fx ?? [], borrow,
+      fx: ev.fx ?? [],
+      // Opening a perp pair borrows nothing; existing account debt's interest is account-wide (Accounts tab).
+      borrow: { status: 'not-applicable', evidence: 'opening perpetual legs borrows nothing', source: 'engine deal shape', at: ev.readAt, basis: 'real' },
       conversion: { status: 'not-applicable', evidence: 'the deal trades perpetuals only; no currency is converted',
         source: 'engine deal shape', at: ev.readAt, basis: 'real' },
     });
@@ -100,11 +100,9 @@ function scenarioOf(
   }
 }
 
-/** Execution UNKNOWNs, margin and minimum notional block; borrow carry is informational. */
+/** Execution UNKNOWNs, margin and minimum notional block. */
 function scenarioBlockers(req: PreviewRequest, ev: FundingEvidence, sizing: Sizing, scenario: FundingScenario): Blocker[] {
-  const borrowReasons = new Set(scenario.carry.amount.status === 'unknown' ? scenario.carry.amount.reasons : []);
-  const out: Blocker[] = scenario.unknown.filter((reason) => !borrowReasons.has(reason))
-    .map((reason) => ({ code: 'scenario-unknown', message: reason }));
+  const out: Blocker[] = scenario.unknown.map((reason) => ({ code: 'scenario-unknown', message: reason }));
   const { short, long } = ev.costs;
   const takers = short.fees.status === 'known' && long.fees.status === 'known' ? { short: short.fees.taker, long: long.fees.taker } : null;
   const margin = marginBlocker(ev.account, scenario, req.leverage, takers);
@@ -127,17 +125,15 @@ export function judge(req: PreviewRequest, ev: FundingEvidence, ledger: LedgerVi
   const price = makerPrice(req, ev, sizing.specs?.[req.makerLeg]);
   // Unusable rules already carry their own blocker; do not also blame the book.
   if (price === null && sizing.specs) blockers.push({ code: 'maker-price-unknown', message: 'no maker price: the maker book could not be read' });
-  const quotes = [...new Set(SIDES.map((side) => quoteOf(req[side].symbol)))];
-  const borrow = borrowEvidence(ev.account, ev.interest, quotes, ev.readAt);
   blockers.push(...costBlockers(req, ev));
   blockers.push(...positionBlockers({ short: req.short.symbol, long: req.long.symbol }, ev.positions, ev.openOrders, ledger));
-  const scenario = scenarioOf(req, ev, sizing, price, borrow);
+  const scenario = scenarioOf(req, ev, sizing, price);
   if (scenario) blockers.push(...scenarioBlockers(req, ev, sizing, scenario));
   else if (sizing.qty && price && ev.history.admitted) {
     blockers.push({ code: 'scenario-invalid', message: 'the scenario inputs are invalid' });
   }
 
-  const content = contentOf({ req, ev, sizing, price, currency: currencyOf(req), borrow, scenario });
+  const content = contentOf({ req, ev, sizing, price, currency: currencyOf(req), scenario });
   const plan: DealPlan | null = blockers.length || !sizing.specs || !sizing.qty || !price || !ev.positions ? null : {
     a: sizing.specs[req.makerLeg], b: sizing.specs[OTHER[req.makerLeg]], makerLeg: req.makerLeg, qty: sizing.qty, price,
     timeoutSec: req.timeoutSec, leverage: { a: req.leverage[req.makerLeg], b: req.leverage[OTHER[req.makerLeg]] },

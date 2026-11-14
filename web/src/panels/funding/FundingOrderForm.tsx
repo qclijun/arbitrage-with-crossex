@@ -11,7 +11,7 @@ import { SubmissionCard } from './FundingReceiptView';
 import { useFundingSubmissions } from './FundingSubmissions';
 import { decimalSign, MANUAL_OFF_TEXT, micro } from './labels';
 import { DEFAULT_NOTIONAL_USD, leverageFor, quantityFor, TIMEOUT_RANGE, type OrderDraft } from './orderDraft';
-import { PreviewSummary, warningText } from './PreviewSummary';
+import { PreviewSummary, STANDING_WARNINGS, warningText } from './PreviewSummary';
 import { useFundingOrder } from './useFundingOrder';
 
 const input = 'input num h-[26px] w-full !px-2 !py-0 text-[11px]';
@@ -149,14 +149,19 @@ export function FundingOrderForm({ row, days, snapshotId, admissionOpen, holdMs,
             {stage.kind === 'preview' && stage.notice && <p role="alert" className="text-warning">{stage.notice}</p>}
             {stage.kind === 'preview' && stage.error && <p role="alert" className="text-guava">{stage.error}</p>}
             <PreviewSummary preview={preview} />
-            {(negativeHistory || preview.content.warnings.some((w) => w === 'scenario-not-positive' || w === 'scenario-borrow-not-positive')) && (
+            {(negativeHistory || preview.content.warnings.includes('scenario-not-positive')) && (
               <p role="alert" className="font-semibold text-warning">
                 {negativeHistory ? `The ${days}d historical spread is zero or negative. ` : ''}You may still confirm, at your own risk.
               </p>
             )}
             <ul className="list-disc space-y-0.5 pl-4 text-ink-300">
-              {preview.content.warnings.map((w) => <li key={w}>{warningText(w)}</li>)}
+              {preview.content.warnings.filter((w) => !STANDING_WARNINGS.has(w)).map((w) => <li key={w}>{warningText(w)}</li>)}
             </ul>
+            {preview.content.warnings.some((w) => STANDING_WARNINGS.has(w)) && (
+              <TipLabel className={`self-start ${micro}`} title={preview.content.warnings.filter((w) => STANDING_WARNINGS.has(w)).map(warningText).join('\n')}>
+                Execution risks
+              </TipLabel>
+            )}
             <div className="flex items-center gap-3">
               <HoldToConfirmButton onConfirm={() => void order.confirm()} disabled={!canHold} holdMs={holdMs}>
                 Hold to open
