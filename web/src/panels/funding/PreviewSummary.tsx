@@ -1,8 +1,8 @@
 import { useTranslation } from 'react-i18next';
-import { cmp, decimal, exact, sign } from '../../../../src/core/funding/exact';
+import { cmp, decimal, exact } from '../../../../src/core/funding/exact';
 import type { FundingPreview } from '../../api/fundingIntents';
 import { TipLabel } from '../../components/Th';
-import { micro } from './labels';
+import { decimalSign, micro } from './labels';
 import { MIN_MINUTES } from '../../../../src/server/funding/book-samples/median';
 
 const WARNINGS: Record<string, string> = {
@@ -48,8 +48,10 @@ export function PreviewSummary({ preview }: { preview: FundingPreview }) {
   const floor = c.entryFloorBp == null ? null : exact(c.entryFloorBp);
   const belowFloor = spread !== null && floor !== null && cmp(spread, floor) < 0;
   const median = c.entryMedian.status === 'known' ? exact(c.entryMedian.medianBp) : null;
-  // By sign: a positive entry spread is favourable (green), a negative one adverse (red), zero plain.
-  const spreadTone = spread === null ? 'text-ink-400' : sign(spread) > 0 ? 'text-grass' : sign(spread) < 0 ? 'text-guava' : 'text-ink-50';
+  const spreadBp = spread === null ? null : decimal(spread, 2);
+  // By the sign of the value shown: positive is favourable (green), negative adverse (red), zero plain.
+  const spreadSign = decimalSign(spreadBp);
+  const spreadTone = spreadSign === null ? 'text-ink-400' : spreadSign > 0 ? 'text-grass' : spreadSign < 0 ? 'text-guava' : 'text-ink-50';
   const slowHedge = slowHedgeHint(preview);
   const assumptions = `Scenarios use the current book and fees; they are not a cost cap or a promise. The conversion row assumes the whole maker leg converts.\nFX ${c.fx} · amounts in ${c.currency}`;
   return (
@@ -64,7 +66,7 @@ export function PreviewSummary({ preview }: { preview: FundingPreview }) {
           <span>Daily net funding <span className="num font-semibold text-ink-50">{money(c.amounts.daily, c.currency)}</span></span>
         </p>
         <p className="flex flex-wrap gap-x-5 gap-y-1">
-          <span>{t('funding.entrySpreadLabel')} <span className={`num font-semibold ${spreadTone}`}>{spread === null ? 'UNKNOWN' : `${decimal(spread, 2)} bp`}</span></span>
+          <span>{t('funding.entrySpreadLabel')} <span className={`num font-semibold ${spreadTone}`}>{spreadBp === null ? 'UNKNOWN' : `${spreadBp} bp`}</span></span>
           <span title={t('funding.entryMedianTip', { minutes: MIN_MINUTES })}>{t('funding.entryMedianLabel')} <span className="num font-semibold text-ink-50">{median === null
             ? <span className="text-ink-400">{t('funding.entryMedianNone')}</span> : `${decimal(median, 2)} bp`}</span></span>
           <span>{t('funding.entryFloorLabel')} <span className="num font-semibold text-ink-50">{floor === null ? 'UNKNOWN' : `${decimal(floor, 2)} bp`}</span></span>

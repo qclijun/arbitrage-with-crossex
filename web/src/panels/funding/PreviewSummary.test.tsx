@@ -50,6 +50,15 @@ describe('PreviewSummary entry spread sign', () => {
     expect(spreadSpan()).toHaveClass(tone);
   });
 
+  it('colors the value it shows, so a spread below two decimals is plain rather than green or red', () => {
+    for (const tiny of ['0.004', '-0.004']) {
+      const { unmount } = render(<PreviewSummary preview={fundingPreview({}, { entrySpreadBp: tiny })} />);
+      expect(spreadSpan()).toHaveTextContent('0 bp');
+      expect(spreadSpan()).toHaveClass('text-ink-50');
+      unmount();
+    }
+  });
+
   it('greys an unknown spread and says there is no median with under a day of samples', () => {
     render(<PreviewSummary preview={fundingPreview({}, { entrySpreadBp: null })} />);
     expect(spreadSpan()).toHaveClass('text-ink-400');
