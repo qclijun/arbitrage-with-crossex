@@ -2,12 +2,12 @@ import { useEffect, useRef } from 'react';
 import { useAccount, useAccountInterest, useActiveDeals, useAlerts, useAssetView, useBorosCollateral, useCredentials, useOpenOrders, useOpportunities, usePositions, useRiskEvidence, useTerminalHealth } from '../api/queries';
 import { readEvidence } from '../api/client';
 import { useTabActive } from '../components/TabBar';
-import { contracts, evaluateRisk, formatRiskTime, formatRiskValue, scopeKey, validateEvidence, visibleRiskChecks, type MetricEvidence, type RiskScope, type RiskState, type RiskStatus } from '../lib/risk';
+import { contracts, evaluateRisk, formatRiskTime, gateUserOf, formatRiskValue, scopeKey, validateEvidence, visibleRiskChecks, type MetricEvidence, type RiskScope, type RiskState, type RiskStatus } from '../lib/risk';
 import { riskMeasurements } from '../lib/riskSources';
 import { useTrackedAddress } from './trackedAddress';
 import { useStrategySlices } from '../api/sliceQueries';
 
-const IDENTITY_REREAD_MS = 30_000;
+export const IDENTITY_REREAD_MS = 30_000;
 const tones: Record<RiskStatus, string> = { CRITICAL: 'text-negative', WARNING: 'text-warning', UNKNOWN: 'text-ink-400', OK: 'text-positive', PAUSED: 'text-ink-500' };
 const featured = ['gate.equity_usd', 'gate.upnl_usd', 'gate.loss_equity_ratio', 'boros.equity_usd', 'boros.rate_mtm_usd',
   'boros.mtm_loss_equity_ratio', 'hedge.perp_net_eth', 'hedge.perp_net_btc', 'hedge.residual_equity_ratio',
@@ -29,18 +29,18 @@ export function RiskPanel() {
     pool: 'account' };
   const supplement = useRiskEvidence(scope);
   // The server mints a new identity per process, so after a restart every read carries
-  // an id the once-fetched credentials do not: re-read it, retrying a failed read at most every 30 s.
+  // an id the once-fetched credentials do not: re-read it, retrying a failed re-read at most every 30 s.
+  // A failed first read never mounts this panel (App shows setup), so it needs no retry here.
   const servedId = [account, positions].map(q => readEvidence(q.data)?.credentialId).find(id => id && id !== scope.credentialId);
   const lastReread = useRef(-Infinity);
   useEffect(() => {
-    if (!servedId || credentials.isFetching || Date.now() - lastReread.current < IDENTITY_REREAD_MS) return;
+    if (!servedId || !credentials.data || credentials.isFetching || Date.now() - lastReread.current < IDENTITY_REREAD_MS) return;
     lastReread.current = Date.now();
     void credentials.refetch();
   });
   // The Gate user is the account that survives a restart; only read under the current identity counts.
-  const rawUser = (account.data as { userId?: unknown } | undefined)?.userId;
-  const gateUser = readEvidence(account.data)?.credentialId === scope.credentialId && scope.credentialId
-    && (typeof rawUser === 'string' || typeof rawUser === 'number') && String(rawUser).trim() ? String(rawUser).trim() : null;
+  const currentAccount = Boolean(scope.credentialId) && readEvidence(account.data)?.credentialId === scope.credentialId;
+  const gateUser = currentAccount ? gateUserOf(account.data) : null;
   const deals = useActiveDeals();
   const orders = useOpenOrders();
   const alerts = useAlerts();
@@ -73,8 +73,8 @@ export function RiskPanel() {
   // A new identity on the same wallet keeps known severity until a different Gate user is proven;
   // values read under the old identity are always dropped.
   if (local.current.key !== key) {
-    const same = local.current.subject === subject;
-    local.current = { key, subject, user: same ? local.current.user : null, state: same ? local.current.state : {}, history: {} };
+    const sameSubject = local.current.subject === subject;
+    local.current = { key, subject, user: sameSubject ? local.current.user : null, state: sameSubject ? local.current.state : {}, history: {} };
   }
   if (gateUser) {
     if (local.current.user && local.current.user !== gateUser) local.current.state = {};

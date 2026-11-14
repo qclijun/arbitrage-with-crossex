@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { RiskPanel } from './RiskPanel';
+import { IDENTITY_REREAD_MS, RiskPanel } from './RiskPanel';
 import { TrackedAddressProvider } from './trackedAddress';
 import { STRATEGY_STORAGE_KEY } from './HomeControls';
 import { env, server } from '../test/server';
@@ -43,7 +43,7 @@ describe('Risk identity across a server restart', () => {
     await waitFor(() => expect(client.getQueryState(['credentials'])?.error).toBeTruthy());
     credentialsFail = false;
     const real = Date.now.bind(Date);
-    vi.spyOn(Date, 'now').mockImplementation(() => real() + 31_000);
+    vi.spyOn(Date, 'now').mockImplementation(() => real() + IDENTITY_REREAD_MS + 1_000);
     await client.refetchQueries({ queryKey: ['positions'] });
     await waitFor(() => expect(check('data.age_seconds')).not.toHaveTextContent('Account identity not verified'));
     expect(check('gate.im_coverage').querySelector('summary')).toHaveTextContent('CRITICAL');
@@ -66,15 +66,12 @@ describe('Risk identity across a server restart', () => {
     await waitFor(() => expect(check('gate.im_coverage').querySelector('summary')).toHaveTextContent('UNKNOWN'));
     expect(check('gate.im_coverage')).not.toHaveTextContent('Previous CRITICAL cannot be verified');
   });
-  it('retries a first /credentials read that failed', async () => {
-    credentialsFail = true;
+  it('keeps CRITICAL when the new identity reads the same Gate user and the metric stays unverifiable', async () => {
     mount();
-    await waitFor(() => expect(client.getQueryState(['credentials'])?.error).toBeTruthy());
-    expect(check('data.age_seconds')).toHaveTextContent('Account identity not verified');
-    credentialsFail = false;
-    const real = Date.now.bind(Date);
-    vi.spyOn(Date, 'now').mockImplementation(() => real() + 31_000);
-    await client.refetchQueries({ queryKey: ['positions'] });
     await waitFor(() => expect(check('gate.im_coverage').querySelector('summary')).toHaveTextContent('CRITICAL'));
+    scope.credentialId = 'process-b'; im = '0';
+    await client.invalidateQueries();
+    await waitFor(() => expect(check('data.age_seconds')).not.toHaveTextContent('Account identity not verified'));
+    expect(check('gate.im_coverage')).toHaveTextContent('Previous CRITICAL cannot be verified');
   });
 });
