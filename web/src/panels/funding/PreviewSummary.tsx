@@ -15,12 +15,6 @@ const WARNINGS: Record<string, string> = {
   'scenario-not-positive': 'This scenario is not positive: the daily income or the hold result is zero or negative.',
 };
 
-/** Shown on every preview, so they sit behind one tip instead of the list. */
-export const STANDING_WARNINGS = new Set([
-  'maker-expiry-converts-remainder-to-taker', 'taker-ioc-has-no-price-or-cost-cap', 'one-leg-exposure-until-hedged',
-  'trading-permission-inferred-from-signed-reads', 'risk-exempts-only-reconciled-floating-quantity',
-]);
-
 export function warningText(code: string): string {
   const lev = /^leverage-change:(.+):(\d+)->(\d+)$/.exec(code);
   if (lev) return `Leverage on ${lev[1]} changes from ${lev[2]}x to ${lev[3]}x before any order.`;

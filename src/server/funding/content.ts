@@ -7,21 +7,13 @@ import { exact, sign } from '../../core/funding/exact';
 import { divideRounded } from '../../core/funding/history';
 import type { Amount, FeeEvidence, FundingScenario, Payback, Side } from '../../core/funding/scenario';
 import { entrySpreadBp } from '../../engine/entry-spread';
+import { ACKNOWLEDGED } from './acknowledged';
 import { entryMedianOf } from './book-samples/median';
 import { defaultEntryFloorBp } from './entry-floor';
 import { sameLeverage } from '../../engine/leverage';
 import type { FundingEvidence } from './evidence';
 import { candidateIdOf, type PreviewContent, type PreviewRequest } from './request';
 import { SIDE, type Sizing } from './sizing';
-
-/** Risks every confirmation acknowledges, whatever the numbers. */
-export const ACKNOWLEDGED = [
-  'maker-expiry-converts-remainder-to-taker',
-  'taker-ioc-has-no-price-or-cost-cap',
-  'one-leg-exposure-until-hedged',
-  'trading-permission-inferred-from-signed-reads',
-  'risk-exempts-only-reconciled-floating-quantity',
-];
 
 function shown(amount: Amount | undefined, places: number): string | null {
   if (!amount || amount.status !== 'known') return null;

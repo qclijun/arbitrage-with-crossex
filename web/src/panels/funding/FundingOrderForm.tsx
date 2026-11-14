@@ -1,5 +1,6 @@
 import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
+import { ACKNOWLEDGED } from '../../../../src/server/funding/acknowledged';
 import { ENTRY_FLOOR_OFFSET_BP } from '../../../../src/server/funding/entry-floor';
 import type { HistoryDays } from '../../../../src/core/funding/history';
 import type { BoardRow } from '../../api/fundingOpportunities';
@@ -11,7 +12,7 @@ import { SubmissionCard } from './FundingReceiptView';
 import { useFundingSubmissions } from './FundingSubmissions';
 import { decimalSign, MANUAL_OFF_TEXT, micro } from './labels';
 import { DEFAULT_NOTIONAL_USD, leverageFor, quantityFor, TIMEOUT_RANGE, type OrderDraft } from './orderDraft';
-import { PreviewSummary, STANDING_WARNINGS, warningText } from './PreviewSummary';
+import { PreviewSummary, warningText } from './PreviewSummary';
 import { useFundingOrder } from './useFundingOrder';
 
 const input = 'input num h-[26px] w-full !px-2 !py-0 text-[11px]';
@@ -155,10 +156,10 @@ export function FundingOrderForm({ row, days, snapshotId, admissionOpen, holdMs,
               </p>
             )}
             <ul className="list-disc space-y-0.5 pl-4 text-ink-300">
-              {preview.content.warnings.filter((w) => !STANDING_WARNINGS.has(w)).map((w) => <li key={w}>{warningText(w)}</li>)}
+              {preview.content.warnings.filter((w) => !ACKNOWLEDGED.includes(w)).map((w) => <li key={w}>{warningText(w)}</li>)}
             </ul>
-            {preview.content.warnings.some((w) => STANDING_WARNINGS.has(w)) && (
-              <TipLabel className={`self-start ${micro}`} title={preview.content.warnings.filter((w) => STANDING_WARNINGS.has(w)).map(warningText).join('\n')}>
+            {preview.content.warnings.some((w) => ACKNOWLEDGED.includes(w)) && (
+              <TipLabel className={`self-start ${micro}`} title={preview.content.warnings.filter((w) => ACKNOWLEDGED.includes(w)).map(warningText).join('\n')}>
                 Execution risks
               </TipLabel>
             )}
