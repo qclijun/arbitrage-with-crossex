@@ -3,7 +3,7 @@ import type { AppDeps } from '../app';
 import { CoreError } from '../../core/errors';
 import { credentialIdentity } from '../readScope';
 import { sameRiskTerminal } from '../riskTerminal';
-import { contracts, evaluateRisk, rules, scopeKey, visibleRiskChecks, type RiskScope, type RiskState } from '../../core/risk';
+import { contracts, evaluateRisk, gateUserOf, rules, scopeKey, visibleRiskChecks, type RiskScope, type RiskState } from '../../core/risk';
 import { riskMeasurements, type RiskInputs, type RiskRead } from '../../../web/src/lib/riskSources';
 import type { ReadEvidence } from '../../../web/src/api/client';
 import type { ProducerScope } from './riskEvidence';
@@ -108,9 +108,7 @@ export function riskReportRoutes(_deps: AppDeps) {
       const adapted = riskMeasurements(scope, inputs, now, false, evidenceFor);
       const settings = inputs.supplement.data && scopeKey(inputs.supplement.data.scope) === scopeKey(scope) ? inputs.supplement.data.settings : undefined;
       const legacy = previous?.producerScope;
-      const rawUser = (inputs.account.data as { userId?: unknown } | undefined)?.userId;
-      const verifiedUser = (typeof rawUser === 'string' || typeof rawUser === 'number') && String(rawUser).trim()
-        ? String(rawUser).trim() : null;
+      const verifiedUser = gateUserOf(inputs.account.data);
       const sameLegacy = legacy && legacy.root === address && legacy.account_id === accountId && legacy.base === 'ETH'
         && legacy.collateral_token_id === 2 && typeof legacy.gate_user_id === 'string' && legacy.gate_user_id.trim()
         && (verifiedUser === null || legacy.gate_user_id === verifiedUser)

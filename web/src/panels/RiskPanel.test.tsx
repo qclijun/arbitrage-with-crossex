@@ -192,14 +192,14 @@ describe('rendered Risk / shared API evidence', () => {
     await client.refetchQueries({ queryKey: ['account'], exact: true });
     await waitFor(() => expect(check('gate.im_coverage').querySelector('summary')).toHaveTextContent('OK'));
   });
-  it('clears foreign wallet values and previous severity on wallet and credential transitions', async () => {
+  it('clears foreign wallet values and severity on a wallet switch; a credential switch drops only old values', async () => {
     mount();
     await waitFor(() => expect(check('boros.available_eth')).toHaveTextContent('0.012000 ETH'));
     fireEvent.click(screen.getByRole('button', { name: 'Switch wallet' }));
     await waitFor(() => expect(check('boros.available_eth').querySelector('summary')).toHaveTextContent('UNKNOWN'));
     expect(check('boros.available_eth')).not.toHaveTextContent('0.012000');
     fireEvent.click(screen.getByRole('button', { name: 'Switch credentials' }));
-    await waitFor(() => expect(check('gate.im_coverage').querySelector('summary')).toHaveTextContent('UNKNOWN'));
+    await waitFor(() => expect(check('gate.im_coverage')).toHaveTextContent('Previous CRITICAL cannot be verified'));
     expect(check('gate.im_coverage')).not.toHaveTextContent('Historical last success');
   });
   it('omits category 8 even with depegged quotes and a known custody incident', async () => {

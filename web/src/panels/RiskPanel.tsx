@@ -1,11 +1,13 @@
 import { useEffect, useRef } from 'react';
 import { useAccount, useAccountInterest, useActiveDeals, useAlerts, useAssetView, useBorosCollateral, useCredentials, useOpenOrders, useOpportunities, usePositions, useRiskEvidence, useTerminalHealth } from '../api/queries';
+import { readEvidence } from '../api/client';
 import { useTabActive } from '../components/TabBar';
-import { contracts, evaluateRisk, formatRiskTime, formatRiskValue, scopeKey, validateEvidence, visibleRiskChecks, type MetricEvidence, type RiskScope, type RiskState, type RiskStatus } from '../lib/risk';
+import { contracts, evaluateRisk, formatRiskTime, formatRiskValue, gateUserOf, scopeKey, validateEvidence, visibleRiskChecks, type MetricEvidence, type RiskScope, type RiskState, type RiskStatus } from '../lib/risk';
 import { riskMeasurements } from '../lib/riskSources';
 import { useTrackedAddress } from './trackedAddress';
 import { useStrategySlices } from '../api/sliceQueries';
 
+export const IDENTITY_REREAD_MS = 30_000;
 const tones: Record<RiskStatus, string> = { CRITICAL: 'text-negative', WARNING: 'text-warning', UNKNOWN: 'text-ink-400', OK: 'text-positive', PAUSED: 'text-ink-500' };
 const featured = ['gate.equity_usd', 'gate.upnl_usd', 'gate.loss_equity_ratio', 'boros.equity_usd', 'boros.rate_mtm_usd',
   'boros.mtm_loss_equity_ratio', 'hedge.perp_net_eth', 'hedge.perp_net_btc', 'hedge.residual_equity_ratio',
@@ -26,6 +28,19 @@ export function RiskPanel() {
     accountId: collateral.data && collateral.data.address.toLowerCase() === address?.toLowerCase() ? collateral.data.accountId : 0,
     pool: 'account' };
   const supplement = useRiskEvidence(scope);
+  // The server mints a new identity per process, so after a restart every read carries
+  // an id the once-fetched credentials do not: re-read it, retrying a failed re-read at most every 30 s.
+  // A failed first read never mounts this panel (App shows setup), so it needs no retry here.
+  const servedId = [account, positions].map(q => readEvidence(q.data)?.credentialId).find(id => id && id !== scope.credentialId);
+  const lastReread = useRef(-Infinity);
+  useEffect(() => {
+    if (!servedId || !credentials.data || credentials.isFetching || Date.now() - lastReread.current < IDENTITY_REREAD_MS) return;
+    lastReread.current = Date.now();
+    void credentials.refetch();
+  });
+  // The Gate user is the account that survives a restart; only read under the current identity counts.
+  const currentAccount = Boolean(scope.credentialId) && readEvidence(account.data)?.credentialId === scope.credentialId;
+  const gateUser = currentAccount ? gateUserOf(account.data) : null;
   const deals = useActiveDeals();
   const orders = useOpenOrders();
   const alerts = useAlerts();
@@ -51,9 +66,20 @@ export function RiskPanel() {
   const opportunities = useOpportunities({ sizeBy: 'notional', sizeUsd: actualSize, borosEntry: 'market', entryMode: 'both-market', exitMode: 'roll' },
     shown && preliminary.days !== null && preliminary.days < 14 && actualSize > 0 && Boolean(supplement.data?.baseline && scopeKey(supplement.data.scope) === scopeKey(scope)));
   const adapted = riskMeasurements(scope, { ...inputs, opportunities }, now);
-  const local = useRef<{ key: string; state: RiskState; history: Record<string, MetricEvidence> }>({ key: '', state: {}, history: {} });
+  const local = useRef<{ key: string; subject: string; user: string | null; state: RiskState; history: Record<string, MetricEvidence> }>(
+    { key: '', subject: '', user: null, state: {}, history: {} });
   const key = scopeKey(scope);
-  if (local.current.key !== key) local.current = { key, state: {}, history: {} };
+  const subject = scopeKey({ ...scope, credentialId: '' });
+  // A new identity on the same wallet keeps known severity until a different Gate user is proven;
+  // values read under the old identity are always dropped.
+  if (local.current.key !== key) {
+    const sameSubject = local.current.subject === subject;
+    local.current = { key, subject, user: sameSubject ? local.current.user : null, state: sameSubject ? local.current.state : {}, history: {} };
+  }
+  if (gateUser) {
+    if (local.current.user && local.current.user !== gateUser) local.current.state = {};
+    local.current.user = gateUser;
+  }
   for (const [id, metric] of Object.entries(adapted.metrics)) {
     if (!validateEvidence(id, metric, scope, now)) local.current.history[id] = metric;
     else if (local.current.history[id]) adapted.metrics[id] = { ...metric, historicalValue: local.current.history[id].value };

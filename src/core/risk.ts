@@ -102,6 +102,12 @@ export function visibleRiskChecks(checks: RiskCheck[]): RiskCheck[] {
   return checks.filter(check => check.risk !== 8
     && check.id !== 'hedge.market_identity_match' && check.id !== 'positions.unexpected_change_eth');
 }
+/** The Gate user of an /account read: the account identity that survives a terminal restart. */
+export function gateUserOf(account: unknown): string | null {
+  const raw = (account as { userId?: unknown } | undefined)?.userId;
+  const user = typeof raw === 'string' || typeof raw === 'number' ? String(raw).trim() : '';
+  return user || null;
+}
 export function scopeKey(scope: RiskScope): string {
   return JSON.stringify([scope.credentialId, scope.address?.toLowerCase(), scope.accountId, scope.pool]);
 }
