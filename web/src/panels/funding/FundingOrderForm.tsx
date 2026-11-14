@@ -103,7 +103,8 @@ export function FundingOrderForm({ row, days, snapshotId, admissionOpen, holdMs,
   const preview = stage.kind === 'preview' || stage.kind === 'sending' ? stage.preview : null;
   const historySign = decimalSign(row.windows.find((w) => w.days === days)?.netTotal);
   const negativeHistory = historySign === 0 || historySign === -1;
-  const canHold = stage.kind === 'preview' && !!stage.preview.previewId && !order.expired && admissionOpen && !blocked;
+  const { stale } = order;
+  const canHold = stage.kind === 'preview' && !stale && !!stage.preview.previewId && !order.expired && admissionOpen && !blocked;
 
   // Two columns, as in Open this strategy: the draft on the left, and on the right everything the
   // hold confirms, so the bound preview and its confirm button are read together without scrolling.
@@ -149,7 +150,7 @@ export function FundingOrderForm({ row, days, snapshotId, admissionOpen, holdMs,
           <>
             {stage.kind === 'preview' && stage.notice && <p role="alert" className="text-warning">{stage.notice}</p>}
             {stage.kind === 'preview' && stage.error && <p role="alert" className="text-guava">{stage.error}</p>}
-            <PreviewSummary preview={preview} />
+            <div className={stale ? 'opacity-50' : undefined}><PreviewSummary preview={preview} /></div>
             {(negativeHistory || preview.content.warnings.includes('scenario-not-positive')) && (
               <p role="alert" className="font-semibold text-warning">
                 {negativeHistory ? `The ${days}d historical spread is zero or negative. ` : ''}You may still confirm, at your own risk.
@@ -164,11 +165,12 @@ export function FundingOrderForm({ row, days, snapshotId, admissionOpen, holdMs,
               </TipLabel>
             )}
             <div className="flex items-center gap-3">
-              <HoldToConfirmButton onConfirm={() => void order.confirm()} disabled={!canHold} holdMs={holdMs}>
+              <HoldToConfirmButton onConfirm={() => void order.confirm()} onHoldChange={order.hold} disabled={!canHold} holdMs={holdMs}
+                confirmKey={preview.previewId ?? undefined}>
                 Hold to open
               </HoldToConfirmButton>
               <p className={micro}>
-                {order.expired ? 'Preview expired — preview again.' : stage.kind === 'preview' ? `Valid for ${Math.max(0, Math.ceil((stage.deadline - order.clock) / 1000))} s.` : ''}
+                {stale ? (needs.length ? 'Fix the inputs to preview again.' : 'Inputs changed — recalculating…') : order.expired ? 'Preview expired — preview again.' : stage.kind === 'preview' ? `Valid for ${Math.max(0, Math.ceil((stage.deadline - order.clock) / 1000))} s.` : ''}
               </p>
             </div>
           </>

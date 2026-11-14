@@ -1,9 +1,10 @@
 /**
  * The opportunity order flow (ticket 13) over ticket 12's protocol: draft →
- * preview (valid until the server's expiresAt) → confirm → accept. Any edit
- * drops the preview; a refusal that carries a new preview replaces it and
- * must be confirmed again. The acceptance is recorded
- * durably before its one send (ticket 14); a lost or 5xx answer is handed to
+ * preview (valid until the server's expiresAt) → confirm → accept. A shown
+ * preview re-previews in the background every REFRESH_MS; an edit marks it
+ * stale (not holdable) and re-previews once typing pauses. A refusal that
+ * carries a new preview replaces it and must be confirmed again. The
+ * acceptance is recorded durably before its one send (ticket 14); a lost or 5xx answer is handed to
  * the page's submissions, which look it up by id. Nothing is retried or
  * re-created from here, and nothing here decides admission; the server does.
  */
@@ -20,7 +21,7 @@ import { DEFAULT_DRAFT, draftErrors, previewRequest, type OrderDraft, type Sugge
 export type OrderStage =
   | { kind: 'draft'; message?: string }
   | { kind: 'previewing' }
-  | { kind: 'preview'; preview: FundingPreview; deadline: number; notice?: string; error?: string }
+  | { kind: 'preview'; preview: FundingPreview; deadline: number; stale: boolean; notice?: string; error?: string }
   | { kind: 'sending'; preview: FundingPreview; deadline: number; intentId: string };
 
 /**
@@ -42,6 +43,11 @@ function previewIn(details: Record<string, unknown> | undefined): FundingPreview
     && typeof p.contentHash === 'string' && !!p.content && Array.isArray(p.blockers);
   return ok ? (p as FundingPreview) : undefined;
 }
+
+/** Background re-preview cadence; matches the server's 10 s evidence cache. */
+export const REFRESH_MS = 10_000;
+/** Quiet time after an edit before the stale preview is re-previewed. */
+const EDIT_DEBOUNCE_MS = 500;
 
 /**
  * Only a 4xx is a definitive refusal; anything else may have been accepted.
@@ -66,6 +72,8 @@ export function useFundingOrder(opts: {
   // A preview answer for an older draft is dropped, never shown.
   const seq = useRef(0);
   const sending = useRef(false);
+  // While the user holds to open, no background refresh starts; one already in flight cancels the hold (confirmKey).
+  const holding = useRef(false);
 
   useEffect(() => {
     const t = setInterval(() => setClock(now()), 250);
@@ -75,7 +83,7 @@ export function useFundingOrder(opts: {
   // A preview names its snapshot: a new snapshot makes it stale, though the draft stays.
   useEffect(() => {
     seq.current += 1;
-    setStage((s) => (s.kind === 'preview' || s.kind === 'previewing' ? { kind: 'draft' } : s));
+    setStage((s) => (s.kind === 'preview' ? { ...s, stale: true } : s.kind === 'previewing' ? { kind: 'draft' } : s));
   }, [snapshotId]);
 
   const sQuantity = suggested?.quantity;
@@ -99,20 +107,22 @@ export function useFundingOrder(opts: {
     seq.current += 1;
     touched.current.add(field);
     setDraft((d) => ({ ...d, ...(!touched.current.has('entryFloorBp') ? { entryFloorBp: '' } : {}), [field]: value }));
-    setStage((s) => (s.kind === 'preview' || s.kind === 'previewing' || s.kind === 'draft' ? { kind: 'draft' } : s));
+    setStage((s) => (s.kind === 'preview' ? { ...s, stale: true, notice: undefined, error: undefined }
+      : s.kind === 'previewing' || s.kind === 'draft' ? { kind: 'draft' } : s));
   }, []);
 
   const show = (preview: FundingPreview, sentAt: number, notice?: string) => {
     const at = now();
     setClock(at);
     if (!touched.current.has('entryFloorBp')) setDraft((d) => ({ ...d, entryFloorBp: preview.content.entryFloorBp ?? '' }));
-    setStage({ kind: 'preview', preview, deadline: deadlineOf(preview, sentAt, at), notice });
+    setStage({ kind: 'preview', preview, deadline: deadlineOf(preview, sentAt, at), stale: false, notice });
   };
 
   const requestPreview = async () => {
     if (Object.keys(errors).length || locked) return;
     const request = ++seq.current;
-    setStage({ kind: 'previewing' });
+    // A shown preview stays on screen until its replacement arrives.
+    setStage((s) => (s.kind === 'preview' ? s : { kind: 'previewing' }));
     const sentAt = now();
     try {
       const preview = await previewFunding(previewRequest(row, days, snapshotId, { ...draft, entryFloorBp: touched.current.has('entryFloorBp') ? draft.entryFloorBp : '' }));
@@ -120,14 +130,32 @@ export function useFundingOrder(opts: {
       if (preview.blockers.some((b) => b.code === 'history-snapshot-superseded')) void client.invalidateQueries({ queryKey: ['funding', 'opportunities'] });
       if (request === seq.current) show(preview, sentAt);
     } catch (err) {
-      if (request === seq.current) setStage({ kind: 'draft', message: (err as Error).message });
+      const message = (err as Error).message;
+      if (request === seq.current) setStage((s) => (s.kind === 'preview' ? { ...s, error: message } : { kind: 'draft', message }));
     }
   };
+  const refresh = useRef(requestPreview);
+  refresh.current = requestPreview;
+
+  // Runs while stale too, so a re-preview that failed after an edit is retried.
+  const shown = stage.kind === 'preview';
+  useEffect(() => {
+    if (!shown) return;
+    const t = setInterval(() => { if (!holding.current) void refresh.current(); }, REFRESH_MS);
+    return () => clearInterval(t);
+  }, [shown]);
+
+  const stale = stage.kind === 'preview' && stage.stale;
+  useEffect(() => {
+    if (!stale) return;
+    const t = setTimeout(() => void refresh.current(), EDIT_DEBOUNCE_MS);
+    return () => clearTimeout(t);
+  }, [stale, draft, snapshotId]);
 
   const confirm = async () => {
     const previewId = stage.kind === 'preview' ? stage.preview.previewId : null;
     // One send per confirmation, even if a second hold lands before the re-render.
-    if (stage.kind !== 'preview' || !previewId || sending.current) return;
+    if (stage.kind !== 'preview' || stage.stale || !previewId || sending.current) return;
     const { preview, deadline } = stage;
     // The countdown ticks every 250 ms; the deadline is checked at the moment of confirming too.
     if (now() >= deadline) {
@@ -166,5 +194,6 @@ export function useFundingOrder(opts: {
   };
 
   const expired = (stage.kind === 'preview' || stage.kind === 'sending') && clock >= stage.deadline;
-  return { draft, errors, edit, stage, locked, expired, clock, requestPreview, confirm };
+  const hold = useCallback((on: boolean) => { holding.current = on; }, []);
+  return { draft, errors, edit, stage, locked, expired, stale, clock, requestPreview, confirm, hold };
 }

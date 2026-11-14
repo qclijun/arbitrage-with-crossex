@@ -12,8 +12,7 @@ it('shows the preview floor and invalidates confirmation when the user edits it'
   expect(within(summary).getByText('12.5 bp')).toBeInTheDocument();
   expect(screen.getByLabelText('Entry spread floor (bp)')).toHaveValue('2.5');
   type('Entry spread floor (bp)', '-3.25');
-  expect(screen.queryByRole('button', { name: 'Hold to open' })).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+  expect(screen.getByRole('button', { name: 'Hold to open' })).toBeDisabled();
   await waitFor(() => expect(bodies).toHaveLength(2));
   expect(bodies[1].entryFloorBp).toBe('-3.25');
 });

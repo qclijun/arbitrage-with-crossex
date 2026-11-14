@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 interface Props {
   onConfirm: () => void;
   disabled?: boolean;
+  /** Told true when a hold starts and false when it ends (confirmed, released, or cancelled). */
+  onHoldChange?: (holding: boolean) => void;
   /** A changed reviewed intent cancels an in-progress hold. */
   confirmKey?: string;
   /** Hold duration. The product gate is 800ms; tests may shorten. */
@@ -40,18 +42,21 @@ const CIRC = 2 * Math.PI * R;
  * cancels. Deliberately NO keyboard activation — Enter/Space are swallowed so a
  * stray keypress can never send an order.
  */
-export function HoldToConfirmButton({ onConfirm, disabled, confirmKey, holdMs = 800, tone = 'cyan', className, title, children }: Props) {
+export function HoldToConfirmButton({ onConfirm, onHoldChange, disabled, confirmKey, holdMs = 800, tone = 'cyan', className, title, children }: Props) {
   const { t } = useTranslation();
   const [progress, setProgress] = useState(0);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
   const fired = useRef(false);
   const confirmRef = useRef(onConfirm);
   confirmRef.current = onConfirm;
+  const holdChangeRef = useRef(onHoldChange);
+  holdChangeRef.current = onHoldChange;
 
   const cancel = useCallback(() => {
     if (timer.current !== null) {
       clearInterval(timer.current);
       timer.current = null;
+      holdChangeRef.current?.(false);
     }
     setProgress(0);
   }, []);
@@ -72,6 +77,7 @@ export function HoldToConfirmButton({ onConfirm, disabled, confirmKey, holdMs = 
     fired.current = false;
     const startedAt = Date.now();
     setProgress(0.02);
+    holdChangeRef.current?.(true);
     timer.current = setInterval(() => {
       const p = (Date.now() - startedAt) / holdMs;
       if (p >= 1) {

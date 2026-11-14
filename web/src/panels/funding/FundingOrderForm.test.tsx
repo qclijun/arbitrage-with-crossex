@@ -166,7 +166,7 @@ describe('FundingOrderForm', () => {
     expect(screen.getByText(/DONE is not proof of a full fill/)).toBeInTheDocument();
   });
 
-  it('any edit drops the preview and aborts a hold in progress', async () => {
+  it('any edit marks the preview stale, aborts a hold in progress, and re-previews once typing pauses', async () => {
     const bodies = servePreviews(fundingPreview());
     let accepted = 0;
     server.use(http.post('/api/funding/intents', () => {
@@ -179,12 +179,14 @@ describe('FundingOrderForm', () => {
     await screen.findByRole('region', { name: 'Preview' });
     fireEvent.pointerDown(screen.getByRole('button', { name: 'Hold to open' }));
     type('Long leverage', '6');
-    expect(screen.queryByRole('region', { name: 'Preview' })).not.toBeInTheDocument();
+    // The old numbers stay on screen, but cannot be held.
+    expect(screen.getByRole('region', { name: 'Preview' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Hold to open' })).toBeDisabled();
+    expect(screen.getByText(/recalculating/)).toBeInTheDocument();
     await new Promise((r) => setTimeout(r, 600));
     expect(accepted).toBe(0);
-    fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
-    await screen.findByRole('region', { name: 'Preview' });
-    expect(bodies.at(-1).leverage).toEqual({ short: '3', long: '6' });
+    await waitFor(() => expect(bodies.at(-1).leverage).toEqual({ short: '3', long: '6' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Hold to open' })).toBeEnabled());
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
   });
 
@@ -312,7 +314,7 @@ describe('FundingOrderForm', () => {
     expect(screen.getByRole('button', { name: 'Preview' })).toBeDisabled();
   });
 
-  it('a new history snapshot drops the preview but keeps what was typed', async () => {
+  it('a new history snapshot re-previews against it and keeps what was typed', async () => {
     const bodies = servePreviews(fundingPreview());
     const client = new QueryClient();
     const ui = (snapshotId: string) => (
@@ -326,9 +328,8 @@ describe('FundingOrderForm', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
     await screen.findByRole('region', { name: 'Preview' });
     rerender(ui('snap-2'));
-    expect(screen.queryByRole('region', { name: 'Preview' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Hold to open' })).toBeDisabled();
     expect(screen.getByLabelText('Quantity (BTC)')).toHaveValue('0.01050');
-    fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
     await waitFor(() => expect(bodies).toHaveLength(2));
     expect(bodies[1].snapshotId).toBe('snap-2');
   });
