@@ -88,8 +88,7 @@ describe('FundingOrderForm', () => {
     });
     const summary = await screen.findByRole('region', { name: 'Preview' });
     expect(summary).toHaveTextContent('Quantity 0.01 BTC');
-    expect(summary).toHaveTextContent('you typed 0.01050 BTC');
-    expect(summary).toHaveTextContent('rounded down to the common lot step 0.001');
+    expect(summary).not.toHaveTextContent('you typed');
     const legs = within(summary).getByRole('table', { name: 'Legs' });
     // Symbol and side are in the title and the leg name; each leg shows its margin at its leverage.
     expect(legs).toHaveTextContent('shorthedge3x166.67 USDT');
