@@ -3,8 +3,10 @@
  * (ticket 12). Every method is one fresh read — no cache, no write — and
  * throws on failure; the caller turns a throw into UNKNOWN, never a pass.
  */
-import type { CrossexAccount, CrossexOrder, Symbol as RuleSymbol } from 'gate-api';
-import type { Clients } from '../../core/clients';
+import type https from 'node:https';
+import type { CrossExApi, CrossexAccount, CrossexOrder, Symbol as RuleSymbol } from 'gate-api';
+import { gateProxy, type Clients } from '../../core/clients';
+import { engineProxyRoute, keepAliveCrossEx } from '../../core/engine-transport';
 import { fetchVenueBookWithDiagnostics, type VenueBookResult } from '../../core/estimate/books';
 import type { VenueFeeRow } from '../../core/estimate/fees';
 import { getPositionLimits } from '../../core/orders';
@@ -24,8 +26,33 @@ export interface FundingReads {
   historyOrders(): Promise<CrossexOrder[]>;
 }
 
+/** Up to 7 signed reads per preview run at once; a pool of its own, apart from the engine's. */
+const READ_SOCKETS = 8;
+const pools = new WeakMap<Clients, { route: string | undefined; agent: https.Agent; client: CrossExApi }>();
+
+/**
+ * Previews re-read every 10 s, and the shared client's Axios proxy closes every tunnel, so each
+ * signed read paid a fresh CONNECT+TLS (~1 s via GATE_PROXY). These reads keep theirs alive, per
+ * credential set and proxy route. A client the pool cannot serve (no TLS endpoint, no factory)
+ * reads through the shared client, as before; reads only, so nothing here retries or writes.
+ */
+function pooledCrossEx(clients: Clients): CrossExApi {
+  const route = engineProxyRoute(gateProxy());
+  const hit = pools.get(clients);
+  if (hit && hit.route === route) return hit.client;
+  hit?.agent.destroy();
+  pools.delete(clients);
+  try {
+    const { agent, client } = keepAliveCrossEx(clients, route, READ_SOCKETS);
+    pools.set(clients, { route, agent, client });
+    return client;
+  } catch {
+    return clients.crossEx;
+  }
+}
+
 export function gateFundingReads(getClients: () => Clients): FundingReads {
-  const crossEx = () => getClients().crossEx;
+  const crossEx = () => pooledCrossEx(getClients());
   return {
     rules: async (symbols) => (await crossEx().listCrossexRuleSymbols({ symbols: symbols.join(',') })).body ?? [],
     // The top tier's leverage; a symbol with no tiers is left out.

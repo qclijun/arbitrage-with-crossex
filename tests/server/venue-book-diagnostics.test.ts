@@ -1,6 +1,6 @@
 import axios, { AxiosError } from 'axios';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fetchVenueBook, fetchVenueBookWithDiagnostics } from '../../src/core/estimate/books';
+import { fetchVenueBook, fetchVenueBookWithDiagnostics, warmLighterMarkets } from '../../src/core/estimate/books';
 import diagnosticsContract from '../fixtures/venue-book-diagnostics.json';
 
 const adapter = axios.defaults.adapter;
@@ -61,6 +61,23 @@ describe('safe public book failure diagnostics', () => {
     axios.defaults.adapter = async (config) => { throw new AxiosError('secret', 'secret-code', config); };
     expect((await fetchVenueBookWithDiagnostics('HYPERLIQUID', 'HYPE', 'USDC')).failure)
       .toMatchObject({ category: 'network', errorCode: null, httpStatus: null });
+  });
+
+  it('a boot warm-up fills LIGHTER market ids, so a later book skips discovery', async () => {
+    vi.stubEnv('GATE_PROXY', '');
+    const urls: string[] = [];
+    axios.defaults.adapter = async (config) => {
+      urls.push(config.url!);
+      const data = config.url!.endsWith('/orderBooks')
+        ? { order_books: [{ symbol: 'WARMX', market_id: 42, market_type: 'perp', status: 'active' }] }
+        : {};
+      return { data, status: 200, statusText: 'OK', headers: {}, config };
+    };
+    expect(await warmLighterMarkets()).toBe(1);
+    const { failure } = await fetchVenueBookWithDiagnostics('LIGHTER', 'WARMX', 'USDC');
+    expect(failure?.stage).toBe('book');
+    expect(urls).toHaveLength(2);
+    expect(urls[1]).toContain('market_id=42');
   });
 
   it('preserves valid normalized books with no failure evidence', async () => {

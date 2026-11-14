@@ -26,6 +26,7 @@ import { createOfficialPublicReader } from '../core/funding/official-public';
 import { createFundingServices } from './funding/services';
 import { openFundingHistoryStore } from './funding/history-store';
 import { openBookSampling } from './funding/book-samples';
+import { warmLighterMarkets } from '../core/estimate/books';
 import { readBorosAgentConfig } from './borosAgent';
 import { makeBorosApiOrderClient } from '../core/boros/borosApi';
 import type { BorosOrderClient } from '../core/boros/orders';
@@ -370,6 +371,8 @@ app
     if (loopDeps && engine) engine.wake = startLoop(loopDeps).wake;
     fundingServices.start();
     bookSampling?.start();
+    // Off the request path, so the first LIGHTER book a preview reads is not UNKNOWN.
+    void warmLighterMarkets().catch((err) => console.warn(`LIGHTER market warm-up failed: ${(err as Error).message}`));
     void telegramLink.settled().then(() => telegramSync.start());
     const shown = host === '127.0.0.1' ? 'localhost' : host;
     console.log(`arb-tools server listening on http://${shown}:${port}`);

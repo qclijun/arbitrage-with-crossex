@@ -9,6 +9,7 @@ import {
   parseLighterBook,
   parseOkxBook,
   lighterMarketId,
+  lighterMarketIds,
 } from '../../src/core/estimate/books';
 
 describe('nativeSymbol', () => {
@@ -219,6 +220,11 @@ describe('lighterMarketId', () => {
     expect(lighterMarketId(list, 'OLD')).toBeNull();
     expect(lighterMarketId(list, 'DOGE')).toBeNull();
     expect(lighterMarketId({}, 'ETH')).toBeNull();
+  });
+
+  it('lists every active perp once, first valid row per base', () => {
+    const dup = { order_books: [...list.order_books, { symbol: 'ETH', market_id: 77, market_type: 'perp', status: 'active' }] };
+    expect([...lighterMarketIds(dup)]).toEqual([['ETH', '0'], ['BTC', '1']]);
   });
 });
 

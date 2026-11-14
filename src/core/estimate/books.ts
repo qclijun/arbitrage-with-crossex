@@ -155,13 +155,20 @@ export function parseLighterBook(json: unknown): NormalizedBook | null {
 }
 
 export function lighterMarketId(json: unknown, base: string): string | null {
+  return lighterMarketIds(json).get(base) ?? null;
+}
+
+/** Every active perp's market id by base; the first valid row per base wins. */
+export function lighterMarketIds(json: unknown): Map<string, string> {
+  const out = new Map<string, string>();
   const books = (json as { order_books?: unknown } | null)?.order_books;
-  if (!Array.isArray(books)) return null;
-  const row = books.find((b) => {
-    const o = b as { symbol?: unknown; market_type?: unknown; status?: unknown };
-    return o.symbol === base && o.market_type === 'perp' && o.status === 'active';
-  }) as { market_id?: unknown } | undefined;
-  return typeof row?.market_id === 'number' ? String(row.market_id) : null;
+  if (!Array.isArray(books)) return out;
+  for (const b of books) {
+    const o = b as { symbol?: unknown; market_type?: unknown; status?: unknown; market_id?: unknown };
+    if (typeof o.symbol !== 'string' || o.market_type !== 'perp' || o.status !== 'active' || typeof o.market_id !== 'number') continue;
+    if (!out.has(o.symbol)) out.set(o.symbol, String(o.market_id));
+  }
+  return out;
 }
 
 /** Best bid/ask/mid of a normalized book; null unless BOTH sides have a level
@@ -296,6 +303,16 @@ export async function venueSizeMultiplier(exchange: string, base: string, quote:
   } catch {
     return null;
   }
+}
+
+/** LIGHTER's market list is large: through a cold proxy tunnel it alone can outlast the 2.5 s book
+ * budget, so a process's first LIGHTER book came back UNKNOWN. Boot reads it once, off the request
+ * path and with a longer budget, filling every base's market id and warming the tunnel. */
+export async function warmLighterMarkets(timeoutMs = 15_000): Promise<number> {
+  const { data } = await axios.get(BOOK_SOURCES.LIGHTER.market!.url, { ...bookRequestOptions(), timeout: timeoutMs });
+  const ids = lighterMarketIds(data);
+  for (const [base, id] of ids) marketIdCache.set(`LIGHTER:${base}`, id);
+  return ids.size;
 }
 
 /** Preserve the trading callers' book-or-null contract; do not retry failed reads. */

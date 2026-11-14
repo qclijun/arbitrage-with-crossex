@@ -10,7 +10,11 @@
 `EngineTransport` 只由服务器的引擎 `gateVenue` 使用；每次 Venue 操作借用一个
 固定客户端，覆盖订单查询、创建及随后的确认、取消，以及原标识探测/历史扫描。
 UI、其他签名消费者、Spot/Futures、候选凭据验证、unsigned CrossEx 与公开盘口
-继续沿用原客户端/已有盘口池。SDK 的签名、时间戳、JSON/大整数/十进制处理及默认
+继续沿用原客户端/已有盘口池。唯一例外是资金费率预览/接受的只读证据
+（`src/server/funding/reads.ts`）：它用同一 `keepAliveCrossEx()` 构建自己的池
+（8 个连接，按凭据与代理路由各一个，与引擎池互不共享），因为预览每 10 秒重读，
+原客户端每次签名读取都要重新 CONNECT+TLS（经 GATE_PROXY 约 1 秒）；只读、不重试，
+无法建池（非 TLS 端点、无工厂）时退回原客户端。SDK 的签名、时间戳、JSON/大整数/十进制处理及默认
 `X-Gate-Size-Decimal`、`X-Gate-Channel-Id` 头仍由同一初始化函数设置。
 
 内部选择接口是 `owner.configure({maxSockets: N})`；`configure(null)` 独立关闭池化。
