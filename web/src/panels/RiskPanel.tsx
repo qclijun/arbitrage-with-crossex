@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useAccount, useAccountInterest, useActiveDeals, useAlerts, useAssetView, useBorosCollateral, useCredentials, useOpenOrders, useOpportunities, usePositions, useRiskEvidence, useTerminalHealth } from '../api/queries';
+import { readEvidence } from '../api/client';
 import { useTabActive } from '../components/TabBar';
 import { contracts, evaluateRisk, formatRiskTime, formatRiskValue, scopeKey, validateEvidence, visibleRiskChecks, type MetricEvidence, type RiskScope, type RiskState, type RiskStatus } from '../lib/risk';
 import { riskMeasurements } from '../lib/riskSources';
@@ -26,6 +27,15 @@ export function RiskPanel() {
     accountId: collateral.data && collateral.data.address.toLowerCase() === address?.toLowerCase() ? collateral.data.accountId : 0,
     pool: 'account' };
   const supplement = useRiskEvidence(scope);
+  // The server mints a new identity per process, so after a restart every read carries
+  // an id the once-fetched credentials do not: re-read it, retrying a failed read every 30 s.
+  const servedId = [account, positions].map(q => readEvidence(q.data)?.credentialId).find(id => id && id !== scope.credentialId);
+  const reread = useRef({ at: -Infinity, from: '' });
+  useEffect(() => {
+    if (!servedId || !credentials.data || credentials.isFetching || Date.now() - reread.current.at < 30_000) return;
+    reread.current = { at: Date.now(), from: scope.credentialId };
+    void credentials.refetch();
+  });
   const deals = useActiveDeals();
   const orders = useOpenOrders();
   const alerts = useAlerts();
@@ -53,7 +63,9 @@ export function RiskPanel() {
   const adapted = riskMeasurements(scope, { ...inputs, opportunities }, now);
   const local = useRef<{ key: string; state: RiskState; history: Record<string, MetricEvidence> }>({ key: '', state: {}, history: {} });
   const key = scopeKey(scope);
-  if (local.current.key !== key) local.current = { key, state: {}, history: {} };
+  // A restart re-read keeps known severity until verified recovery; values from the old identity are dropped.
+  if (local.current.key !== key) local.current = { key, history: {},
+    state: scopeKey({ ...scope, credentialId: reread.current.from }) === local.current.key ? local.current.state : {} };
   for (const [id, metric] of Object.entries(adapted.metrics)) {
     if (!validateEvidence(id, metric, scope, now)) local.current.history[id] = metric;
     else if (local.current.history[id]) adapted.metrics[id] = { ...metric, historicalValue: local.current.history[id].value };
