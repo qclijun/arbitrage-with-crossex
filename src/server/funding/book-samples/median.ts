@@ -1,9 +1,10 @@
 /**
- * The week's typical entry spread for a maker/hedge venue pair, priced the way
+ * The recent (up to 7 days) typical entry spread for a maker/hedge venue pair, priced the way
  * the funding preview prices one entry: the maker rests at its own-side touch,
  * the hedge walks the opposite book for the whole quantity (scenario `walk`),
  * and the gap is `entrySpreadBp`. A minute counts only when both venues were
- * sampled and the hedge book was deep enough.
+ * sampled and the hedge book was deep enough; the median is over whatever
+ * minutes of the last 7 days count, once there is at least a day of them.
  */
 import { add, decimal, div, exact, sign, type Exact } from '../../../core/funding/exact';
 import { walk, type Level } from '../../../core/funding/scenario';
@@ -12,14 +13,14 @@ import type { Side } from '../../../engine/types';
 import type { BookSampleStore } from './store';
 
 export const WINDOW_MINUTES = 7 * 24 * 60;
-export const MIN_COVERAGE = 0.7;
+export const MIN_MINUTES = 24 * 60;
 
 /** One venue's book as sampled in one minute (`minute` = epoch ms / 60 000). */
 export interface BookSample { minute: number; bids: Level[]; asks: Level[] }
 
 export type MedianResult =
-  | { status: 'known'; medianBp: string; coverage: number }
-  | { status: 'none'; reason: 'short-history' | 'low-coverage'; coverage: number };
+  | { status: 'known'; medianBp: string; minutes: number }
+  | { status: 'none'; reason: 'few-samples'; minutes: number };
 
 export interface MedianInput {
   maker: BookSample[];
@@ -27,8 +28,6 @@ export interface MedianInput {
   makerSide: Side;
   qty: string;
   nowMinute: number;
-  /** The later of the two venues' oldest kept sample; null = one has none. */
-  earliestMinute: number | null;
 }
 
 // Floats only rank the week: ~10 000 minutes per preview run on the trading loop's thread, and
@@ -87,13 +86,9 @@ export function entrySpreadMedian(input: MedianInput): MedianResult {
     const bp = other ? roughSpread(maker, other, input.makerSide, size) : null;
     if (other && bp !== null && Number.isFinite(bp)) ranked.push({ bp, maker, hedge: other });
   }
-  if (input.earliestMinute === null || input.earliestMinute > start + 1) {
-    return { status: 'none', reason: 'short-history', coverage: ranked.length / WINDOW_MINUTES };
-  }
   ranked.sort((a, b) => a.bp - b.bp);
   for (;;) {
-    const coverage = ranked.length / WINDOW_MINUTES;
-    if (coverage < MIN_COVERAGE) return { status: 'none', reason: 'low-coverage', coverage };
+    if (ranked.length < MIN_MINUTES) return { status: 'none', reason: 'few-samples', minutes: ranked.length };
     const mid = ranked.length >> 1;
     const picks = ranked.length % 2 ? [mid] : [mid - 1, mid];
     const values = picks.map((i) => exactSpread(ranked[i]!.maker, ranked[i]!.hedge, input.makerSide, qty));
@@ -104,27 +99,23 @@ export function entrySpreadMedian(input: MedianInput): MedianResult {
       continue;
     }
     const median = values.length === 1 ? values[0]! : div(add(values[0]!, values[1]!), { n: 2n, d: 1n });
-    return { status: 'known', medianBp: decimal(median), coverage };
+    return { status: 'known', medianBp: decimal(median), minutes: ranked.length };
   }
 }
 
 /** A pair's samples for the window ending now: everything the median needs but the side and size. */
 export type SpreadHistory = Omit<MedianInput, 'makerSide' | 'qty'>;
 
-/** None, unreadable, or not yet a week: a preview without a median falls back to its own spread. */
-export type EntryMedian = MedianResult | { status: 'none'; reason: 'unavailable'; coverage: null };
+/** Under a day of samples or unreadable: a preview without a median falls back to its own spread. */
+export type EntryMedian = MedianResult | { status: 'none'; reason: 'unavailable' };
 
-export const NO_MEDIAN: EntryMedian = { status: 'none', reason: 'unavailable', coverage: null };
+export const NO_MEDIAN: EntryMedian = { status: 'none', reason: 'unavailable' };
 
-export function readSpreadHistory(store: Pick<BookSampleStore, 'read' | 'earliest'>,
+export function readSpreadHistory(store: Pick<BookSampleStore, 'read'>,
   q: { base: string; makerVenue: string; hedgeVenue: string; nowMs: number }): SpreadHistory {
   const nowMinute = Math.floor(q.nowMs / 60_000);
   const since = nowMinute - WINDOW_MINUTES;
-  const oldest = [store.earliest(q.makerVenue, q.base), store.earliest(q.hedgeVenue, q.base)];
-  return {
-    maker: store.read(q.makerVenue, q.base, since), hedge: store.read(q.hedgeVenue, q.base, since), nowMinute,
-    earliestMinute: oldest.includes(null) ? null : Math.max(...(oldest as number[])),
-  };
+  return { maker: store.read(q.makerVenue, q.base, since), hedge: store.read(q.hedgeVenue, q.base, since), nowMinute };
 }
 
 /** The median for one preview; a size it cannot price is no median, never a failed preview. */

@@ -3,6 +3,7 @@ import { cmp, decimal, exact } from '../../../../src/core/funding/exact';
 import type { FundingPreview } from '../../api/fundingIntents';
 import { TipLabel } from '../../components/Th';
 import { micro } from './labels';
+import { MIN_MINUTES } from '../../../../src/server/funding/book-samples/median';
 
 const WARNINGS: Record<string, string> = {
   // 20 is the engine's TUNING.MAX_POST_ONLY_REJECTS; that conversion applies only while quoting at the best.
@@ -63,7 +64,7 @@ export function PreviewSummary({ preview }: { preview: FundingPreview }) {
         </span>
         <span>Maker price <span className="num font-semibold text-ink-50">{c.makerPrice ?? 'UNKNOWN'}</span>{estimate}</span>
         <span>{t('funding.entrySpreadLabel')} <span className={`num font-semibold ${spreadTone}`}>{spread === null ? 'UNKNOWN' : `${decimal(spread, 2)} bp`}</span></span>
-        <span title={t('funding.entryMedianTip')}>{t('funding.entryMedianLabel')} <span className="num font-semibold text-ink-50">{median === null
+        <span title={t('funding.entryMedianTip', { minutes: MIN_MINUTES })}>{t('funding.entryMedianLabel')} <span className="num font-semibold text-ink-50">{median === null
           ? <span className="text-ink-400">{t('funding.entryMedianNone')}</span> : `${decimal(median, 2)} bp`}</span></span>
         <span>{t('funding.entryFloorLabel')} <span className="num font-semibold text-ink-50">{floor === null ? 'UNKNOWN' : `${decimal(floor, 2)} bp`}</span></span>
         <span>Daily net funding <span className="num font-semibold text-ink-50">{money(c.amounts.daily, c.currency)}</span></span>

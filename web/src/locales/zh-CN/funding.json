@@ -24,7 +24,7 @@
   "entryFloorTip": "默认为预览入场价差减 {{offset}} bp，允许负数。",
   "entryMedianLabel": "7 日中位数",
   "entryMedianNone": "无中位数",
-  "entryMedianTip": "该组合在此数量下过去 7 天的入场价差中位数。样本不足 7 天或覆盖率低于 70% 时没有中位数，默认下限只按预览价差计算。",
+  "entryMedianTip": "该组合在此数量下过去 7 天的入场价差中位数。只计两边都有样本且对冲深度足够的分钟；这样的分钟不足 {{minutes}} 个时没有中位数，默认下限只按预览价差计算。",
   "entryFloorMedianTip": "默认为预览入场价差减 {{offset}} bp；有 7 日中位数且更高时，改为中位数减 {{offset}} bp。允许负数。",
   "entryBelowFloor": "当前价差已低于下限，deal 会暂停挂单直到回到下限以内；仍可确认建单。",
   "entryUnknownFloor": "入场价差为 UNKNOWN；明确填写有效下限后仍可建单，可靠盘口恢复前暂停挂单。"

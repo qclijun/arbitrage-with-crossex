@@ -25,7 +25,7 @@ export interface FundingPorts {
   legOf(symbol: string): HistoryLegKey | null;
   reads: FundingReads;
   /** The kept per-minute books behind the entry-spread median; absent, previews have none. */
-  bookSamples?: Pick<BookSampleStore, 'read' | 'earliest'>;
+  bookSamples?: Pick<BookSampleStore, 'read'>;
 }
 
 export interface FundingEvidence {

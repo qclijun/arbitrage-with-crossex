@@ -42,14 +42,12 @@ it('replaces a minute written twice', () => {
   expect(store.read('OKX', 'ETH', 0)).toEqual([{ minute: 100, bids: levels(1, 50), asks: levels(1, 51) }]);
 });
 
-it('reports the oldest kept minute and drops minutes older than the cutoff', () => {
-  expect(store.earliest('OKX', 'ETH')).toBeNull();
+it('drops minutes older than the cutoff', () => {
   for (const minute of [100, 101, 102]) store.record(minute, [{ venue: 'OKX', base: 'ETH', bids: levels(1, 1), asks: levels(1, 2) }]);
   store.record(100, [{ venue: 'OKX', base: 'BTC', bids: levels(1, 1), asks: levels(1, 2) }]);
-  expect(store.earliest('OKX', 'ETH')).toBe(100);
   store.prune(102);
-  expect(store.earliest('OKX', 'ETH')).toBe(102);
-  expect(store.earliest('OKX', 'BTC')).toBeNull();
+  expect(store.read('OKX', 'ETH', 0).map((s) => s.minute)).toEqual([102]);
+  expect(store.read('OKX', 'BTC', 0)).toEqual([]);
 });
 
 it('answers the week\'s median for a venue pair from what it kept', () => {
@@ -61,7 +59,7 @@ it('answers the week\'s median for a venue pair from what it kept', () => {
       { venue: 'HYPERLIQUID', base: 'ETH', bids: ask('1'), asks: ask('100') }]);
   }
   const query = { base: 'ETH', makerVenue: 'OKX', hedgeVenue: 'HYPERLIQUID', nowMs: now * 60_000 + 59_999 };
-  expect(entryMedianOf(readSpreadHistory(store, query), 'SELL', '1')).toEqual({ status: 'known', medianBp: '50', coverage: 1 });
+  expect(entryMedianOf(readSpreadHistory(store, query), 'SELL', '1')).toEqual({ status: 'known', medianBp: '50', minutes: week });
   expect(entryMedianOf(readSpreadHistory(store, { ...query, hedgeVenue: 'BINANCE' }), 'SELL', '1'))
-    .toMatchObject({ status: 'none', reason: 'short-history' });
+    .toEqual({ status: 'none', reason: 'few-samples', minutes: 0 });
 });

@@ -20,7 +20,6 @@ function samples(bp: number) {
   return {
     read: (venue: string, base: string, since: number): BookSample[] => (base !== 'ETH' || !books[venue] ? []
       : Array.from({ length: WINDOW_MINUTES }, (_, i) => ({ minute: since + 1 + i, ...books[venue]! }))),
-    earliest: (venue: string) => (books[venue] ? 0 : null),
   };
 }
 
@@ -28,7 +27,7 @@ it('defaults the floor 2 bp below the week\'s median when the preview sits below
   w = fundingWorld({ bookSamples: samples(10) });
   const { body } = await w.preview();
   expect(body.data.content.entrySpreadBp).toBe(PREVIEW_BP);
-  expect(body.data.content.entryMedian).toEqual({ status: 'known', medianBp: '10', coverage: 1 });
+  expect(body.data.content.entryMedian).toEqual({ status: 'known', medianBp: '10', minutes: WINDOW_MINUTES });
   expect(body.data.content.entryFloorBp).toBe('8');
 });
 
@@ -39,29 +38,29 @@ it('keeps the floor 2 bp below the preview when the preview beats the median', a
   expect(body.data.content.entryFloorBp).toBe('5.99');
 });
 
-it('falls back to the preview without a week of samples, or without a sample store', async () => {
-  w = fundingWorld({ bookSamples: { read: () => [], earliest: () => null } });
+it('falls back to the preview under a day of samples, or without a sample store', async () => {
+  w = fundingWorld({ bookSamples: { read: () => [] } });
   let { body } = await w.preview();
-  expect(body.data.content.entryMedian).toEqual({ status: 'none', reason: 'short-history', coverage: 0 });
+  expect(body.data.content.entryMedian).toEqual({ status: 'none', reason: 'few-samples', minutes: 0 });
   expect(body.data.content.entryFloorBp).toBe('5.99');
   await w.app.close();
   w = fundingWorld();
   ({ body } = await w.preview());
-  expect(body.data.content.entryMedian).toEqual({ status: 'none', reason: 'unavailable', coverage: null });
+  expect(body.data.content.entryMedian).toEqual({ status: 'none', reason: 'unavailable' });
   expect(body.data.content.entryFloorBp).toBe('5.99');
 });
 
 it('falls back, and still previews, when the sample store cannot be read', async () => {
-  w = fundingWorld({ bookSamples: { read: () => { throw new Error('database is locked'); }, earliest: () => 0 } });
+  w = fundingWorld({ bookSamples: { read: () => { throw new Error('database is locked'); } } });
   const preview = await w.preview();
   expect(preview.status).toBe(200);
-  expect(preview.body.data.content.entryMedian).toEqual({ status: 'none', reason: 'unavailable', coverage: null });
+  expect(preview.body.data.content.entryMedian).toEqual({ status: 'none', reason: 'unavailable' });
   expect(preview.body.data.content.entryFloorBp).toBe('5.99');
 });
 
 it('accepts the confirmed floor after the median moved, and keeps a manual floor over the median', async () => {
   let current = samples(10);
-  w = fundingWorld({ bookSamples: { read: (...a) => current.read(...a), earliest: (v) => current.earliest(v) } });
+  w = fundingWorld({ bookSamples: { read: (...a) => current.read(...a) } });
   // Preview in a minute's last second and confirm in the next, so the confirm reads a new week.
   w.clock.t = Math.ceil(w.clock.t / 60_000) * 60_000 + 59_000;
   const preview = await w.preview();
@@ -77,7 +76,7 @@ it('accepts the confirmed floor after the median moved, and keeps a manual floor
 it('reads a pair\'s week once per minute however often it previews', async () => {
   let reads = 0;
   const week = samples(10);
-  w = fundingWorld({ bookSamples: { read: (...a) => { reads++; return week.read(...a); }, earliest: week.earliest } });
+  w = fundingWorld({ bookSamples: { read: (...a) => { reads++; return week.read(...a); } } });
   await w.preview();
   await w.preview({ quantity: '0.2' });
   expect(reads).toBe(2); // maker and hedge, once

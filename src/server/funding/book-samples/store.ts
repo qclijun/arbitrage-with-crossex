@@ -17,7 +17,6 @@ export interface BookSampleStore {
   record(minute: number, rows: SampleRow[]): void;
   /** Samples after `sinceMinute`, oldest first. */
   read(venue: string, base: string, sinceMinute: number): BookSample[];
-  earliest(venue: string, base: string): number | null;
   /** Drops every sample older than `beforeMinute`. */
   prune(beforeMinute: number): void;
   close(): void;
@@ -43,7 +42,6 @@ export function openBookSampleStore(file: string): BookSampleStore {
   }
   const insert = db.prepare('INSERT OR REPLACE INTO samples (venue, base, minute, bids, asks) VALUES (?, ?, ?, ?, ?)');
   const select = db.prepare('SELECT minute, bids, asks FROM samples WHERE venue = ? AND base = ? AND minute > ? ORDER BY minute');
-  const oldest = db.prepare('SELECT min(minute) AS minute FROM samples WHERE venue = ? AND base = ?');
   const remove = db.prepare('DELETE FROM samples WHERE minute < ?');
   const top = (levels: Level[]) => JSON.stringify(levels.slice(0, SAMPLE_LEVELS));
   return {
@@ -60,9 +58,6 @@ export function openBookSampleStore(file: string): BookSampleStore {
     read(venue, base, sinceMinute) {
       return (select.all(venue, base, sinceMinute) as Array<{ minute: number; bids: string; asks: string }>)
         .map((r) => ({ minute: r.minute, bids: JSON.parse(r.bids) as Level[], asks: JSON.parse(r.asks) as Level[] }));
-    },
-    earliest(venue, base) {
-      return (oldest.get(venue, base) as { minute: number | null }).minute;
     },
     prune(beforeMinute) {
       remove.run(beforeMinute);

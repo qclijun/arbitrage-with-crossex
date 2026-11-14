@@ -3,7 +3,7 @@
  * latest book each live socket has pushed. A closed socket's books are dropped
  * at once, and a coin silent past STALE_MS is skipped, so a minute is never
  * filled from a stale connection or a dead subscription; the missing
- * minutes just lower the median's coverage. Venues without a usable socket
+ * minutes just leave the median fewer samples. Venues without a usable socket
  * feed (`polls`) are read over REST at the boundary instead, one coin at a
  * time, and land a few seconds after it. Nothing here may throw into, or
  * wait on, the server: every failure is logged and retried.
