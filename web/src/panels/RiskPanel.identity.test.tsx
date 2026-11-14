@@ -71,7 +71,8 @@ describe('Risk identity across a server restart', () => {
     await waitFor(() => expect(check('gate.im_coverage').querySelector('summary')).toHaveTextContent('CRITICAL'));
     scope.credentialId = 'process-b'; im = '0';
     await client.invalidateQueries();
-    await waitFor(() => expect(check('data.age_seconds')).not.toHaveTextContent('Account identity not verified'));
+    // Wait for the process-b /account read itself, not only /positions.
+    await waitFor(() => expect(check('gate.im_coverage')).toHaveTextContent('Verified zero margin'));
     expect(check('gate.im_coverage')).toHaveTextContent('Previous CRITICAL cannot be verified');
   });
 });

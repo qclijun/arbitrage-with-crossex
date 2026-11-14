@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { useAccount, useAccountInterest, useActiveDeals, useAlerts, useAssetView, useBorosCollateral, useCredentials, useOpenOrders, useOpportunities, usePositions, useRiskEvidence, useTerminalHealth } from '../api/queries';
 import { readEvidence } from '../api/client';
 import { useTabActive } from '../components/TabBar';
-import { contracts, evaluateRisk, formatRiskTime, gateUserOf, formatRiskValue, scopeKey, validateEvidence, visibleRiskChecks, type MetricEvidence, type RiskScope, type RiskState, type RiskStatus } from '../lib/risk';
+import { contracts, evaluateRisk, formatRiskTime, formatRiskValue, gateUserOf, scopeKey, validateEvidence, visibleRiskChecks, type MetricEvidence, type RiskScope, type RiskState, type RiskStatus } from '../lib/risk';
 import { riskMeasurements } from '../lib/riskSources';
 import { useTrackedAddress } from './trackedAddress';
 import { useStrategySlices } from '../api/sliceQueries';
