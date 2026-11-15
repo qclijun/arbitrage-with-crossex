@@ -29,7 +29,7 @@ function encode(entry, stats) {
   for (const key of ['client', 'order', 'fill', 'cacheKey', 'reason']) {
     if (fields[key] != null) row[key] = fields[key];
   }
-  for (const key of ['quantity', 'cumulative', 'aFilled', 'bFilled', 'aReserved', 'bReserved', 'unreserved', 'price', 'actualUnhedged']) {
+  for (const key of ['quantity', 'cumulative', 'aFilled', 'bFilled', 'aReserved', 'bReserved', 'unreserved', 'price', 'entryQuoteB', 'entrySpreadBp', 'actualUnhedged']) {
     const value = fields[key];
     if (value === null || typeof value === 'string' && /^-?\d{1,40}(\.\d{1,18})?$/.test(value)) row[key] = value;
   }

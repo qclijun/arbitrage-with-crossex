@@ -720,7 +720,8 @@ async function tickPairCore(deps: LoopDeps, pairId: string): Promise<Action> {
     pair.entryFloorBp != null && pair.b !== null && fx(makerQuoteQty) > 0n;
   const skipMaker = optimized && (needTouch || needBest || needRefA || needEntryQuote) && decideBeforeMakerPrices(pair, proj, deps.clock.now(), {
     touchA: null, bestA: null, bookOutageObservedAt: null,
-    refB: earlyRefB === undefined ? '0' : earlyRefB, refA: '0',
+    // The bound IS this tick's refB (below); the '0' sentinel here sized the owed hedge to zero and let the Maker read run first.
+    refB: boundB ?? (earlyRefB === undefined ? '0' : earlyRefB), refA: '0',
     maxClip: pair.maxClip ?? tuning(deps).MAX_CLIP,
   }) !== null;
   const fetchTouch = needTouch && !skipMaker;
@@ -813,11 +814,12 @@ async function tickPairCore(deps: LoopDeps, pairId: string): Promise<Action> {
   // and decide() must grade the pause from exactly that.
   const pairForDecide: PairRow = { ...pair, bookOutageStartedAt: bookRecovered ? 0 : outageStart };
   const action = decide(pairForDecide, proj, deps.clock.now(), ctx);
-  recordEntrySpreadSnapshot(deps.store, pairForDecide, ctx, entryQuoteQty, deps.clock.now(), action);
+  const entrySpread = recordEntrySpreadSnapshot(deps.store, pairForDecide, ctx, entryQuoteQty, deps.clock.now(), action);
 
   recordObservation(deps.evidence, 'decision', { action: action.type, reason: 'reason' in action ? action.reason : action.type,
     operation: proj.anyPending ? 'pending' : proj.anyQuarantined ? 'quarantine' : needRefB && ctx.refB === null
-      ? 'hedge-price-unavailable' : boundB !== null ? 'hedge-min-notional-lower-bound' : needBest && ctx.bestA === null ? 'maker-price-unavailable' : 'decide' });
+      ? 'hedge-price-unavailable' : boundB !== null ? 'hedge-min-notional-lower-bound' : needBest && ctx.bestA === null ? 'maker-price-unavailable' : 'decide',
+    entryQuoteB: ctx.entryQuoteB ?? undefined, entrySpreadBp: entrySpread ?? undefined });
   // ---- ACT (≤ 1 wire mutation) ----
   await perform(deps, pair, action);
   if (deps.store.getPair(pairId)?.mode === 'DONE') forgetHedgeWait(deps.store, pairId);

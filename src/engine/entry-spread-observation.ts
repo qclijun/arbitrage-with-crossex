@@ -14,8 +14,8 @@ export interface EntrySpreadSnapshot {
 // persists recovery state; after restart the readout stays unknown until a tick.
 const latest = new WeakMap<Store, Map<string, EntrySpreadSnapshot & { floor: string; mode: string }>>();
 
-export function recordEntrySpreadSnapshot(store: Store, pair: PairRow, ctx: DecideCtx, quantity: string, now: number, action: Action): void {
-  if (pair.entryFloorBp == null || !pair.b || !['OPENING', 'CONVERTING'].includes(pair.mode)) return;
+export function recordEntrySpreadSnapshot(store: Store, pair: PairRow, ctx: DecideCtx, quantity: string, now: number, action: Action): string | null {
+  if (pair.entryFloorBp == null || !pair.b || !['OPENING', 'CONVERTING'].includes(pair.mode)) return null;
   const priceA = pair.mode === 'CONVERTING' ? ctx.entryQuoteA : makerIntentPrice(pair, ctx);
   const spreadBp = entrySpreadBp(pair.a.side, priceA, ctx.entryQuoteB);
   const blocked = quantity !== '0' && entrySpreadBelowFloor(pair.a.side, priceA, ctx.entryQuoteB, pair.entryFloorBp);
@@ -28,6 +28,7 @@ export function recordEntrySpreadSnapshot(store: Store, pair: PairRow, ctx: Deci
       : (blocked || restingBlocked) && action.type === 'cancel' && action.reprice ? ENTRY_MAKER_PAUSE_REASON : null,
     floor: pair.entryFloorBp, mode: pair.mode,
   });
+  return spreadBp;
 }
 
 export function readEntrySpreadSnapshot(store: Store, pair: PairRow): EntrySpreadSnapshot | null {

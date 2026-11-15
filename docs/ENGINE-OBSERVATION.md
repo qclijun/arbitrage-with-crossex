@@ -35,7 +35,7 @@ monotonic durations. `startedMonoMs` joins the entry and receipt of one operatio
 | `send-entry`, `receipt` | Local Venue/SDK/public-book call entry and completion |
 | `fill-confirmed` | Newly merged cumulative order quantity, after ledger commit |
 | `projection` | Confirmed ledger fills and reservations, separately for both legs |
-| `decision` | Selected action, bounded reason code, and hashed free-form reason |
+| `decision` | Selected action, bounded reason code, and hashed free-form reason; on entry-floor ticks also `entryQuoteB` (hedge-leg depth VWAP the floor check read) and `entrySpreadBp` (intent price against it) |
 | `registered` | PENDING reservation has committed; no wire call required yet |
 | `cache` | Actual adapter key/hit, local cache-write/receive time and monotonic residence |
 | `order-linked` | An accepted SDK create disclosed an order identifier |

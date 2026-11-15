@@ -25,6 +25,9 @@ export interface ObservationFields {
   mode?: string;
   policy?: string;
   price?: string | null;
+  /** decision: the hedge-leg depth VWAP the entry-floor check read this tick, and the intent-price spread against it. */
+  entryQuoteB?: string;
+  entrySpreadBp?: string;
   action?: string;
   reason?: string;
   cacheKey?: string;
@@ -54,7 +57,7 @@ const WRITE_DEADLINE_MS = 5000;
 const stages = new Set(['tick-start', 'tick-end', 'fill-confirmed', 'registered', 'send-entry', 'receipt',
   'intent', 'intent-changed', 'projection', 'decision', 'cache', 'order-linked', 'hedge-wait']);
 const fieldKeys = ['client', 'order', 'fill', 'cacheKey', 'reason', 'contract',
-  'quantity', 'cumulative', 'aFilled', 'bFilled', 'aReserved', 'bReserved', 'unreserved', 'price', 'actualUnhedged', 'waitState', 'waitMs',
+  'quantity', 'cumulative', 'aFilled', 'bFilled', 'aReserved', 'bReserved', 'unreserved', 'price', 'entryQuoteB', 'entrySpreadBp', 'actualUnhedged', 'waitState', 'waitMs',
   'leg', 'outcome', 'operation', 'mode', 'policy', 'action', 'errorCategory',
   'cacheHit', 'cacheWrittenUtcMs', 'receivedUtcMs', 'cacheResidenceMs', 'startedMonoMs', 'httpStatus', 'sourceTime', 'sourceState', 'makerFastPoll'] as const;
 

@@ -13,10 +13,10 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
 });
 
-async function setup(minNotional: string, opts: { on?: boolean; fast?: boolean; b?: Record<string, string> } = {}) {
+async function setup(minNotional: string, opts: { on?: boolean; fast?: boolean; best?: boolean; b?: Record<string, string> } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hedge-lower-bound-'));
   dirs.push(dir);
-  const w = mkWorld({ b: { minNotional, ...opts.b }, storePath: path.join(dir, 'deals.sqlite') });
+  const w = mkWorld({ ...(opts.best ? { pricePolicy: 'best' as const } : {}), b: { minNotional, ...opts.b }, storePath: path.join(dir, 'deals.sqlite') });
   worlds.push(w);
   w.deps.hedgeNotionalLowerBound = opts.on ?? true;
   w.deps.skipUnrelatedMakerWait = opts.fast;
@@ -127,4 +127,16 @@ it('using the bound neither recovers nor restarts the hedge-price wait', async (
   const msgs = w.store.listAlerts().map(a => a.message).filter(m => m.startsWith('hedge price'));
   expect(msgs.some(m => m.includes('recovered'))).toBe(false);
   expect(msgs.find(m => m.startsWith('hedge price unverified'))).toContain('observed wait 40000ms');
+});
+
+// 2026-11-15 DOGE open: both switches were on, yet the hedge tick still read the Maker book first (148 ms).
+it('with both switches on, a best-quoting deal hedges on the bound without the unrelated Maker book read', async () => {
+  const { w, maker, hedges, hedgeReads } = await setup('5', { fast: true, best: true });
+  const makerReads = w.venue.bestQuoteCalls.length;
+  w.venue.fill(maker.clientText, '0.05');
+  await w.step();
+  expect(hedges()).toMatchObject([{ qty: '0.05', price: null }]);
+  expect(hedgeReads()).toBe(0);
+  expect(w.venue.bestQuoteCalls).toHaveLength(makerReads);
+  assertInvariants(w);
 });

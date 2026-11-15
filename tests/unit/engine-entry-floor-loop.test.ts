@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { fxStr } from '../../src/engine/fx';
 import { mkWorld, A_CONTRACT, B_CONTRACT } from './engine-sim';
@@ -29,6 +32,26 @@ describe('entry floor engine lifecycle', () => {
       release?.(null);
       await pending;
       w.store.close();
+    }
+  });
+  it('writes the floor check\'s hedge quote and spread on the decision observation', async () => {
+    const { EngineObservation } = await import('../../src/engine/observation');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'entry-floor-observations-'));
+    const observation = new EngineObservation(dir, () => {});
+    const w = mkWorld();
+    try {
+      w.deps.observation = observation;
+      w.store.updatePair(w.pairId, { entryFloorBp: '-100' });
+      w.venue.books.set(B_CONTRACT, { bid: '2501', ask: '2502' });
+      await w.step();
+      await observation.flush();
+      const rows = fs.readdirSync(path.join(dir, 'details')).flatMap(file =>
+        fs.readFileSync(path.join(dir, 'details', file), 'utf8').trim().split('\n').filter(Boolean).map(line => JSON.parse(line)));
+      expect(rows.find(row => row.stage === 'decision' && row.action === 'place')).toMatchObject({ entryQuoteB: '2501', entrySpreadBp: '3.998400639744102359' }); // BUY 2500 vs hedge bid 2501
+    } finally {
+      await observation.close();
+      w.store.close();
+      fs.rmSync(dir, { recursive: true, force: true });
     }
   });
   it('persists the floor and pauses before sending a maker', async () => {
