@@ -15,6 +15,7 @@ import {
 describe('nativeSymbol', () => {
   it('maps each venue to its own instrument id', () => {
     expect(nativeSymbol('BINANCE', 'BTC', 'USDT')).toBe('BTCUSDT');
+    expect(nativeSymbol('ASTER', 'XRP', 'USDT')).toBe('XRPUSDT');
     expect(nativeSymbol('BYBIT', 'BTC', 'USDT')).toBe('BTCUSDT');
     expect(nativeSymbol('OKX', 'BTC', 'USDT')).toBe('BTC-USDT-SWAP');
     // Kraken spells BTC as XBT; PF_BTCUSD is refused (400 invalidArgument, 2026-11-13).

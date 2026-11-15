@@ -51,6 +51,7 @@ export function nativeSymbol(exchange: string, base: string, quote: string): str
     case 'GATE':
       return `${base}_USDT`;
     case 'BINANCE':
+    case 'ASTER':
     case 'BYBIT':
       return `${base}${quote}`;
     case 'OKX':
@@ -219,6 +220,12 @@ const BOOK_SOURCES: Record<string, BookSource> = {
   BINANCE: {
     method: 'GET',
     url: (base, quote) => `https://fapi.binance.com/fapi/v1/depth?symbol=${nativeSymbol('BINANCE', base, quote)}&limit=100`,
+    parse: parseBinanceBook,
+  },
+  // Aster's futures API is Binance-shaped: same depth JSON, sizes already in base.
+  ASTER: {
+    method: 'GET',
+    url: (base, quote) => `https://fapi.asterdex.com/fapi/v1/depth?symbol=${nativeSymbol('ASTER', base, quote)}&limit=100`,
     parse: parseBinanceBook,
   },
   BYBIT: {
