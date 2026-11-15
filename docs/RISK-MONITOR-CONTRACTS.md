@@ -110,6 +110,20 @@ Source freshness for automatic values follows the actual endpoint fields and cov
 | `stablecoin.usdt_deviation` | ratio | number | derived | 120 | 独立USD报价，不能把USDT/USDC价恒设1 |
 | `stablecoin.usdt_usd` | USD | number | external | 120 | 独立USD报价，不能把USDT/USDC价恒设1 |
 
+## Metric completeness and reason text
+
+A metric is complete only when everything it compares comes from one snapshot. A derived value that joins a payload to a separately-read endpoint (`/account` next to `/account/interest`) must take both sides from the payload that produced the other, because the fast-moving side differs between two reads: a CROSSEX USDT liability is `-(cash + uPnL)` and moves by dollars per second. `gate.interest_daily_usd` compares `buckets[].borrow` with the account inside the `/account/interest` payload for this reason; the second-old `/account` read stays the source only when that payload carries no account.
+
+Every `complete: false` metric carries one `reason` naming one cause. Distinct causes get distinct text: a missing rate row, a bucket that disagrees with its debt, and two disagreeing snapshots must not share a sentence, because the reason is what a reader follows back into the producer. A new cause means a new branch in the reason and a test that pins it.
+
+To tell a transient gap from a broken producer, sample the metric read-only:
+
+```bash
+python3 scripts/risk_sample.py --metric gate.interest_daily_usd --count 30
+```
+
+A minority of incomplete samples is a snapshot race; every sample incomplete is the producer or the read.
+
 ## Account funding quantity tolerance
 
 The current account rule matches live funding coverage independently by base asset (ETH/BTC), source venue and side. A spread is expanded in its verified source order: the first source keeps the Boros side and the second source takes the opposite side. PnL, collateral and maturity still count the original market once.

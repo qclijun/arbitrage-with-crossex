@@ -77,7 +77,7 @@ already oversized when the guard landed — those may shrink but not grow beyond
 Use strict TypeScript, two-space indentation, single-quoted strings, and semicolons, matching nearby code. Keep modules focused; use kebab-case for most source and test filenames, and PascalCase for React component files. No formatter or linter script is configured, so follow the surrounding style.
 ## Testing Guidelines
 
-Use Vitest and name tests `*.test.ts` or, for web tests, `*.test.tsx`. Add or update unit/server tests alongside behavior changes; prefer fixtures and stubs for offline coverage. Tests under `tests/live/` require explicit opt-in and can place real exchange orders; do not use them as routine verification.
+Use Vitest and name tests `*.test.ts` or, for web tests, `*.test.tsx`. Add or update unit/server tests alongside behavior changes; prefer fixtures and stubs for offline coverage. An API mock or fixture must carry what the real route always sends (`/account/interest` always returns `account` beside `buckets`, `/account` always returns `assets`): a payload the producer cannot emit silently tests the wrong contract, and it breaks later when someone starts reading the field the mock omitted. Tests under `tests/live/` require explicit opt-in and can place real exchange orders; do not use them as routine verification.
 
 `tests/server/` is offline: nock blocks real HTTP, and routes are driven through
 `app.inject()` — never `listen()`. `tests/live/` needs `LIVE_TRADE_ACK` (exact sentence in
