@@ -25,9 +25,12 @@ export interface ObservationFields {
   mode?: string;
   policy?: string;
   price?: string | null;
-  /** decision: the hedge-leg depth VWAP the entry-floor check read this tick, and the intent-price spread against it. */
+  /** decision, on ticks that read entry depth: the hedge-leg depth VWAP the entry-floor check compared against. */
   entryQuoteB?: string;
+  /** The price a new placement would use against it: the Maker intent price in OPENING, the leg-A taker depth VWAP in CONVERTING. */
   entrySpreadBp?: string;
+  /** OPENING with a Maker resting: that order's own price against it. */
+  restingSpreadBp?: string;
   action?: string;
   reason?: string;
   cacheKey?: string;
@@ -57,7 +60,7 @@ const WRITE_DEADLINE_MS = 5000;
 const stages = new Set(['tick-start', 'tick-end', 'fill-confirmed', 'registered', 'send-entry', 'receipt',
   'intent', 'intent-changed', 'projection', 'decision', 'cache', 'order-linked', 'hedge-wait']);
 const fieldKeys = ['client', 'order', 'fill', 'cacheKey', 'reason', 'contract',
-  'quantity', 'cumulative', 'aFilled', 'bFilled', 'aReserved', 'bReserved', 'unreserved', 'price', 'entryQuoteB', 'entrySpreadBp', 'actualUnhedged', 'waitState', 'waitMs',
+  'quantity', 'cumulative', 'aFilled', 'bFilled', 'aReserved', 'bReserved', 'unreserved', 'price', 'entryQuoteB', 'entrySpreadBp', 'restingSpreadBp', 'actualUnhedged', 'waitState', 'waitMs',
   'leg', 'outcome', 'operation', 'mode', 'policy', 'action', 'errorCategory',
   'cacheHit', 'cacheWrittenUtcMs', 'receivedUtcMs', 'cacheResidenceMs', 'startedMonoMs', 'httpStatus', 'sourceTime', 'sourceState', 'makerFastPoll'] as const;
 

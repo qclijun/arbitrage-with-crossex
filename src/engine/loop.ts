@@ -684,6 +684,9 @@ async function tickPairCore(deps: LoopDeps, pairId: string): Promise<Action> {
       proj = project(pair, orders);
     }
   }
+  // The hedge reference this tick holds without a further read: the bound, else the early B price (undefined = not read).
+  // One name for both consumers below — handing them different values is what let the Maker read run before a bounded hedge.
+  const knownRefB = boundB ?? earlyRefB;
   recordObservation(deps.evidence, 'projection', { aFilled: proj.aFilled, bFilled: proj.bFilled,
     aReserved: proj.aReserved, bReserved: proj.bReserved, unreserved: proj.unhedged,
     outcome: orders.some(o => o.readFailStreak > 0 || o.state === 'PENDING' || o.quarantinedStatus) ? 'unknown' : 'ok' });
@@ -720,8 +723,7 @@ async function tickPairCore(deps: LoopDeps, pairId: string): Promise<Action> {
     pair.entryFloorBp != null && pair.b !== null && fx(makerQuoteQty) > 0n;
   const skipMaker = optimized && (needTouch || needBest || needRefA || needEntryQuote) && decideBeforeMakerPrices(pair, proj, deps.clock.now(), {
     touchA: null, bestA: null, bookOutageObservedAt: null,
-    // The bound IS this tick's refB (below); the '0' sentinel here sized the owed hedge to zero and let the Maker read run first.
-    refB: boundB ?? (earlyRefB === undefined ? '0' : earlyRefB), refA: '0',
+    refB: knownRefB === undefined ? '0' : knownRefB, refA: '0',
     maxClip: pair.maxClip ?? tuning(deps).MAX_CLIP,
   }) !== null;
   const fetchTouch = needTouch && !skipMaker;
@@ -756,7 +758,7 @@ async function tickPairCore(deps: LoopDeps, pairId: string): Promise<Action> {
   }
   const touchA = fetchTouch ? await observeCall(deps.evidence, 'touch', { leg: 'A', contract: pair.a.contract }, () => deps.venue.touch(pair.a.contract, pair.a.side, pair.a.tick, deps.evidence)) : null;
   const bestA = fetchBest ? await observeCall(deps.evidence, 'bestQuote', { leg: 'A', contract: pair.a.contract }, () => deps.venue.bestQuote(pair.a.contract, pair.a.side, pair.a.tick, deps.evidence)) : null;
-  const refB = needRefB ? (boundB ?? (earlyRefB === undefined ? await readRefB() : earlyRefB)) : '0';
+  const refB = needRefB ? (knownRefB === undefined ? await readRefB() : knownRefB) : '0';
   const { entryQuoteQty, ...entryPrices } = await readEntryPrices(deps, pair, proj, {
     refB,
     maxClip: pair.maxClip ?? tuning(deps).MAX_CLIP,
@@ -815,11 +817,14 @@ async function tickPairCore(deps: LoopDeps, pairId: string): Promise<Action> {
   const pairForDecide: PairRow = { ...pair, bookOutageStartedAt: bookRecovered ? 0 : outageStart };
   const action = decide(pairForDecide, proj, deps.clock.now(), ctx);
   const entrySpread = recordEntrySpreadSnapshot(deps.store, pairForDecide, ctx, entryQuoteQty, deps.clock.now(), action);
+  // decide()'s second floor comparison: the resting Maker's own price, which is the one that fills.
+  const resting = pair.mode === 'OPENING' && proj.makerOrder?.state === 'OPEN' ? proj.makerOrder.price : null;
 
   recordObservation(deps.evidence, 'decision', { action: action.type, reason: 'reason' in action ? action.reason : action.type,
     operation: proj.anyPending ? 'pending' : proj.anyQuarantined ? 'quarantine' : needRefB && ctx.refB === null
       ? 'hedge-price-unavailable' : boundB !== null ? 'hedge-min-notional-lower-bound' : needBest && ctx.bestA === null ? 'maker-price-unavailable' : 'decide',
-    entryQuoteB: ctx.entryQuoteB ?? undefined, entrySpreadBp: entrySpread ?? undefined });
+    entryQuoteB: ctx.entryQuoteB ?? undefined, entrySpreadBp: entrySpread ?? undefined,
+    restingSpreadBp: entrySpreadBp(pair.a.side, resting, ctx.entryQuoteB) ?? undefined });
   // ---- ACT (≤ 1 wire mutation) ----
   await perform(deps, pair, action);
   if (deps.store.getPair(pairId)?.mode === 'DONE') forgetHedgeWait(deps.store, pairId);
