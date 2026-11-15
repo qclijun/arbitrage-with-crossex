@@ -69,7 +69,10 @@ export function riskMeasurements(scope: RiskScope, input: RiskInputs, now: numbe
       : 'Debt/rate buckets missing, invalid or inconsistent';
   if (interest && account) {
     const buckets = interest.data.buckets;
-    const assets = account.data.assets;
+    // Buckets are derived from this payload's own account snapshot, so they are checked against
+    // that same snapshot. The separately-read /account one can be a second older, and a CROSSEX
+    // USDT liability that tracks live perp uPnL moves by dollars inside that second.
+    const assets = interest.data.account?.assets ?? account.data.assets;
     let complete = Array.isArray(buckets) && Array.isArray(assets) && assets.length > 0 && buckets.length === assets.length
       && ['gate.liability_usdt', 'gate.liability_usdc'].every(id => metrics[id]?.complete && finite(metrics[id].value));
     const seen = new Set<string>();

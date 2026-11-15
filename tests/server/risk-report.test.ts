@@ -594,4 +594,13 @@ describe('read-only shared Risk report', () => {
     expect(c.reason).toContain('INTERNAL_SERVER_ERROR');
     expect(c.reason).not.toContain('buckets missing, invalid');
   });
+  it('compares buckets with the interest payload account, not a second-old /account read', async () => {
+    const f = await fixture();
+    f.snapshots.account.assets[0].liability = '12.34';
+    f.snapshots.interest = { account: { assets: [{ coin: 'USDT', exchangeType: 'BINANCE', liability: '10' }] },
+      buckets: [{ coin: 'USDT', venue: 'BINANCE', borrow: 10, ratePerYear: 0.1752, interestPerDayUsd: 0.0048 }] };
+    const r = await readReport(f);
+    expect(metric(r, 'gate.interest_daily_usd')).toMatchObject({ complete: true, value: 0.0048 });
+    expect(metric(r, 'gate.liability_usdt').value).toBe(12.34);
+  });
 });

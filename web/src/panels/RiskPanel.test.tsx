@@ -32,6 +32,8 @@ function mount() {
   const rendered = render(<QueryClientProvider client={client}><TrackedAddressProvider><Controls client={client} /><RiskPanel /></TrackedAddressProvider></QueryClientProvider>);
   return { client, ...rendered };
 }
+const assets = [{ coin: 'USDT', exchangeType: 'BINANCE', liability: '10', upnl: '0' },
+  { coin: 'USDC', exchangeType: 'HYPERLIQUID', liability: '0', upnl: '0' }];
 const check = (id: string) => Array.from(document.querySelectorAll('details')).find(d => d.querySelector('summary')?.textContent?.includes(id))!;
 beforeEach(() => {
   accountFails = false; margin = '100'; external = {}; baseline = null; scope.credentialId = 'account-a';
@@ -40,11 +42,10 @@ beforeEach(() => {
   server.use(
     http.get('/api/credentials', () => response({ configured: true, keyMasked: 'test…1111', identity: scope.credentialId })),
     http.get('/api/account', () => accountFails ? HttpResponse.json({ ok: false, error: { category: 'network', message: 'offline' } }, { status: 502 })
-      : response({ marginBalance: margin, initialMargin: '100', maintenanceMargin: '60', assets: [
-        { coin: 'USDT', exchangeType: 'BINANCE', liability: '10', upnl: '0' }, { coin: 'USDC', exchangeType: 'HYPERLIQUID', liability: '0', upnl: '0' }] })),
+      : response({ marginBalance: margin, initialMargin: '100', maintenanceMargin: '60', assets })),
     http.get('/api/account/interest', () => response({ buckets: [
       { coin: 'USDT', venue: 'BINANCE', borrow: 10, ratePerYear: .1752, interestPerDayUsd: .0048 },
-      { coin: 'USDC', venue: 'HYPERLIQUID', borrow: 0, ratePerYear: null, interestPerDayUsd: 0 }], account: { assets: [] } })),
+      { coin: 'USDC', venue: 'HYPERLIQUID', borrow: 0, ratePerYear: null, interestPerDayUsd: 0 }], account: { assets } })),
     http.get('/api/positions', () => response({ positions: [], exposure: [] })),
     http.get('/api/orders/open', () => response([])), http.get('/api/deals', () => response([])), http.get('/api/alerts', () => response([])),
     http.get('/api/health', () => response({ status: 'ok' })),

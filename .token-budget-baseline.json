@@ -53,7 +53,7 @@
     "tests/server/opportunities.test.ts": 7949,
     "tests/server/rebalance-job.test.ts": 6164,
     "tests/server/rebalance.test.ts": 7616,
-    "tests/server/risk-report.test.ts": 9212,
+    "tests/server/risk-report.test.ts": 9787,
     "tests/server/telegram-sync.test.ts": 6420,
     "tests/server/telegram.test.ts": 8524,
     "tests/server/transfer.test.ts": 7756,

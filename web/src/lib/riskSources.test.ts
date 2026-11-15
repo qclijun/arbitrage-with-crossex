@@ -24,7 +24,7 @@ async function fixture() {
   const assets = [{ coin: 'USDT', exchangeType: 'BINANCE', liability: '10' }, { coin: 'USDC', exchangeType: 'HYPERLIQUID', liability: '0' }];
   const input = {
     account: await snapshot({ marginBalance: '200', initialMargin: '100', maintenanceMargin: '60', assets }),
-    interest: await snapshot({ buckets: [{ coin: 'USDT', venue: 'BINANCE', borrow: 10, ratePerYear: .1752, interestPerDayUsd: .0048 },
+    interest: await snapshot({ account: { assets }, buckets: [{ coin: 'USDT', venue: 'BINANCE', borrow: 10, ratePerYear: .1752, interestPerDayUsd: .0048 },
       { coin: 'USDC', venue: 'HYPERLIQUID', borrow: 0, ratePerYear: null, interestPerDayUsd: 0 }] }),
     slices: await snapshot({ slices: [], contracts: [] }),
     positions: await snapshot({ positions: rows, exposure: [{ base: 'ETH', legs }] }),
@@ -37,6 +37,8 @@ async function fixture() {
       opened_at: now - 86400, observed_at: now - 100, evidence: 'explicit verified baseline' }, fundingGapStartedAt: null, reason: '' }),
     deals: await snapshot([]), orders: await snapshot([]), alerts: await snapshot([]), health: await snapshot({ status: 'ok' }),
   };
+  // Both producers agree on liabilities here; the divergence test replaces one side on purpose.
+  input.interest.data!.account!.assets = input.account.data!.assets!;
   return input as unknown as RiskInputs;
 }
 const check = (input: RiskInputs, id: string, selectedScope = scope) => evaluateRisk(selectedScope, riskMeasurements(selectedScope, input, now).metrics, now).checks.find(c => c.id === id)!;
@@ -451,6 +453,16 @@ describe('Risk shared-snapshot acceptance', () => {
     // A short bucket list is producer disagreement, not a read failure.
     input.interest.data!.buckets = [{ ...buckets[0], borrow: 1, ratePerYear: null, interestPerDayUsd: 0 }];
     expect(riskMeasurements(scope, input, now).metrics['gate.interest_daily_usd'].reason).toContain('buckets missing, invalid');
+  });
+  it('checks buckets against the interest payload account, not a second-old /account read', async () => {
+    const input = await fixture();
+    const later = input.account.data!.assets!.map(a => ({ ...a }));
+    later[0].liability = '16.3';
+    input.account.data!.assets = later;
+    const m = riskMeasurements(scope, input, now).metrics;
+    expect(m['gate.interest_daily_usd'].complete).toBe(true);
+    expect(m['gate.interest_daily_usd'].value).toBeCloseTo(0.0048);
+    expect(m['gate.liability_usdt'].value).toBe(16.3);
   });
   it('keeps a prior shared snapshot historical when Risk first opens after its failure', async () => {
     const input = await fixture(); input.account.isError = true;
