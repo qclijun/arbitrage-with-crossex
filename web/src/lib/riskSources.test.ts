@@ -421,10 +421,14 @@ describe('Risk shared-snapshot acceptance', () => {
     expect(m['rollover.uncovered_funding_eth'].value).toBe(3);
     expect(m['rollover.uncovered_funding_seconds'].value).toBeNull();
   });
-  it.each(['zero', 'absent-coin', 'missing-debt', 'negative', 'duplicate', 'missing-rate', 'negative-rate', 'bucket-mismatch', 'null-buckets', 'failed'] as const)('validates borrowing %s', async kind => {
+  const invalid = 'liability rows invalid', noRate = 'No valid BINANCE:USDT';
+  it.each(Object.entries({ zero: '', 'absent-coin': invalid, 'missing-debt': invalid, negative: invalid, duplicate: invalid, 'missing-rate': noRate,
+    'negative-rate': noRate, 'bucket-mismatch': noRate, 'null-buckets': 'produced no buckets', failed: 'Read failed', 'no-account': 'carries no account snapshot',
+    'eth-invalid': 'Invalid BINANCE:ETH debt', 'eth-debt': 'BINANCE:ETH debt is not a stablecoin' }))('validates borrowing %s', async (kind, reason) => {
     const input = await fixture();
     const assets = input.account.data!.assets!;
     const buckets = input.interest.data!.buckets!;
+    const eth = { coin: 'ETH', exchangeType: 'BINANCE', liability: kind === 'eth-invalid' ? 'x' : kind === 'eth-debt' ? '1' : '0' } as typeof assets[0];
     if (kind === 'zero') { assets[0].liability = '0'; buckets[0].borrow = 0; buckets[0].ratePerYear = null; }
     if (kind === 'absent-coin') { assets.pop(); buckets.pop(); }
     if (kind === 'missing-debt') assets[0].liability = '';
@@ -435,34 +439,29 @@ describe('Risk shared-snapshot acceptance', () => {
     if (kind === 'bucket-mismatch') buckets[0].venue = 'OKX';
     if (kind === 'null-buckets') input.interest.data!.buckets = null;
     if (kind === 'failed') input.interest.isError = true;
+    if (kind === 'no-account') delete (input.interest.data as { account?: unknown }).account;
+    if (kind.startsWith('eth-')) assets.push(eth);
     const m = riskMeasurements(scope, input, now).metrics;
-    expect(m['gate.interest_daily_usd']?.value).toBe(kind === 'zero' ? 0 : null);
+    expect(m['gate.interest_daily_usd']).toMatchObject(kind === 'zero' ? { value: 0, complete: true } : { value: null, complete: false, reason: expect.stringContaining(reason) });
     expect(m['gate.im_coverage'].value).toBe(2);
     if (kind === 'failed') expect(m['gate.liability_usdt'].value).toBe(10);
   });
   it('names the failed rate read instead of blaming the buckets', async () => {
     const input = await fixture();
-    const buckets = input.interest.data!.buckets!;
     input.interest.data!.buckets = null;
     input.interest.data!.ratesError = 'Gate API error (HTTP 500) [INTERNAL_SERVER_ERROR]: boom';
     const nullable = riskMeasurements(scope, input, now).metrics['gate.interest_daily_usd'];
     expect(nullable.reason).toContain('INTERNAL_SERVER_ERROR');
-    expect(nullable.reason).not.toContain('buckets missing');
-    delete input.interest.data!.ratesError;
-    expect(riskMeasurements(scope, input, now).metrics['gate.interest_daily_usd'].reason).toContain('produced no buckets');
-    // A short bucket list is producer disagreement, not a read failure.
-    input.interest.data!.buckets = [{ ...buckets[0], borrow: 1, ratePerYear: null, interestPerDayUsd: 0 }];
-    expect(riskMeasurements(scope, input, now).metrics['gate.interest_daily_usd'].reason).toContain('buckets missing, invalid');
+    expect(nullable.reason).not.toContain('produced no buckets');
   });
-  it('checks buckets against the interest payload account, not a second-old /account read', async () => {
+  it('shows the debt the interest was computed on, not a second-old /account read', async () => {
     const input = await fixture();
     const later = input.account.data!.assets!.map(a => ({ ...a }));
     later[0].liability = '16.3';
     input.account.data!.assets = later;
     const m = riskMeasurements(scope, input, now).metrics;
-    expect(m['gate.interest_daily_usd'].complete).toBe(true);
-    expect(m['gate.interest_daily_usd'].value).toBeCloseTo(0.0048);
-    expect(m['gate.liability_usdt'].value).toBe(16.3);
+    expect(m['gate.interest_daily_usd']).toMatchObject({ complete: true, value: expect.closeTo(0.0048) });
+    expect(m['gate.liability_usdt'].value).toBe(10);
   });
   it('keeps a prior shared snapshot historical when Risk first opens after its failure', async () => {
     const input = await fixture(); input.account.isError = true;

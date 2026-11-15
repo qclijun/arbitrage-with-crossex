@@ -62,9 +62,9 @@ Source freshness for automatic values follows the actual endpoint fields and cov
 | `gate.im_coverage` | ratio | number | derived | 3600 | /account |
 | `gate.equity_positive` | bool | bool | derived | 120 | Verified ETH/BTC account and independent collateral pools |
 | `gate.equity_usd` | USD | number | derived | 120 | Verified ETH/BTC account and independent collateral pools |
-| `gate.interest_daily_usd` | USD/day | number | derived | 3600 | /account liabilities matched to /account/interest buckets.interestPerDayUsd; current daily estimate, USDT/USDC valued at $1 |
-| `gate.liability_usdc` | USDC | number | automatic | 3600 | /account liabilities; external official daily interest evidence |
-| `gate.liability_usdt` | USDT | number | automatic | 3600 | /account liabilities; external official daily interest evidence |
+| `gate.interest_daily_usd` | USD/day | number | derived | 3600 | /account/interest buckets.interestPerDayUsd for the debts in that payload's own account; current daily estimate, USDT/USDC valued at $1 |
+| `gate.liability_usdc` | USDC | number | automatic | 3600 | /account/interest account liabilities (/account when that read is unusable); external official daily interest evidence |
+| `gate.liability_usdt` | USDT | number | automatic | 3600 | /account/interest account liabilities (/account when that read is unusable); external official daily interest evidence |
 | `gate.liquidation_distance_pct` | ratio | number | derived | 3600 | /account/liquidation: nearest absolute move in terminal model; one coin moves, others fixed |
 | `gate.loss_equity_ratio` | ratio | number | derived | 120 | Verified ETH/BTC account and independent collateral pools |
 | `gate.mm_health_ratio` | ratio | number | derived | 3600 | /account |
@@ -112,7 +112,7 @@ Source freshness for automatic values follows the actual endpoint fields and cov
 
 ## Metric completeness and reason text
 
-A metric is complete only when everything it compares comes from one snapshot. A derived value that joins a payload to a separately-read endpoint (`/account` next to `/account/interest`) must take both sides from the payload that produced the other, because the fast-moving side differs between two reads: a CROSSEX USDT liability is `-(cash + uPnL)` and moves by dollars per second. `gate.interest_daily_usd` compares `buckets[].borrow` with the account inside the `/account/interest` payload for this reason; the second-old `/account` read stays the source only when that payload carries no account.
+A metric is complete only when everything it compares comes from one snapshot. A derived value that joins a payload to a separately-read endpoint (`/account` next to `/account/interest`) must take both sides from the payload that produced the other, because the fast-moving side differs between two reads: a CROSSEX USDT liability is `-(cash + uPnL)` and moves by dollars per second. For this reason `gate.liability_*` and `gate.interest_daily_usd` both read the account inside the `/account/interest` payload, so the page shows the debt the cost was computed on. A payload with no account leaves the interest metric incomplete instead of joining it to `/account`. Margin coverage and liquidation stay on `/account`, because the interest payload's observation time is the older of its account and its cached rate list.
 
 Every `complete: false` metric carries one `reason` naming one cause. Distinct causes get distinct text: a missing rate row, a bucket that disagrees with its debt, and two disagreeing snapshots must not share a sentence, because the reason is what a reader follows back into the producer. A new cause means a new branch in the reason and a test that pins it.
 

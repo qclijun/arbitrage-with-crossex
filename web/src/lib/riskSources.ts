@@ -52,46 +52,48 @@ export function riskMeasurements(scope: RiskScope, input: RiskInputs, now: numbe
       put(id, balance !== null && m !== null && m > 0 ? balance / m : null, '/account: balance / margin (coverage; not MM usage)', account.observedAt,
         true, m === 0 ? 'Verified zero margin: coverage ratio is undefined' : 'Missing valid account margin');
     }
-    for (const coin of ['USDT', 'USDC']) {
-      const rows = a.assets?.filter(r => r.coin === coin) ?? [];
-      const keys = rows.map(r => `${r.exchangeType}:${r.coin}`);
-      const values = rows.map(r => numeric(r.liability));
-      const valid = rows.length > 0 && new Set(keys).size === keys.length && values.every(v => v !== null && v >= 0);
-      put('gate.liability_' + coin.toLowerCase(), valid ? sum(values) : null, '/account: explicit per-venue stablecoin liabilities', account.observedAt, valid,
-        'Missing, negative or duplicate liability rows; absent coin is not verified zero');
-    }
   }
   const interest = read(input.interest, ['gate.interest_daily_usd'], '/account/interest: existing borrowing buckets');
-  // One neutral prefix for both causes: a Gate failure and a stale serve.
-  const interestGap = (d: AccountInterest): string => d.ratesError
-    ? `Interest-rate read incomplete (${d.ratesError}); borrowing cost unknown`
-    : !Array.isArray(d.buckets) ? 'Interest-rate read produced no buckets; borrowing cost unknown'
-      : 'Debt/rate buckets missing, invalid or inconsistent';
-  if (interest && account) {
-    const buckets = interest.data.buckets;
-    // Buckets are derived from this payload's own account snapshot, so they are checked against
-    // that same snapshot. The separately-read /account one can be a second older, and a CROSSEX
-    // USDT liability that tracks live perp uPnL moves by dollars inside that second.
-    const assets = interest.data.account?.assets ?? account.data.assets;
-    let complete = Array.isArray(buckets) && Array.isArray(assets) && assets.length > 0 && buckets.length === assets.length
-      && ['gate.liability_usdt', 'gate.liability_usdc'].every(id => metrics[id]?.complete && finite(metrics[id].value));
+  // Debt and its cost share one snapshot: the account the interest buckets were built from. A separate
+  // /account read can be a second older, and a CROSSEX USDT liability moves by dollars inside it.
+  const debt = interest?.data.account ? { assets: interest.data.account.assets, observedAt: interest.observedAt,
+    source: '/account/interest account: explicit per-venue stablecoin liabilities' }
+    : account && { assets: account.data.assets, observedAt: account.observedAt, source: '/account: explicit per-venue stablecoin liabilities' };
+  if (debt) for (const coin of ['USDT', 'USDC']) {
+    const rows = debt.assets?.filter(r => r.coin === coin) ?? [];
+    const keys = rows.map(r => `${r.exchangeType}:${r.coin}`);
+    const values = rows.map(r => numeric(r.liability));
+    const valid = rows.length > 0 && new Set(keys).size === keys.length && values.every(v => v !== null && v >= 0);
+    put('gate.liability_' + coin.toLowerCase(), valid ? sum(values) : null, debt.source, debt.observedAt, valid,
+      'Missing, negative or duplicate liability rows; absent coin is not verified zero');
+  }
+  if (interest) {
+    const { buckets, ratesError } = interest.data, assets = interest.data.account?.assets;
+    // Each cause gets its own sentence: the reason is what a reader follows back into the producer.
+    let gap: string | null = ratesError ? `Interest-rate read incomplete (${ratesError}); borrowing cost unknown`
+      : !Array.isArray(buckets) ? 'Interest-rate read produced no buckets; borrowing cost unknown'
+        : !Array.isArray(assets) ? 'Interest payload carries no account snapshot; cost cannot be tied to the shown debt'
+          : !['gate.liability_usdt', 'gate.liability_usdc'].every(id => metrics[id]?.complete) ? 'Account liability rows invalid; borrowing cost unverified'
+            : null;
     const seen = new Set<string>();
     const costs: number[] = [];
-    for (const a of assets ?? []) {
+    for (const a of gap ? [] : assets!) {
       const key = `${a.exchangeType}:${a.coin}`;
-      if (seen.has(key)) complete = false;
+      const owed = numeric(a.liability);
+      const b = buckets!.find(b => b.venue === a.exchangeType && b.coin === a.coin);
+      gap = seen.has(key) ? `Duplicate ${key} account row; borrowing cost unverified`
+        : owed === null || owed < 0 ? `Invalid ${key} debt; borrowing cost unknown`
+          : owed === 0 ? null
+            : !['USDT', 'USDC'].includes(a.coin) ? `${key} debt is not a stablecoin; borrowing cost not valued`
+              : !b || !finite(b.ratePerYear) || b.ratePerYear < 0 || !finite(b.interestPerDayUsd) || b.interestPerDayUsd < 0
+                ? `No valid ${key} interest rate; borrowing cost unknown` : null;
+      if (gap) break;
       seen.add(key);
-      const debt = numeric(a.liability);
-      const matches = buckets?.filter(b => b.venue === a.exchangeType && b.coin === a.coin) ?? [];
-      const b = matches[0];
-      if (debt === null || debt < 0 || matches.length !== 1 || !b || !finite(b.borrow) || Math.abs(b.borrow - debt) > 1e-8
-        || (debt > 0 && (!['USDT', 'USDC'].includes(a.coin) || !finite(b.ratePerYear) || b.ratePerYear < 0
-          || !finite(b.interestPerDayUsd) || b.interestPerDayUsd < 0))) complete = false;
-      if (b) costs.push(debt === 0 ? 0 : b.interestPerDayUsd);
+      costs.push(owed === 0 ? 0 : b!.interestPerDayUsd);
     }
-    put('gate.interest_daily_usd', complete ? sum(costs) : null,
+    put('gate.interest_daily_usd', gap ? null : sum(costs),
       '/account/interest: current USD/day estimate; existing free allowance; stablecoins valued at $1 (not an independent quote)',
-      Math.min(account.observedAt, interest.observedAt), complete, interestGap(interest.data));
+      interest.observedAt, !gap, gap ?? undefined);
   }
   const positions = read(input.positions, ['gate.liquidation_distance_pct', 'data.age_seconds'], '/positions upstream snapshot');
   const rows = positions?.data.positions;
