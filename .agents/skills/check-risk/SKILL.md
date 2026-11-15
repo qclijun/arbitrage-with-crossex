@@ -56,7 +56,13 @@ python3 scripts/risk_report.py --json
 journalctl --user -u arbitrage-risk-monitor --since "<快照前 30 分钟>" | grep -E "<指标名>"
 ```
 
-同一指标时好时坏（偶发 UNKNOWN）优先怀疑两个快照被当成一个在比对，而不是数据缺失：重复跑几次 `risk_report.py` 看是否复现，再按上方指针查生产者。
+同一指标时好时坏（偶发 UNKNOWN）优先怀疑两个快照被当成一个在比对，而不是数据缺失。用只读采样确认，再按上方指针查生产者：
+
+```bash
+python3 scripts/risk_sample.py --metric gate.interest_daily_usd --count 30
+```
+
+少数样本 incomplete = 竞态；全部 incomplete = 生产者或读取有问题。退出码 0 全 complete、2 有 incomplete、1 查询失败。
 
 ## 收益归因（问了“到底赚不赚钱”时）
 
