@@ -69,7 +69,10 @@ def sanitize(report):
             or not isinstance(stamp, (int, float)) or isinstance(stamp, bool) or not math.isfinite(stamp)):
         raise ValueError('Malformed shared Risk report')
     account = (report.get('collection') or {}).get('account') or {}
-    secrets = [str(v) for v in [account.get('userId'), *(report.get('scope') or {}).values()]
+    scope = report.get('scope') or {}
+    # Identity only: `pool` is a category name ('account', 'ETH-cross') and redacting
+    # it would blank the word out of every source and reason string.
+    secrets = [str(v) for v in [account.get('userId'), scope.get('credentialId'), scope.get('address')]
                if isinstance(v, str) and len(v) >= 6]
 
     def clean(value):

@@ -146,6 +146,15 @@ class ReadOnlyRiskReportTest(unittest.TestCase):
         self.assertNotIn(market_account, output)
         self.assertNotIn(market_account[42:], output)
 
+    def test_pool_name_is_a_category_not_a_secret(self):
+        self.report['scope']['pool'] = 'account'
+        self.report['checks'][0]['metrics']['gate.mm_health_ratio']['source'] = '/account/interest: daily estimate'
+        code, output, _ = self.invoke(True)
+        self.assertEqual(code, 0)
+        self.assertIn('/account/interest', output)
+        self.assertNotIn(self.root, output)
+        self.assertNotIn('private-install-id', output)
+
     def test_expired_response_or_corrupt_state_fails_closed_without_writing(self):
         self.report['observedAt'] = time.time() - 121
         code, output, _ = self.invoke(True)
