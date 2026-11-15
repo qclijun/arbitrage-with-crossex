@@ -47,7 +47,11 @@ already oversized when the guard landed — those may shrink but not grow beyond
 - **Record the debt** — `node scripts/check-file-size.mjs --update-baseline`
   only lowers or drops entries; run it after a baseline file shrinks. Adding a
   file or raising an entry needs `--allow-growth`: use it only when the growth
-  is intentional, and say why in the commit message.
+  is intentional, and say why in the commit message. It covers only the paths
+  this working tree changed, or the paths named after the flag
+  (`--allow-growth <path>`); drift in files you never touched keeps its recorded
+  size, so it cannot ride along. Always read `git diff` on
+  `.token-budget-baseline.json` before committing it.
 
 `git commit --no-verify` skips the hook, but `yarn verify` will still fail.
 

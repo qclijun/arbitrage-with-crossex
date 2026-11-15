@@ -15,8 +15,10 @@
 //   node scripts/check-file-size.mjs --all               # audit every tracked file
 //   node scripts/check-file-size.mjs --all --strict      # ignore the baseline
 //   node scripts/check-file-size.mjs --update-baseline   # lower/drop entries only
-//   node scripts/check-file-size.mjs --update-baseline --allow-growth
-//                                                        # also add or raise entries
+//   node scripts/check-file-size.mjs --update-baseline --allow-growth [paths…]
+//                                                        # also add or raise entries,
+//                                                        # for changed files or the
+//                                                        # paths named after it
 //
 // Exit codes: 0 pass, 1 budget exceeded, 2 setup/IO error.
 
@@ -27,7 +29,6 @@ import process from 'node:process';
 
 const CONFIG_FILE = '.token-budget.json';
 const BASELINE_FILE = '.token-budget-baseline.json';
-
 const DEFAULT_CONFIG = {
   limit: 5000,
   allow: [],
@@ -263,7 +264,7 @@ function writeBaseline(root, entries) {
   );
   const payload = {
     comment:
-      'Files already over the token budget. Each may grow at most max(500, 2%) tokens above its entry. `node scripts/check-file-size.mjs --update-baseline` only lowers or drops entries; adding or raising one needs --allow-growth.',
+      'Files already over the token budget. Each may grow at most max(500, 2%) tokens above its entry. `node scripts/check-file-size.mjs --update-baseline` only lowers or drops entries; adding or raising one needs --allow-growth, which covers only the paths changed in this working tree or named after the flag.',
     files: sorted,
   };
   writeFileSync(path.join(root, BASELINE_FILE), JSON.stringify(payload, null, 2) + '\n');
@@ -271,14 +272,25 @@ function writeBaseline(root, entries) {
 
 function parseArgs(argv) {
   const updateBaseline = argv.includes('--update-baseline');
+  const growthAt = argv.indexOf('--allow-growth');
   return {
     // Recording a baseline only makes sense against the whole tree, so it
     // implies --all instead of quietly capturing just the staged files.
     mode: updateBaseline || argv.includes('--all') ? 'all' : 'staged',
     strict: argv.includes('--strict'),
     updateBaseline,
-    allowGrowth: argv.includes('--allow-growth'),
+    allowGrowth: growthAt !== -1,
+    // Empty means "the files I changed"; explicit paths widen that on purpose.
+    growthPaths: growthAt === -1 ? [] : argv.slice(growthAt + 1).filter((arg) => !arg.startsWith('--')),
   };
+}
+
+/** Every path a `--allow-growth` run may raise: explicitly named, or changed here. */
+function growthScope(root, explicit) {
+  if (explicit.length > 0) return explicit;
+  const changed = git(['diff', '--name-only', 'HEAD'], { cwd: root, encoding: 'utf8' });
+  const untracked = git(['ls-files', '--others', '--exclude-standard'], { cwd: root, encoding: 'utf8' });
+  return `${changed}${untracked}`.split('\n').filter(Boolean);
 }
 
 function splitHint(file, tokens, limit) {
@@ -336,20 +348,27 @@ function main() {
 
   // The ratchet: by default an update may only lower or drop entries. Files no
   // longer measured (deleted, ignored, under budget) fall out of the baseline.
-  // Adding a file or raising an entry is debt growth and must be asked for.
+  // Adding a file or raising an entry is debt growth and must be asked for, and
+  // only for the paths named (or the ones this working tree actually changed),
+  // so unrelated drift never rides along into someone else's commit.
   if (args.updateBaseline) {
     const previous = loadBaseline(root);
+    const touched = growthScope(root, []);
+    const scope = args.allowGrowth ? growthScope(root, args.growthPaths) : [];
     const next = {};
     const refused = [];
     for (const item of measured) {
       if (item.tokens <= limit) continue;
       const recorded = previous[item.file];
-      if (args.allowGrowth || (recorded !== undefined && item.tokens <= recorded)) {
+      const grown = args.allowGrowth && scope.includes(item.file);
+      if (grown || (recorded !== undefined && item.tokens <= recorded)) {
         next[item.file] = item.tokens;
-      } else {
-        if (recorded !== undefined) next[item.file] = recorded;
-        refused.push({ ...item, recorded });
+        continue;
       }
+      if (recorded !== undefined) next[item.file] = recorded;
+      // Drift in a file this working tree never touched is somebody else's debt:
+      // keep the recorded size and stay quiet, so a shrink pass is not derailed.
+      if (recorded === undefined || touched.includes(item.file)) refused.push({ ...item, recorded });
     }
     writeBaseline(root, next);
     console.log(
@@ -359,11 +378,10 @@ function main() {
     console.error('');
     console.error(red(bold(`not recorded: ${refused.length} file(s) would add or raise debt`)));
     for (const item of refused) {
-      const label =
-        item.recorded !== undefined ? `kept at ${item.recorded}` : 'new over-budget file';
+      const label = item.recorded !== undefined ? `kept at ${item.recorded}` : 'new over-budget file';
       console.error(`  ${item.file}  ${item.tokens} tok  ${yellow(label)}`);
     }
-    console.error(dim('Split these files, or re-run with --allow-growth if the growth is intentional.'));
+    console.error(dim('Split these files, or name them: --update-baseline --allow-growth <path>.'));
     return 1;
   }
 

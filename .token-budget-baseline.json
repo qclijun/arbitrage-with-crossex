@@ -1,9 +1,9 @@
 {
-  "comment": "Files already over the token budget. Each may grow at most max(500, 2%) tokens above its entry. `node scripts/check-file-size.mjs --update-baseline` only lowers or drops entries; adding or raising one needs --allow-growth.",
+  "comment": "Files already over the token budget. Each may grow at most max(500, 2%) tokens above its entry. `node scripts/check-file-size.mjs --update-baseline` only lowers or drops entries; adding or raising one needs --allow-growth, which covers only the paths changed in this working tree or named after the flag.",
   "files": {
     ".scratch/account-risk-eth-btc/spec.md": 7571,
     ".scratch/four-leg-maker-requote/spec.md": 9883,
-    ".scratch/market-data-execution-latency/issues/05-acceptance-and-rollout.md": 5073,
+    ".scratch/market-data-execution-latency/issues/05-acceptance-and-rollout.md": 5071,
     ".scratch/market-data-execution-latency/spec.md": 8852,
     ".scratch/risk-page/spec.md": 6851,
     ".scratch/rollover-risk-monitoring/spec.md": 6567,
@@ -39,7 +39,7 @@
     "src/server/rebalanceRunner.ts": 9390,
     "src/server/routes/assetView.ts": 17622,
     "src/server/routes/borosPair.ts": 17706,
-    "src/server/routes/deals.ts": 5365,
+    "src/server/routes/deals.ts": 5359,
     "tests/fixtures/boros/spread-2026-10-08.json": 5745,
     "tests/latency/test_latency_report.py": 5935,
     "tests/monitor/test_risk_monitor.py": 7428,
