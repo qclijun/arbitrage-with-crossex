@@ -21,13 +21,13 @@ python3 scripts/risk_report.py
 python3 scripts/risk_report.py --json
 ```
 
-输出约百行、自带截断，直接完整运行：不要接 `| head`/`| tail` 等管道（会吞掉退出码，zsh 下 `PIPESTATUS` 也取不到），在命令末尾加 `; echo EXIT=$?` 读取真实退出码。同时问盈亏时，与下文 `attribute:carry` 并行运行。
+输出约百行、自带截断，直接完整运行：不要接 `| head`/`| tail` 等管道（会吞掉退出码，zsh 下 `PIPESTATUS` 也取不到），在命令末尾加 `; echo EXIT=$?` 读取真实退出码。
 
 项目根目录是本 SKILL.md 向上四级的目录（含 package.json 与 scripts/risk_report.py）。脚本默认读取 data/risk-monitor/config.json，可用 --config 指定与终端配置一致的文件。
 
 脚本复用 Collector.collect_report，认证请求 GET /api/risk/report?fresh=1，并读取既有 state.json 提交此前严重状态与恢复证据。只在内存处理结果：不取得监控锁、不改写状态/心跳/队列、不发送通知。不要用 risk_monitor.py 的命令行模式代替，它会取得锁并保存状态。
 
-本机请求若被默认沙箱以 EPERM/Operation not permitted 拒绝，按当前工具权限流程在允许本机访问的环境重跑同一命令。终端不可达时报告 UNKNOWN；本 skill 不自动启动、重启终端或调整配置。
+本机请求若被默认沙箱以 EPERM/Operation not permitted 拒绝，按当前工具权限流程在允许本机访问的环境重跑同一命令。终端不可达时报告 UNKNOWN；本 skill 不自动启动、重启终端或调整配置（重启步骤见 `docs/agents/development.md`）。
 
 ## 总结
 
@@ -42,14 +42,29 @@ python3 scripts/risk_report.py --json
 
 按实际触发的阈值解释结果，不把初始保证金预警线当作交易所强平线。避免仅凭单腿浮亏或杠杆倍数判定整个对冲组合的风险。
 
-## 收益归因（问了"到底赚不赚钱"时）
+## 追因（用户问“为什么报这个”时）
 
-风险判定之外，若要回答"Boros 那笔流出是不是成本""这个仓位实际收益多少"，用只读脚本把两端的已实现收付拆开：
+指标有契约表，也有两个独立生产者。先看契约，再定位是哪一侧算错了：
+
+- 指标契约（单位、来源、TTL）：`docs/RISK-MONITOR-CONTRACTS.md`
+- 终端报告的生产者与 reason 文案：`web/src/lib/riskSources.ts`
+- 独立监控的生产者：`scripts/risk_monitor.py`；阈值与规则：`scripts/risk-monitor-rules.json`
+
+两侧对照只读、不取锁。同一分钟的读数不一致，说明是生产者 bug，不是持仓变化：
 
 ```bash
-yarn -s attribute:carry                              # 默认 24h / 72h / 168h
-yarn -s attribute:carry --equity <Gate+Boros权益>    # 追加折权益年化，权益取本次风险报告
-yarn -s attribute:carry --hours 24 --json            # 单窗口 + 结构化
+journalctl --user -u arbitrage-risk-monitor --since "<快照前 30 分钟>" | grep -E "<指标名>"
+```
+
+同一指标时好时坏（偶发 UNKNOWN）优先怀疑两个快照被当成一个在比对，而不是数据缺失：重复跑几次 `risk_report.py` 看是否复现，再按上方指针查生产者。
+
+## 收益归因（问了“到底赚不赚钱”时）
+
+风险判定之外，若要回答“Boros 那笔流出是不是成本”“这个仓位实际收益多少”，用只读脚本把两端的已实现收付拆开。权益只有风险报告里有，所以先拿报告，再一次跑全：
+
+```bash
+yarn -s attribute:carry --equity <Gate账户权益+Boros账户权益>   # 默认 24h / 72h / 168h + 折权益年化
+yarn -s attribute:carry --hours 24 --json            # 单窗口 + 结构化（不报年化时用）
 ```
 
 口径必须讲清：

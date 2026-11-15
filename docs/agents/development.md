@@ -9,6 +9,23 @@ Use Node.js 22.13 or newer and Yarn 1.22.22. The root and `web/` are separate pa
 - `yarn verify` runs typechecking and offline tests. Run `yarn --cwd web build` to validate the production web bundle, as CI does.
 - `yarn sim:funding` runs the offline funding-history capacity simulation (ticket 08): 20 coins × 7 fake venues through one simulated day, writes `.scratch/funding-history-records/capacity-<day>.md`, and fails on any request-cap, deadline or read-priority violation. About a minute; not part of `yarn verify`.
 
+### Restarting the running terminal
+
+It is not a systemd unit, and a change under `src/` or `web/src/` only takes
+effect after a restart. `yarn start` re-runs `tsc --noEmit && vite build` first,
+so expect about two minutes before the port answers:
+
+```bash
+yarn stop
+setsid nohup yarn start >> data/server.log 2>&1 < /dev/null &
+until [ "$(curl -s -o /dev/null -w '%{http_code}' 127.0.0.1:6688/api/health)" = 200 ]; do sleep 3; done
+```
+
+The listener is `tsx src/server/index.ts` under a `yarn start` shell, so `ss -ltnp`
+shows a misleading process name (`MainThread`) — do not hunt for a node process by
+name. Output appends to `data/server.log`. `yarn stop` is the portable way down;
+it also tears down a `yarn dev` tree.
+
 Tests are Vitest projects defined in `vitest.config.ts` (`unit`, `server`, `sim`; the web
 package is separate). Target one file or one test:
 
