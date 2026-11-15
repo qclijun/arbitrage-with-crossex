@@ -48,8 +48,8 @@ it('uses Aster\'s documented mark-price position-notional basis for an exact rev
 
 
 it('does not upgrade a familiar ticker to economic proof without a reviewed exact-product entry', () => {
-  const result = mapFundingContracts([rule('BINANCE_FUTURE_HYPE_USDT'), rule('ASTER_FUTURE_BTC_USDT')],
-    [{ ...btc, base: 'HYPE', contractId: 'HYPEUSDT' }, { ...btc, venue: 'ASTER' }]);
+  const result = mapFundingContracts([rule('BINANCE_FUTURE_HYPE_USDT'), rule('ASTER_FUTURE_HYPE_USDT')],
+    [{ ...btc, base: 'HYPE', contractId: 'HYPEUSDT' }, { ...btc, venue: 'ASTER', base: 'HYPE', contractId: 'HYPEUSDT' }]);
   expect(result.listings.map((l) => l.underlying)).toEqual([null, null]);
 });
 
@@ -68,9 +68,10 @@ it('rejects HL BTC with a non-native settlement unit rather than reusing a ticke
 });
 
 
-it.each(['SOL', 'XRP', 'DOGE'])('proves exact reviewed %s contracts without merging funding notional bases', (asset) => {
+it.each(['BTC', 'ETH', 'SOL', 'XRP', 'DOGE'])('proves exact reviewed %s contracts without merging funding notional bases', (asset) => {
   const products = [
     ['BINANCE', `${asset}USDT`, 'USDT', 'linear-mark-notional-fraction'],
+    ['ASTER', `${asset}USDT`, 'USDT', 'linear-mark-notional-fraction'],
     ['BYBIT', `${asset}USDT`, 'USDT', 'linear-mark-notional-fraction'],
     ['OKX', `${asset}-USDT-SWAP`, 'USDT', 'linear-mark-notional-fraction'],
     ['GATE', `${asset}_USDT`, 'USDT', 'linear-mark-notional-fraction'],

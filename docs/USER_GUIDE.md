@@ -146,7 +146,7 @@ The borrow costs two things. Gate holds 20% of it as initial margin and 10% as m
 
 | Wallet | Legs | Borrow interest |
 |---|---|---|
-| USDT · CrossEx | Gate, Binance, OKX, Bybit | From the first dollar |
+| USDT · CrossEx | Gate, Binance, OKX, Bybit, Aster | From the first dollar |
 | USDC · Hyperliquid | Hyperliquid | Free up to 10,000 USDC. The part over pays about 5% a year |
 | USDC · Lighter | Lighter | From the first dollar, about 11% a year |
 

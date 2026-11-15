@@ -6,6 +6,8 @@ const HL_SPEC = 'https://hyperliquid.gitbook.io/hyperliquid-docs/trading/contrac
 const BYBIT_SPEC = 'https://www.bybit.com/en/learn/trading/trade-usdt-perpetual-futures';
 const GATE_SPEC = 'https://www.gate.com/help/futures/perpetual/22147/calculation-of-position-value';
 const LIGHTER_SPEC = 'https://docs.lighter.xyz/trading/contract-specifications';
+const ASTER_ASSET = 'https://fapi.asterdex.com/fapi/v3/exchangeInfo';
+const ASTER_SPEC = 'https://docs.asterdex.com/trading/perpetuals/fees-and-specs/mark-price-1';
 // Reviewed 2026-10-30. Each exact product needs BOTH a venue economic-asset
 // reference (named underlying, linked to its project) and product/unit
 // evidence corroborated with today's native instrument description.
@@ -43,6 +45,14 @@ const ECONOMIC_PROOFS: Record<string, EconomicProof> = {
   'GATE:DOGE_USDT': { id: 'DOGE', name: 'Dogecoin', asset: 'https://www.gate.com/price/dogecoin-doge', product: GATE_SPEC },
   'HYPERLIQUID:DOGE': { id: 'DOGE', name: 'Dogecoin', asset: 'https://app.hyperliquid.xyz/trade/DOGE', product: HL_SPEC },
   'LIGHTER:DOGE': { id: 'DOGE', name: 'Dogecoin', asset: 'https://app.lighter.xyz/trade/DOGE', product: LIGHTER_SPEC },
+  // Exception approved 2026-11-15: Aster publishes no page naming the asset. Proof is the official
+  // instrument record (baseAsset, PERPETUAL, USDT margin, underlyingType=COIN) plus the documented
+  // spot-market index (Binance, Huobi, Kraken). Not a template for other venues.
+  'ASTER:BTCUSDT': { id: 'BTC', name: 'Bitcoin', asset: ASTER_ASSET, product: ASTER_SPEC },
+  'ASTER:ETHUSDT': { id: 'ETH', name: 'Ethereum', asset: ASTER_ASSET, product: ASTER_SPEC },
+  'ASTER:SOLUSDT': { id: 'SOL', name: 'Solana', asset: ASTER_ASSET, product: ASTER_SPEC },
+  'ASTER:XRPUSDT': { id: 'XRP', name: 'XRP', asset: ASTER_ASSET, product: ASTER_SPEC },
+  'ASTER:DOGEUSDT': { id: 'DOGE', name: 'Dogecoin', asset: ASTER_ASSET, product: ASTER_SPEC },
 };
 const FUNDING_SPECS: Record<string, string> = {
   BINANCE: 'https://www.binance.com/en/support/faq/detail/360033525031',
