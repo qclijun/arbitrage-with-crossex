@@ -1,6 +1,7 @@
 /** Shared harness for the opportunity order form tests (ticket 13): render, served previews, and filling the draft. */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { expect } from 'vitest';
 import { http, HttpResponse } from 'msw';
 import type { ComponentProps } from 'react';
 import type { FundingPreview } from '../api/fundingIntents';
@@ -53,12 +54,12 @@ export function servePreviews(...answers: FundingPreview[]) {
 
 export const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 
-export function fill() {
-  type('Quantity (BTC)', '0.01050');
+/** A full draft: $525 (0.0105 BTC at the $50,000 mid), long as maker, 14 hold days; resolves once it can be previewed. */
+export async function fill() {
+  type('Capital (USDT)', '525');
   fireEvent.click(screen.getByLabelText('Maker: long BYBIT'));
-  type('Short leverage', '3');
-  type('Long leverage', '5');
   type('Hold days', '14');
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Preview' })).not.toHaveAttribute('aria-disabled'));
 }
 
 /** Preview and start the hold. */

@@ -45,7 +45,7 @@ it('shows the HL/OKX estimates in both directions and lets a ranked pair open wi
   expect(within(detail).getByTitle(/并非实际现金收益或权益收益/)).toHaveAttribute('title', expect.stringContaining('1 USDC = 1 USDT = 1 USD'));
   expect(detail).not.toHaveTextContent('无法开仓');
   await userEvent.click(within(detail).getByRole('button', { name: /Open this pair/ }));
-  expect(within(screen.getByRole('dialog')).getByRole('textbox', { name: 'Quantity (ETH)' })).toBeInTheDocument();
+  expect(within(screen.getByRole('dialog')).getByRole('textbox', { name: 'Capital (USDT)' })).toBeInTheDocument();
   await userEvent.keyboard('{Escape}');
   await userEvent.click(within(rows[1]!).getByRole('button'));
   expect(detail).toHaveTextContent('Short OKX ETH-USDT-SWAP');

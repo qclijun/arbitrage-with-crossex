@@ -14,7 +14,7 @@ it('re-previews in the background, keeping the summary on screen, but not while 
   try {
     const bodies = servePreviews(fundingPreview(), fundingPreview({}, { entrySpreadBp: '20' }));
     renderForm({ holdMs: 60_000 });
-    fill();
+    await fill();
     fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
     const summary = await screen.findByRole('region', { name: 'Preview' });
     expect(within(summary).getByText('12.5 bp')).toBeInTheDocument();
@@ -34,10 +34,10 @@ it('re-previews in the background, keeping the summary on screen, but not while 
 it('a stale preview with an invalid draft asks for fixes instead of claiming to recalculate', async () => {
   const bodies = servePreviews(fundingPreview());
   renderForm();
-  fill();
+  await fill();
   fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
   await screen.findByRole('region', { name: 'Preview' });
-  type('Quantity (BTC)', '');
+  type('Capital (USDT)', '');
   expect(await screen.findByText('Fix the inputs to preview again.')).toBeInTheDocument();
   await new Promise((r) => setTimeout(r, 600));
   expect(bodies).toHaveLength(1);
@@ -54,10 +54,10 @@ it('retries a re-preview that failed after an edit, REFRESH_MS later', async () 
       return calls === 2 ? HttpResponse.json({ error: 'boom' }, { status: 500 }) : HttpResponse.json(env(answer, { ts: answer.readAt }));
     }));
     renderForm();
-    fill();
+    await fill();
     fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
     await screen.findByRole('region', { name: 'Preview' });
-    type('Long leverage', '6');
+    type('Capital (USDT)', '600');
     await waitFor(() => expect(calls).toBe(2));
     expect(await screen.findByText('Retrying shortly.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Hold to open' })).toBeDisabled();
@@ -74,15 +74,15 @@ it('sends no background tick while the user is still typing', async () => {
   try {
     const bodies = servePreviews(fundingPreview());
     renderForm();
-    fill();
+    await fill();
     fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
     await screen.findByRole('region', { name: 'Preview' });
-    type('Long leverage', '1');
+    type('Capital (USDT)', '600');
     vi.advanceTimersByTime(REFRESH_MS);
     await new Promise((r) => setTimeout(r, 200)); // under the 500 ms typing pause
     expect(bodies).toHaveLength(1);
     await waitFor(() => expect(bodies).toHaveLength(2));
-    expect(bodies[1].leverage.long).toBe('1');
+    expect(bodies[1].quantity).toBe('0.012');
   } finally {
     vi.useRealTimers();
   }
@@ -100,7 +100,7 @@ it('a preview made stale while the page is blocked says previews resume once unb
   );
   serveDefaults();
   const { rerender } = render(ui('snap-1'));
-  fill();
+  await fill();
   fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
   await screen.findByRole('region', { name: 'Preview' });
   seedSubmission('intent-other-tab', 'other-pair');

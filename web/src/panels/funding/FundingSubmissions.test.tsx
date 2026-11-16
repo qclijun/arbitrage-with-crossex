@@ -42,7 +42,7 @@ describe('durable funding submissions', () => {
     });
     server.use(http.get('/api/funding/intents/:id', ({ params }) => HttpResponse.json(env(fundingReceipt(String(params.id))))));
     renderForm();
-    fill();
+    await fill();
     await previewAndHold();
     expect(await screen.findByText(/Accepted as intent/)).toBeInTheDocument();
     expect(posts).toHaveLength(1);
@@ -56,7 +56,7 @@ describe('durable funding submissions', () => {
       throw new Error('QuotaExceededError');
     });
     renderForm();
-    fill();
+    await fill();
     await previewAndHold();
     expect(await screen.findByText(/Not sent: this browser could not record the intent/)).toBeInTheDocument();
     expect(posts).toEqual([]);
@@ -73,7 +73,7 @@ describe('durable funding submissions', () => {
       return reads < 2 ? notFound({ possible: true, until: fundingPreview().expiresAt }) : HttpResponse.json(env(fundingReceipt(String(params.id))));
     }));
     renderForm();
-    fill();
+    await fill();
     await previewAndHold();
     expect(await screen.findByText(/may still be accepted/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Preview' })).not.toBeInTheDocument();
@@ -91,7 +91,7 @@ describe('durable funding submissions', () => {
       return reads < 2 ? notFound() : notFound({ possible: false, reason: 'preview-expired' });
     }));
     renderForm();
-    fill();
+    await fill();
     await previewAndHold();
     expect(await screen.findByText(/no known result yet/)).toBeInTheDocument();
     expect(await screen.findByText(/was not accepted/, undefined, { timeout: 4_000 })).toBeInTheDocument();
@@ -104,7 +104,7 @@ describe('durable funding submissions', () => {
     serveAccept(() => HttpResponse.json({ ok: false, error: { category: 'validation', label: 'active-deal', message: 'an unfinished deal; nothing was created',
       retryable: false } }, { status: 409 }));
     renderForm();
-    fill();
+    await fill();
     await previewAndHold();
     expect(await screen.findByText(/nothing was created/)).toBeInTheDocument();
     expect(stored()).toEqual({});
@@ -118,7 +118,7 @@ describe('durable funding submissions', () => {
     }));
     server.use(http.get('/api/funding/intents/:id', ({ params }) => HttpResponse.json(env(fundingReceipt(String(params.id))))));
     renderForm();
-    fill();
+    await fill();
     await previewAndHold();
     await waitFor(() => expect(posts).toHaveLength(1));
     const hold = screen.queryByRole('button', { name: 'Hold to open' });
@@ -137,7 +137,7 @@ describe('durable funding submissions', () => {
       message: 'intent was already accepted with different content; nothing was changed', retryable: false } }, { status: 409 }));
     server.use(http.get('/api/funding/intents/:id', ({ params }) => HttpResponse.json(env(fundingReceipt(String(params.id))))));
     renderForm();
-    fill();
+    await fill();
     await previewAndHold();
     expect(await screen.findByText(/Accepted as intent/)).toBeInTheDocument();
     expect(Object.keys(stored())).toHaveLength(1);
@@ -148,7 +148,7 @@ describe('durable funding submissions', () => {
     const posts = serveAccept(() => HttpResponse.json(env({}), { status: 202 }));
     server.use(http.get('/api/funding/intents/:id', () => notFound()));
     renderForm();
-    fill();
+    await fill();
     fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
     await screen.findByRole('region', { name: 'Preview' });
     seedSubmission('intent-other-tab', 'other-pair'); // no storage event has reached this page yet

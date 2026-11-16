@@ -27,7 +27,7 @@ describe('FundingOrderForm outcomes', () => {
       }),
     );
     renderForm();
-    fill();
+    await fill();
     await previewAndHold();
     const deal = await screen.findByRole('table', { name: 'Deal' });
     await waitFor(() => expect(deal).toHaveTextContent('HALTED'));
@@ -41,7 +41,7 @@ describe('FundingOrderForm outcomes', () => {
       retryable: false } }, { status: 500 })), http.get('/api/funding/intents/:id', () => HttpResponse.json({ ok: false,
       error: { category: 'validation', label: 'intent-unknown', message: 'no intent', retryable: false } }, { status: 404 })));
     renderForm();
-    fill();
+    await fill();
     await previewAndHold();
     expect(await screen.findByText(/no known result yet/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Preview' })).not.toBeInTheDocument();
@@ -51,7 +51,7 @@ describe('FundingOrderForm outcomes', () => {
     servePreviews(fundingPreview());
     server.use(http.post('/api/funding/intents', () => refusal('active-deal', 'an unfinished deal started on these contracts meanwhile; nothing was created')));
     renderForm();
-    fill();
+    await fill();
     await previewAndHold();
     expect(await screen.findByText(/nothing was created/)).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Preview' })).not.toBeInTheDocument();
@@ -65,7 +65,7 @@ describe('FundingOrderForm outcomes', () => {
       http.get('/api/funding/intents/:id', ({ params }) => HttpResponse.json(env(fundingReceipt(String(params.id))))),
     );
     renderForm();
-    fill();
+    await fill();
     await previewAndHold();
     expect(await screen.findByText(/Accepted as intent/)).toBeInTheDocument();
   });
@@ -75,7 +75,7 @@ describe('FundingOrderForm outcomes', () => {
     servePreviews(fundingPreview({ previewId: null, blockers: [{ code: 'depth-insufficient', message: 'BYBIT_FUTURE_BTC_USDT book is too thin for 0.01' }] },
       { amounts, payback: { normal: 'unknown', conversion: 'unknown' } }));
     renderForm();
-    fill();
+    await fill();
     await previewAndHold();
     const scenarios = screen.getByRole('table', { name: 'Cost scenarios' });
     expect(within(scenarios).getAllByText('UNKNOWN').length).toBeGreaterThanOrEqual(4);
@@ -92,7 +92,7 @@ describe('FundingOrderForm outcomes', () => {
       return refusal('preview-changed', 'what you confirmed has changed', { preview: next });
     }));
     renderForm({ now: () => clock });
-    fill();
+    await fill();
     await previewAndHold();
     expect(await screen.findByText(/Valid for 7 s/)).toBeInTheDocument();
   });
@@ -107,7 +107,7 @@ describe('FundingOrderForm outcomes', () => {
       return HttpResponse.json(env(fundingReceipt(body.intentId)), { status: 202 });
     }), http.get('/api/funding/intents/:id', ({ params }) => HttpResponse.json(env(fundingReceipt(String(params.id))))));
     renderForm();
-    fill();
+    await fill();
     await previewAndHold();
     await waitFor(() => expect(ids).toHaveLength(1));
     expect(ids[0]).toMatch(/^[0-9a-f-]{36}$/);
@@ -124,7 +124,7 @@ describe('FundingOrderForm outcomes', () => {
       http.get('/api/funding/intents/:id', ({ params }) => HttpResponse.json(env(fundingReceipt(String(params.id))))),
     );
     const { unmount } = renderForm();
-    fill();
+    await fill();
     await previewAndHold();
     expect(await screen.findByText(/Accepted as intent/)).toBeInTheDocument();
     unmount();

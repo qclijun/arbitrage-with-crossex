@@ -199,17 +199,16 @@ describe('FundingOpportunitiesPanel', () => {
     const open = () => fireEvent.click(within(detail()).getByRole('button', { name: /Open this pair/ }));
     const close = () => fireEvent.keyDown(window, { key: 'Escape' });
     open();
-    fireEvent.change(within(d()).getByLabelText('Quantity (BTC)'), { target: { value: '0.01' } });
+    fireEvent.change(within(d()).getByLabelText('Capital (USDT)'), { target: { value: '500' } });
     close();
     fireEvent.click(within(table()).getByRole('button', { name: /BYBIT.*BINANCE/ }));
     open();
-    // A new pair is a new draft: the typed size does not carry over; its own $10k default at the 50,000 mid does.
-    await waitFor(() => expect(within(d()).getByLabelText('Quantity (BTC)')).toHaveValue('0.2'));
-    fireEvent.change(within(d()).getByLabelText('Quantity (BTC)'), { target: { value: '0.01' } });
+    // A new pair is a new draft: the typed capital does not carry over; its own $10k default does.
+    expect(within(d()).getByLabelText('Capital (USDT)')).toHaveValue('10000');
+    fireEvent.change(within(d()).getByLabelText('Capital (USDT)'), { target: { value: '500' } });
     fireEvent.click(within(d()).getByLabelText(/Maker: long/));
-    fireEvent.change(within(d()).getByLabelText('Short leverage'), { target: { value: '2' } });
-    fireEvent.change(within(d()).getByLabelText('Long leverage'), { target: { value: '2' } });
     fireEvent.change(within(d()).getByLabelText('Hold days'), { target: { value: '7' } });
+    await waitFor(() => expect(within(d()).getByRole('button', { name: 'Preview' })).not.toHaveAttribute('aria-disabled'));
     fireEvent.click(within(d()).getByRole('button', { name: 'Preview' }));
     await within(d()).findByRole('region', { name: 'Preview' });
     fireEvent.pointerDown(within(d()).getByRole('button', { name: 'Hold to open' }));
@@ -236,9 +235,8 @@ describe('FundingOpportunitiesPanel', () => {
     await screen.findByRole('table', { name: 'Directed funding pairs' });
     fireEvent.click(within(detail()).getByRole('button', { name: /Open this pair/ }));
     const d = screen.getByRole('dialog');
-    fireEvent.change(within(d).getByLabelText('Quantity (BTC)'), { target: { value: '0.01' } });
-    fireEvent.change(within(d).getByLabelText('Short leverage'), { target: { value: '2' } });
-    fireEvent.change(within(d).getByLabelText('Long leverage'), { target: { value: '2' } });
+    fireEvent.change(within(d).getByLabelText('Capital (USDT)'), { target: { value: '500' } });
+    await waitFor(() => expect(within(d).getByRole('button', { name: 'Preview' })).not.toHaveAttribute('aria-disabled'));
     fireEvent.click(within(d).getByRole('button', { name: 'Preview' }));
     await within(d).findByRole('region', { name: 'Preview' });
     fireEvent.pointerDown(within(d).getByRole('button', { name: 'Hold to open' }));
@@ -261,9 +259,8 @@ describe('FundingOpportunitiesPanel', () => {
     const reads = urls.length;
     fireEvent.click(within(detail()).getByRole('button', { name: /Open this pair/ }));
     const d = screen.getByRole('dialog');
-    fireEvent.change(within(d).getByLabelText('Quantity (BTC)'), { target: { value: '0.01' } });
-    fireEvent.change(within(d).getByLabelText('Short leverage'), { target: { value: '2' } });
-    fireEvent.change(within(d).getByLabelText('Long leverage'), { target: { value: '2' } });
+    fireEvent.change(within(d).getByLabelText('Capital (USDT)'), { target: { value: '500' } });
+    await waitFor(() => expect(within(d).getByRole('button', { name: 'Preview' })).not.toHaveAttribute('aria-disabled'));
     fireEvent.click(within(d).getByRole('button', { name: 'Preview' }));
     await within(d).findByText('funding history was refreshed');
     await waitFor(() => expect(urls.length).toBeGreaterThan(reads));

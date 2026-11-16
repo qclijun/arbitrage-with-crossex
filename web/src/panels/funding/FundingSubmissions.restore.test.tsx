@@ -63,7 +63,7 @@ describe('restoring funding submissions', () => {
     expect(screen.getByText(/Finished with 0.001 filled but not hedged/)).toBeInTheDocument();
     expect(posts).toEqual([]);
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
-    expect(await screen.findByLabelText('Quantity (BTC)')).toBeEnabled();
+    expect(await screen.findByLabelText('Capital (USDT)')).toBeEnabled();
     expect(storedSubmissions()).toEqual({});
   });
 
@@ -120,7 +120,7 @@ describe('restoring funding submissions', () => {
       http.get('/api/funding/intents/:id', ({ params }) => HttpResponse.json(env(fundingReceipt(String(params.id))))),
     );
     renderForm({ acceptTimeoutMs: 50 });
-    fill();
+    await fill();
     await previewAndHold();
     expect(await screen.findByText(/Accepted as intent/)).toBeInTheDocument();
   });
@@ -159,7 +159,7 @@ describe('restoring funding submissions', () => {
     expect(screen.getAllByText(/Intent intent-n was not accepted/)).toHaveLength(1);
     expect(screen.getByText(/could not remove this browser's record of intent intent-n/)).toBeInTheDocument();
     expect(reads).toBe(1);
-    expect(screen.getByLabelText('Quantity (BTC)')).toBeEnabled();
+    expect(screen.getByLabelText('Capital (USDT)')).toBeEnabled();
   }, 8_000);
 
   it('a store cleared under an intent with no known result keeps it blocking here and records it again', async () => {

@@ -17,7 +17,7 @@ import { acceptFunding, previewFunding, type FundingPreview } from '../../api/fu
 import type { BoardRow } from '../../api/fundingOpportunities';
 import { uuid } from '../../lib/uuid';
 import { useFundingSubmissions } from './FundingSubmissions';
-import { DEFAULT_DRAFT, draftErrors, previewRequest, type OrderDraft, type SuggestedField } from './orderDraft';
+import { DEFAULT_DRAFT, draftErrors, previewRequest, type DraftMarket, type OrderDraft } from './orderDraft';
 
 export type OrderStage =
   | { kind: 'draft'; message?: string }
@@ -63,14 +63,14 @@ const markStale = (s: OrderStage): OrderStage => (s.kind === 'preview' ? { ...s,
 
 export function useFundingOrder(opts: {
   row: BoardRow; days: HistoryDays; snapshotId: string; now: () => number; acceptTimeoutMs?: number;
-  /** Live-read defaults; each fills its field once, while still blank and untouched. */
-  suggested?: Partial<Record<SuggestedField, string | null>>;
+  /** Live reads each preview sizes and levers the draft from. */
+  market: DraftMarket;
 }) {
-  const { row, days, snapshotId, now, acceptTimeoutMs, suggested } = opts;
+  const { row, days, snapshotId, now, acceptTimeoutMs, market } = opts;
   const submissions = useFundingSubmissions();
   const client = useQueryClient();
   const [draft, setDraft] = useState<OrderDraft>(DEFAULT_DRAFT);
-  // A field the user has typed in is theirs: a suggestion never lands there, even after they clear it.
+  // The entry floor follows each preview until the user types in it.
   const touched = useRef(new Set<keyof OrderDraft>());
   const [stage, setStage] = useState<OrderStage>({ kind: 'draft' });
   const [clock, setClock] = useState(now());
@@ -91,22 +91,8 @@ export function useFundingOrder(opts: {
     setStage(markStale);
   }, [snapshotId]);
 
-  const sQuantity = suggested?.quantity;
-  const sShort = suggested?.leverageShort;
-  const sLong = suggested?.leverageLong;
-  useEffect(() => {
-    const fill = { quantity: sQuantity, leverageShort: sShort, leverageLong: sLong };
-    setDraft((d) => {
-      let next = d;
-      for (const [key, value] of Object.entries(fill) as [SuggestedField, string | null | undefined][]) {
-        if (value && d[key] === '' && !touched.current.has(key)) next = { ...next, [key]: value };
-      }
-      return next;
-    });
-  }, [sQuantity, sShort, sLong]);
-
   const locked = stage.kind === 'sending' || submissions.blocked !== null;
-  const errors = draftErrors(draft);
+  const errors = draftErrors(draft, market);
 
   const edit = useCallback(<K extends keyof OrderDraft>(field: K, value: OrderDraft[K]) => {
     seq.current += 1;
@@ -129,7 +115,7 @@ export function useFundingOrder(opts: {
     setStage((s) => (s.kind === 'preview' ? s : { kind: 'previewing' }));
     const sentAt = now();
     try {
-      const preview = await previewFunding(previewRequest(row, days, snapshotId, { ...draft, entryFloorBp: touched.current.has('entryFloorBp') ? draft.entryFloorBp : '' }));
+      const preview = await previewFunding(previewRequest(row, days, snapshotId, { ...draft, entryFloorBp: touched.current.has('entryFloorBp') ? draft.entryFloorBp : '' }, market));
       // A newer history snapshot was published: re-read the board so the next preview names it.
       if (preview.blockers.some((b) => b.code === 'history-snapshot-superseded')) void client.invalidateQueries({ queryKey: ['funding', 'opportunities'] });
       if (request === seq.current) show(preview, sentAt);

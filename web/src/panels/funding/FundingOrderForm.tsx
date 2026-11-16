@@ -11,7 +11,7 @@ import { fmtUsd } from '../../lib/fmt';
 import { SubmissionCard } from './FundingReceiptView';
 import { useFundingSubmissions } from './FundingSubmissions';
 import { decimalSign, MANUAL_OFF_TEXT, micro } from './labels';
-import { DEFAULT_NOTIONAL_USD, leverageFor, quantityFor, TIMEOUT_RANGE, type OrderDraft } from './orderDraft';
+import { leverageFor, quantityFor, TIMEOUT_RANGE, type OrderDraft } from './orderDraft';
 import { PreviewSummary, warningText } from './PreviewSummary';
 import { useFundingOrder, type OrderStage } from './useFundingOrder';
 
@@ -32,23 +32,11 @@ function Field({ label, value, error, disabled, onChange, placeholder, tip, hint
   );
 }
 
-/** The venue's cap, shown only once the value moves off it (the default is the cap).
- * A leg whose read is still in flight says nothing: the default may yet land. A read
- * that settles without a positive cap leaves the field blank, so it says that instead. */
-const maxHint = (max: number | undefined, value: string, pending: boolean) => {
-  if (pending) return undefined;
-  const cap = leverageFor(max);
-  if (!cap) return value === '' ? 'CrossEx sent no leverage cap, type one' : undefined;
-  return value !== cap ? `max ${cap}×` : undefined;
-};
-
 type TextField = Exclude<keyof OrderDraft, 'makerLeg'>;
 
 /** The typed fields in form order; `makerLeg` is the radio pair below them. */
-const fieldsFor = (underlying: string, floorLabel: string, floorTip: string): { key: TextField; label: string; placeholder?: string; tip?: string }[] => [
-  { key: 'quantity', label: `Quantity (${underlying})` },
-  { key: 'leverageShort', label: 'Short leverage' },
-  { key: 'leverageLong', label: 'Long leverage' },
+const fieldsFor = (floorLabel: string, floorTip: string): { key: TextField; label: string; placeholder?: string; tip?: string }[] => [
+  { key: 'capitalUsd', label: 'Capital (USDT)', tip: "Notional per leg, sized at the short leg's mid; each leg opens at its max leverage." },
   { key: 'entryFloorBp', label: floorLabel, placeholder: 'preview', tip: floorTip },
   { key: 'makerPrice', label: 'Maker price', placeholder: 'best' },
   { key: 'timeoutSec', label: 'Maker timeout (s)', tip: `${TIMEOUT_RANGE.min}–${TIMEOUT_RANGE.max} s, ${TIMEOUT_RANGE.default} by default.` },
@@ -61,7 +49,7 @@ type FormProps = {
 
 /**
  * Open this exact pair (ticket 13): the draft starts previewable — $10k per
- * leg at the short leg's mid, each leg's max leverage, short as maker, 30 hold
+ * leg sized at the short leg's mid, each leg at its max leverage, short as maker, 30 hold
  * days — and the user edits any of it, previews through ticket 12, confirms
  * what the server bound, and holds to accept. The server re-checks everything;
  * this form never decides admission. An intent sent for this pair is shown, by
@@ -85,15 +73,13 @@ export function FundingOrderForm({ row, days, snapshotId, admissionOpen, holdMs,
   // The draft's state outlives a sent intent (a refusal returns to it), but its
   // default reads run only while the draft is on screen.
   const drafting = sent.length === 0 && !!row.short.symbol && !!row.long.symbol;
-  // Opportunities defaults: $10k per leg priced off the short leg's touch, each leg at its max leverage.
+  // Each preview sizes the capital off the short leg's touch and levers each leg at its max.
   const book = useVenueTouch(drafting ? row.short.symbol : null);
   const shortDetail = useSymbolDetail(drafting ? row.short.symbol : null);
   const longDetail = useSymbolDetail(drafting ? row.long.symbol : null);
-  const shortMax = shortDetail.data?.leverageMax;
-  const longMax = longDetail.data?.leverageMax;
   const mid = book.data?.mid;
-  const order = useFundingOrder({ row, days, snapshotId, now, acceptTimeoutMs, suggested: {
-    quantity: quantityFor(DEFAULT_NOTIONAL_USD, mid), leverageShort: leverageFor(shortMax), leverageLong: leverageFor(longMax) } });
+  const order = useFundingOrder({ row, days, snapshotId, now, acceptTimeoutMs, market: {
+    mid, leverage: { short: leverageFor(shortDetail.data?.leverageMax), long: leverageFor(longDetail.data?.leverageMax) } } });
   const { draft, errors, stage } = order;
   const blocked = submissions.blocked;
   if (sent.length) {
@@ -103,13 +89,13 @@ export function FundingOrderForm({ row, days, snapshotId, admissionOpen, holdMs,
     return <p className={micro}>This pair cannot be opened: a leg has no proven CrossEx symbol.</p>;
   }
   const frozen = order.locked;
-  const fields = fieldsFor(row.underlying, t('funding.entryFloorLabel'), t('funding.entryFloorMedianTip', { offset: ENTRY_FLOOR_OFFSET_BP }));
-  const needs = fields.filter((f) => errors[f.key]).map((f) => `${f.label} — ${errors[f.key]}`);
-  const qty = Number(draft.quantity);
+  const fields = fieldsFor(t('funding.entryFloorLabel'), t('funding.entryFloorMedianTip', { offset: ENTRY_FLOOR_OFFSET_BP }));
+  const needs = [...fields.filter((f) => errors[f.key]).map((f) => `${f.label} — ${errors[f.key]}`), ...(errors.leverage ? [errors.leverage] : [])];
+  // While the price or a cap is still being read, its absence is not yet an error worth showing.
+  const fieldError = (key: TextField) => (key === 'capitalUsd' && book.isPending ? undefined : errors[key]);
+  const leverageReading = shortDetail.isPending || longDetail.isPending;
   const hints: Partial<Record<keyof OrderDraft, string>> = {
-    quantity: mid ? (errors.quantity ? `short mid ${fmtUsd(mid)}` : `≈ ${fmtUsd(qty * mid, 0)} at short mid`) : book.isError ? 'no price read' : undefined,
-    leverageShort: maxHint(shortMax, draft.leverageShort, shortDetail.isPending),
-    leverageLong: maxHint(longMax, draft.leverageLong, longDetail.isPending),
+    capitalUsd: mid && !errors.capitalUsd ? `≈ ${quantityFor(Number(draft.capitalUsd), mid)} ${row.underlying} at short mid ${fmtUsd(mid)}` : undefined,
   };
   const preview = stage.kind === 'preview' || stage.kind === 'sending' ? stage.preview : null;
   const historySign = decimalSign(row.windows.find((w) => w.days === days)?.netTotal);
@@ -124,7 +110,7 @@ export function FundingOrderForm({ row, days, snapshotId, admissionOpen, holdMs,
       <div className="flex flex-col gap-4">
         <div className="grid grid-cols-2 gap-x-3 gap-y-3">
           {fields.map((f) => (
-            <Field key={f.key} label={f.label} value={draft[f.key]} error={errors[f.key]} disabled={frozen} placeholder={f.placeholder}
+            <Field key={f.key} label={f.label} value={draft[f.key]} error={fieldError(f.key)} disabled={frozen} placeholder={f.placeholder}
               tip={f.tip} hint={hints[f.key]} onChange={(v) => order.edit(f.key, v)} />
           ))}
         </div>
@@ -151,6 +137,7 @@ export function FundingOrderForm({ row, days, snapshotId, admissionOpen, holdMs,
         {/* Admission is a page state, not a preview state: it is said here, before the
             preview, so a closed page never looks like a draft that cannot be filled. */}
         {!admissionOpen && <p className={micro}>{MANUAL_OFF_TEXT}</p>}
+        {errors.leverage && !leverageReading && <p role="alert" className="text-guava">{errors.leverage}.</p>}
         {stage.kind === 'draft' && stage.message && <p role="alert" className="text-guava">{stage.message}</p>}
       </div>
       <div className="flex min-w-0 flex-col gap-4">
