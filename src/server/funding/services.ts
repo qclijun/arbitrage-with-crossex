@@ -5,6 +5,7 @@
  * supplies official sources and the corroborated contract catalog (ticket 22),
  * and the local history cache file that a restart restores from.
  */
+import { nativeFundingId } from '../../core/funding/contract-evidence';
 import { FUNDING_FEEDS } from '../../core/funding/feeds';
 import { FundingHistoryCache, legKey, type HistoryLegKey } from '../../core/funding/history-cache';
 import { createFundingHistoryRefresher, type FundingHistorySource } from '../../core/funding/history-collector';
@@ -56,7 +57,22 @@ export function createFundingServices(opts: { contracts?: FundingMarketDeps['con
       saving = false;
     }
   }
-  const allMarket = createFundingMarket({ contracts: opts.contracts, feeds: FUNDING_FEEDS });
+  let started = false;
+  let refresherStarted = false;
+  let attempted = new Set<string>();
+  function triggerRefresh(): void {
+    if (!refresherStarted) return;
+    void refresher.runOnce().then(() => {
+      if (refresherStarted && listings().some((l) => !attempted.has(legKey(l)))) triggerRefresh();
+    });
+  }
+  const allMarket = createFundingMarket({
+    contracts: opts.contracts,
+    feeds: FUNDING_FEEDS,
+    onRound: () => {
+      if (refresherStarted && listings().some((l) => !attempted.has(legKey(l)))) triggerRefresh();
+    },
+  });
   // The catalog is replaced, never mutated, so its scoped copy is made once per catalog read.
   let scoped: { from: FundingContractsView; to: FundingContractsView } | null = null;
   const contracts = () => {
@@ -72,7 +88,24 @@ export function createFundingServices(opts: { contracts?: FundingMarketDeps['con
     sources: opts.sources ?? [],
     // CEX archives remain serial; HL refreshes peers' recent windows before backfill.
     budget: { venueConcurrency: 1 },
-    legs: async () => listings().map(({ venue, contractId }) => ({ venue, contractId })),
+    legs: async () => {
+      if (contracts().state === 'cold') throw new Error('contracts-cold');
+      const current = listings().map(({ venue, contractId }) => ({ venue, contractId }));
+      attempted = new Set(current.map(legKey));
+      return current;
+    },
+    retainedLegs: () => {
+      const current = contracts();
+      if (current.state !== 'ready') return [];
+      const out: HistoryLegKey[] = [];
+      for (const r of current.rejected ?? []) {
+        if (r.reason !== 'native-source-failed') continue;
+        const p = parseSymbol(r.symbol);
+        const contractId = p.business === 'FUTURE' ? nativeFundingId(p.exchange, p.base, p.quote) : null;
+        if (contractId) out.push({ venue: p.exchange, contractId });
+      }
+      return out;
+    },
     // A feed's next settlement time catches a cadence change before history shows it.
     settlementHints: () => {
       const { current } = allMarket.view();
@@ -105,7 +138,6 @@ export function createFundingServices(opts: { contracts?: FundingMarketDeps['con
     const hits = listings().filter((l) => l.symbol === symbol);
     return hits.length === 1 ? { venue: hits[0]!.venue, contractId: hits[0]!.contractId } : null;
   };
-  let started = false;
   return {
     async runOnce() {
       await market.runOnce();
@@ -117,14 +149,22 @@ export function createFundingServices(opts: { contracts?: FundingMarketDeps['con
     start(): void {
       if (started) return;
       started = true;
-      market.start();
       // The first history round needs the catalog, rather than publishing an
       // empty cold-start round while native instrument reads are in flight,
       // and the restored records, so it extends them instead of starting over.
-      void Promise.all([restore(), market.runOnce()]).then(() => { if (started) refresher.start(); });
+      void restore().then(() => {
+        if (!started) return;
+        market.start();
+        return market.runOnce();
+      }).then(() => {
+        if (!started) return;
+        refresherStarted = true;
+        refresher.start();
+      });
     },
     stop(): void {
       started = false;
+      refresherStarted = false;
       market.stop();
       refresher.stop();
     },

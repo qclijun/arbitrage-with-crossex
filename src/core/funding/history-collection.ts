@@ -1,11 +1,53 @@
 /** Bounded reads of whole ranges; only a range read through its last page is evidence. */
 import type { FundingHistorySource, HistoryCall } from './history-collector';
-import type { HistoryLegKey, HistoryStopReason } from './history-cache';
-import { HISTORY_DAYS, type FundingHistoryLeg, type HistoryPages, type SettledFundingEvent } from './history';
+import type { CachedHistoryLeg, HistoryAttemptReason, HistoryLegKey, HistoryRoundReport, HistoryStopReason } from './history-cache';
+import { HISTORY_DAYS, snapshotCutoff, type FundingHistoryLeg, type HistoryPages, type SettledFundingEvent } from './history';
 import { normalizeOfficialSettlement, sourceBoundary } from './history-sources';
-import { inferSettlementHour } from './cadence-inference';
+import { inferFundingCadence, inferSettlementHour } from './cadence-inference';
+import type { HistoryGap } from './history-due';
+import { rangeAt, recordedEvents, sameRecords, type LegRecords } from './history-records';
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
+
+export function failedReport(startedAt: number, reason: NonNullable<HistoryRoundReport['reason']>): HistoryRoundReport {
+  return { startedAt, finishedAt: Date.now(), cutoff: snapshotCutoff(startedAt), outcome: 'failed', reason, requests: 0, venues: {} };
+}
+
+export function failure(err: unknown): { reason: HistoryAttemptReason; detail?: string } {
+  if (err instanceof RoundStop) return { reason: err.reason, ...(err.detail ? { detail: err.detail } : {}) };
+  if (err instanceof Error && err.message === 'schedule-unverified') return { reason: 'schedule-unverified' };
+  return { reason: 'source-error', detail: safeHistoryErrorDetail(err) };
+}
+
+const sameGaps = (a: HistoryGap[] = [], b: HistoryGap[] = []) =>
+  a.length === b.length && a.every((gap) => b.some((other) => other.settledAt === gap.settledAt));
+
+/**
+ * Whether two published leg sets say the same thing a reader can act on. Read and
+ * attempt times, review progress and gap backoff do not count: a snapshot only
+ * changes when its records (or what they are judged against) do.
+ */
+export function sameLegs(a: ReadonlyMap<string, CachedHistoryLeg>, b: ReadonlyMap<string, CachedHistoryLeg>): boolean {
+  if (a.size !== b.size) return false;
+  for (const [id, was] of a) {
+    const now = b.get(id);
+    if (!now || !sameRecords(was.records, now.records) || !sameGaps(was.gaps, now.gaps)
+      || was.leg.source.status !== now.leg.source.status || was.leg.source.reason !== now.leg.source.reason
+      || JSON.stringify(was.leg.rules) !== JSON.stringify(now.leg.rules)
+      || JSON.stringify(was.leg.listing) !== JSON.stringify(now.leg.listing)) return false;
+  }
+  return true;
+}
+
+/** The newest read's source, listing and rules, with cadence and listing inferred from all records when allowed. */
+export function described(base: FundingHistoryLeg, records: LegRecords, inferCadence?: boolean): FundingHistoryLeg {
+  const head = records.head;
+  if (!inferCadence || !head) return base;
+  const range = rangeAt(records.covered, head.cutoff) ?? { start: head.cutoff };
+  const all = inferFundingCadence({ ...base, events: recordedEvents(records),
+    pages: { complete: true, rangeStart: range.start, rangeEnd: head.cutoff, pages: head.pages, termination: 'records' } });
+  return { ...base, rules: all.rules, cadence: all.cadence, listing: all.listing };
+}
 
 export class RoundStop extends Error {
   constructor(readonly reason: HistoryStopReason, readonly detail?: string) {

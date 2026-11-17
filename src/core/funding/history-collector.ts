@@ -14,11 +14,10 @@ import {
   type HistorySnapshot,
 } from './history-cache';
 import { snapshotCutoff, type FundingHistoryLeg } from './history';
-import { gapDue, legDue, registerGaps, type HistoryGap, type SettlementHint } from './history-due';
-import { legContext, placeholder, readRange, RoundStop, safeHistoryErrorDetail, segmentBefore, withTimeout,
+import { gapDue, legDue, registerGaps, type SettlementHint } from './history-due';
+import { described, failedReport, failure, legContext, placeholder, readRange, sameLegs, segmentBefore, withTimeout,
   type LegContext } from './history-collection';
-import { inferFundingCadence } from './cadence-inference';
-import { appendRead, EMPTY_RECORDS, rangeAt, recordedEvents, sameRecords, type LegRecords } from './history-records';
+import { appendRead, EMPTY_RECORDS, rangeAt } from './history-records';
 import { HISTORY_BUDGET, makeCall, type FundingHistorySource, type HistoryBudget, type RoundState, type VenueState } from './history-call';
 
 export { legDue, type SettlementHint } from './history-due';
@@ -27,10 +26,6 @@ export { HISTORY_BUDGET, HistoryQuotaWaitError, HistoryRateLimitError, VENUE_SPA
 
 const DAY = 24 * 60 * 60_000;
 
-function failedReport(startedAt: number, reason: NonNullable<HistoryRoundReport['reason']>): HistoryRoundReport {
-  return { startedAt, finishedAt: Date.now(), cutoff: snapshotCutoff(startedAt), outcome: 'failed', reason, requests: 0, venues: {} };
-}
-
 export interface FundingHistoryRefresherDeps {
   /** Production accepts explicitly labelled data-derived schedules. Strict callers can omit this. */
   inferCadence?: boolean;
@@ -38,6 +33,8 @@ export interface FundingHistoryRefresherDeps {
   sources: FundingHistorySource[];
   /** The current CrossEx live contracts, mapped to venue-native IDs. */
   legs(): Promise<HistoryLegKey[]>;
+  /** Legs whose native catalog read failed this round: kept from the prior snapshot without re-reading or dropping. */
+  retainedLegs?(): HistoryLegKey[];
   budget?: Partial<HistoryBudget>;
   random?: () => number;
   /** The venue feeds' current settlement timing, read once per round: a lookup by leg. */
@@ -47,32 +44,6 @@ export interface FundingHistoryRefresherDeps {
 }
 
 type Phase = 'incremental' | 'refill' | 'backfill' | 'review';
-
-function failure(err: unknown): { reason: HistoryAttemptReason; detail?: string } {
-  if (err instanceof RoundStop) return { reason: err.reason, ...(err.detail ? { detail: err.detail } : {}) };
-  if (err instanceof Error && err.message === 'schedule-unverified') return { reason: 'schedule-unverified' };
-  return { reason: 'source-error', detail: safeHistoryErrorDetail(err) };
-}
-
-const sameGaps = (a: HistoryGap[] = [], b: HistoryGap[] = []) =>
-  a.length === b.length && a.every((gap) => b.some((other) => other.settledAt === gap.settledAt));
-
-/**
- * Whether two published leg sets say the same thing a reader can act on. Read and
- * attempt times, review progress and gap backoff do not count: a snapshot only
- * changes when its records (or what they are judged against) do.
- */
-function sameLegs(a: ReadonlyMap<string, CachedHistoryLeg>, b: ReadonlyMap<string, CachedHistoryLeg>): boolean {
-  if (a.size !== b.size) return false;
-  for (const [id, was] of a) {
-    const now = b.get(id);
-    if (!now || !sameRecords(was.records, now.records) || !sameGaps(was.gaps, now.gaps)
-      || was.leg.source.status !== now.leg.source.status || was.leg.source.reason !== now.leg.source.reason
-      || JSON.stringify(was.leg.rules) !== JSON.stringify(now.leg.rules)
-      || JSON.stringify(was.leg.listing) !== JSON.stringify(now.leg.listing)) return false;
-  }
-  return true;
-}
 
 /**
  * Each round reads, per venue and in this order, and across venues one phase at
@@ -93,16 +64,6 @@ export function createFundingHistoryRefresher(deps: FundingHistoryRefresherDeps)
    * and attempt times live in memory only, so an unchanged round still moves them.
    */
   let remembered: Map<string, CachedHistoryLeg> | null = null;
-
-  /** The newest read's source, listing and rules, with cadence and listing inferred from all records when allowed. */
-  function described(base: FundingHistoryLeg, records: LegRecords): FundingHistoryLeg {
-    const head = records.head;
-    if (!deps.inferCadence || !head) return base;
-    const range = rangeAt(records.covered, head.cutoff) ?? { start: head.cutoff };
-    const all = inferFundingCadence({ ...base, events: recordedEvents(records),
-      pages: { complete: true, rangeStart: range.start, rangeEnd: head.cutoff, pages: head.pages, termination: 'records' } });
-    return { ...base, rules: all.rules, cadence: all.cadence, listing: all.listing };
-  }
 
   async function round(): Promise<HistoryRoundReport> {
     const startedAt = Date.now();
@@ -142,6 +103,11 @@ export function createFundingHistoryRefresher(deps: FundingHistoryRefresherDeps)
       if (sources.has(key.venue)) byVenue.set(key.venue, [...(byVenue.get(key.venue) ?? []), key]);
       else next.set(id, failed(key, 'no-history-source'));
     }
+    for (const key of deps.retainedLegs?.() ?? []) {
+      const id = legKey(key);
+      const was = prior?.get(id);
+      if (was && !next.has(id)) next.set(id, was);
+    }
     const venues = [...byVenue].map(([venue, queue]) => {
       const tally: VenueState = { requests: 0, legs: queue.length, refreshed: 0, stopped: null, left: budget.venueRequests, nextAt: 0 };
       state.venues.set(venue, tally);
@@ -164,7 +130,7 @@ export function createFundingHistoryRefresher(deps: FundingHistoryRefresherDeps)
         const was = current(id);
         const records = appendRead(was?.records ?? EMPTY_RECORDS, { cutoff: range.end, leg }, !deps.inferCadence);
         const lastAttempt = phase === 'incremental' || cold || !was ? { at: Date.now(), outcome: 'success' as const } : was.leg.lastAttempt;
-        const meta = described({ ...leg, lastAttempt, events: [], pages: { ...leg.pages, complete: false } }, records);
+        const meta = described({ ...leg, lastAttempt, events: [], pages: { ...leg.pages, complete: false } }, records, deps.inferCadence);
         next.set(id, { ...was, cutoff: records.head?.cutoff ?? cutoff, leg: meta, records,
           // The review clock starts with the leg's first read; later reads do not reset it.
           ...(phase === 'review' ? { review: { at: Date.now(), end: range.start } } : was?.review ? {} : { review: { at: Date.now(), end: null } }),
@@ -214,8 +180,10 @@ export function createFundingHistoryRefresher(deps: FundingHistoryRefresherDeps)
       snapshotSeq += 1;
       return { id: `fh-${cutoff}-${startedAt}-${snapshotSeq}`, cutoff, publishedAt: Date.now(), legs: new Map(next) };
     };
+    const confirmedRestored = published !== null && [...published.legs.entries()].some(([id, was]) =>
+      was.records.head?.restored && next.get(id)?.records.head && !next.get(id)!.records.head!.restored);
     // A new hour (or the first after a restart) publishes once its due reads land, not after minutes of backfill.
-    if (published && (published.restored || published.cutoff < cutoff)) {
+    if (published && (published.restored || published.cutoff < cutoff || confirmedRestored)) {
       published = nextSnapshot();
       publishedEarly = true;
       deps.cache.publish(published);
@@ -259,6 +227,8 @@ export function createFundingHistoryRefresher(deps: FundingHistoryRefresherDeps)
       const end = !head ? cutoff : rangeAt(was!.records.confirmed, head.cutoff)?.start ?? head.cutoff;
       return !parked.has(legKey(key)) && end > Math.max(floorOf(v), listing ?? -Infinity) ? end : null;
     };
+    const coldLanded = () => published !== null && [...next.entries()].some(([id, cached]) =>
+      cached.records.head !== null && !published!.legs.get(id)?.records.head);
     for (;;) {
       const work = venues.map((v) => v.queue.filter((key) => !v.tally.stopped && frontier(v, key) !== null));
       if (!work.some((list) => list.length)) break;
@@ -269,6 +239,14 @@ export function createFundingHistoryRefresher(deps: FundingHistoryRefresherDeps)
           parked.add(legKey(key));
         }
       }, (v) => work[venues.indexOf(v)]!);
+      if (coldLanded() && !venues.some((v) => !v.tally.stopped && v.queue.some((key) => {
+        const id = legKey(key);
+        return !published!.legs.get(id)?.records.head && (frontier(v, key) ?? -Infinity) > cutoff - 30 * DAY;
+      }))) {
+        published = nextSnapshot();
+        publishedEarly = true;
+        deps.cache.publish(published);
+      }
     }
 
     // (4) Rolling review of proven history, one segment per leg when its interval is up.

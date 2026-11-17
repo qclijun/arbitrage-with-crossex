@@ -15,6 +15,7 @@ function listed(value: unknown, evidence: string): NativeFundingContract['listin
 }
 
 export const OFFICIAL_INSTRUMENT_VENUES = ['BINANCE', 'ASTER', 'OKX', 'BYBIT', 'HYPERLIQUID', 'GATE', 'LIGHTER'];
+const INSTRUMENT_TIMEOUT_MS = 10_000;
 export async function readOfficialInstruments(venue: string, read: PublicRead): Promise<NativeFundingContract[]> {
   let url: string;
   switch (venue) {
@@ -31,7 +32,7 @@ export async function readOfficialInstruments(venue: string, read: PublicRead): 
   const cursors = new Set<string>();
   for (let page = 0; page < 10; page += 1) {
     const body = venue === 'HYPERLIQUID' ? { type: 'meta' } : undefined;
-    const data = await read(venue, url, AbortSignal.timeout(5_000), body) as any;
+    const data = await read(venue, url, AbortSignal.timeout(INSTRUMENT_TIMEOUT_MS), body) as any;
     const evidence = `${body ? 'POST' : 'GET'} ${url}${body ? ` ${JSON.stringify(body)}` : ''}#${createHash('sha256').update(JSON.stringify(data)).digest('hex')}`;
     if ((venue === 'OKX' && data?.code !== '0') || (venue === 'BYBIT' && data?.retCode !== 0)
       || (venue === 'LIGHTER' && data?.code !== 200)) throw new Error('instrument-api-error');

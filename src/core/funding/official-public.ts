@@ -43,7 +43,7 @@ export function createOfficialPublicReader(opts: { now?: () => number; sample?: 
     if (state.used + weight > capacity) throw new HistoryQuotaWaitError(state.until - at);
     const reservationPeriod = state.until;
     state.used += weight;
-    const response = await axios.request({ ...bookRequestOptions(), timeout: 5_000, method: body ? 'POST' : 'GET',
+    const response = await axios.request({ ...bookRequestOptions(), timeout: 10_000, method: body ? 'POST' : 'GET',
       url, data: body, signal, validateStatus: () => true, maxContentLength: 16 * 1024 * 1024,
       ...(format === 'binary' ? { responseType: 'arraybuffer', maxRedirects: 0 } : {}) });
     const headers: Record<string, string> = {};

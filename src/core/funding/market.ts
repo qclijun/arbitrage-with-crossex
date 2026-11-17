@@ -49,6 +49,7 @@ export interface FundingMarketDeps {
   feeds: Record<string, () => Promise<VenueFundingRate[]>>;
   intervalMs?: number;
   now?: () => number;
+  onRound?: () => void;
 }
 
 /** The proven contracts, or none until they have been read. */
@@ -113,6 +114,7 @@ export function createFundingMarket(deps: FundingMarketDeps) {
     for (const venue of quotes.keys()) if (!venues.includes(venue)) quotes.delete(venue);
     for (const venue of failures.keys()) if (!venues.includes(venue)) failures.delete(venue);
     feeds = await Promise.all(venues.map(readVenue));
+    deps.onRound?.();
   }
 
   function runOnce(): Promise<void> {
