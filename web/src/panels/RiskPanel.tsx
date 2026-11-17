@@ -5,6 +5,7 @@ import { readEvidence } from '../api/client';
 import { useTabActive } from '../components/TabBar';
 import { contracts, evaluateRisk, formatRiskTime, formatRiskValue, gateUserOf, scopeKey, validateEvidence, visibleRiskChecks, type MetricEvidence, type RiskScope, type RiskState, type RiskStatus } from '../lib/risk';
 import { riskMeasurements } from '../lib/riskSources';
+import { VenueRiskCards } from './accounts/VenueRiskCards';
 import { useTrackedAddress } from './trackedAddress';
 import { useStrategySlices } from '../api/sliceQueries';
 
@@ -17,10 +18,12 @@ const featured = ['gate.equity_usd', 'gate.upnl_usd', 'gate.loss_equity_ratio', 
   'rollover.roll_path', 'rollover.execution_admission', 'rollover.batch_size_eth', 'rollover.remaining_eth', 'rollover.rolled_eth', 'rollover.atomic_available_after_usd'];
 const dots: Record<RiskStatus, string> = { CRITICAL: 'bg-guava', WARNING: 'bg-warning', UNKNOWN: 'bg-ink-400', OK: 'bg-grass', PAUSED: 'bg-ink-600' };
 const ops: Record<string, string> = { lt: '<', gt: '>', eq: '=', ne: '≠' };
-const keyFigures: [string, string][] = [['gate.equity_usd', 'Gate equity'], ['boros.equity_usd', 'Boros equity'],
-  ['gate.upnl_usd', 'Gate unrealised PnL'], ['hedge.residual_equity_ratio', 'Hedge residual / equity']];
+const keyFigures: [string, string][] = [['gate.upnl_usd', 'Gate unrealised PnL'], ['hedge.residual_equity_ratio', 'Hedge residual / equity']];
+// Equity is the headline figure of each venue card, with its IM / MM used.
+const venueFigures = ['gate.equity_usd', 'boros.equity_usd'];
+const elsewhere = [...keyFigures.map(([id]) => id), ...venueFigures];
 const tableColumns = [[['Gate', 'gate.'], ['Boros', 'boros.'], ['Hedge', 'hedge.']], [['Rollover', 'rollover.']]]
-  .map(col => col.map(([title, prefix]) => ({ title, ids: featured.filter(id => id.startsWith(prefix) && !keyFigures.some(([k]) => k === id)) })));
+  .map(col => col.map(([title, prefix]) => ({ title, ids: featured.filter(id => id.startsWith(prefix) && !elsewhere.includes(id)) })));
 
 export function RiskPanel() {
   const { address } = useTrackedAddress();
@@ -144,6 +147,7 @@ export function RiskPanel() {
     </div>
     <div className="space-y-4" aria-label="Key risk values">
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <VenueRiskCards />
         {keyFigures.map(([id, label]) => <div key={id} className="rounded-xl border border-ink-700 bg-ink-900 p-5">
           <p className="text-sm text-ink-300">{label}</p>
           <p className="num mt-2 text-2xl text-ink-50">{value(id, 'text-sm')}</p>

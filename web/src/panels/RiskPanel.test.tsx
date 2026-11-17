@@ -57,6 +57,8 @@ beforeEach(() => {
         cross: { marketAcc: pool, netBalance: .1, netBalanceExact: '0.1', initialMargin: .08, maintenanceMargin: .04, availableInitialMargin: .012,
           activePositions: 2, imCoverage: 1.25, mmCoverage: 2.5 }, isolated: [] }] });
     }),
+    http.get('/api/boros/margin/:address', () => response({ borosMargin: [{ tokenId: 2, collateral: 'ETH', isCross: true, healthFactor: 2,
+      availableToken: 10, equityToken: 20, availableUsd: 30_000, equityUsd: 60_000, maintMarginUsd: 15_000 }] })),
     http.get('/api/asset-view/:address', () => response({ sinceSec: 0, nowSec, assets: [], earliestSec: null,
       coverage: { borosPositionsComplete: true, borosTxnsComplete: true, backfilling: false, settlementsFromSec: 0, perpClosedFromSec: 0 }, warnings: [],
       risk: { version: 2, address, accountId: 0, observedAt: nowSec * 1000, stale: false, positionsComplete: true, positions: positions(),
@@ -167,6 +169,8 @@ describe('rendered Risk / shared API evidence', () => {
   it('shows the visible catalog, same-pool runway, borrowing cost and paused rollover separately', async () => {
     mount();
     await waitFor(() => expect(check('gate.im_coverage').querySelector('summary')).toHaveTextContent('CRITICAL'));
+    // Venue risk sits at the top: Gate margin 100 with 60 maintenance reads 60% MM used.
+    expect(await screen.findByRole('region', { name: 'Gate CrossEx' })).toHaveTextContent('MM used60%');
     expect(document.querySelectorAll('details')).toHaveLength(rules.filter(r => r.enabled !== false && r.risk !== 8 && !hiddenHistory.includes(r.id)).length);
     await waitFor(() => expect(check('boros.settlement_net_24h_eth')).toHaveTextContent('2.00 days'));
     expect(check('gate.liability_usdt')).toHaveTextContent('4.80e-3 USD/day');

@@ -18,34 +18,14 @@ import {
   type AccountsView,
   type RiskLevel,
 } from './accountsModel';
+import { BAR, TEXT, Usage } from './MarginUsage';
 import { openAccounts, useAccountsView } from './useAccountsView';
 
-const BAR: Record<RiskLevel, string> = { ok: 'bg-grass', watch: 'bg-gold', risk: 'bg-guava' };
-const TEXT: Record<RiskLevel, string> = { ok: 'text-ink-100', watch: 'text-amber-300', risk: 'text-rose-300' };
 const BOX: Record<RiskLevel, string> = {
   ok: 'border-grass/40 bg-grass/[0.06] text-grass',
   watch: 'border-gold/50 bg-gold/[0.08] text-amber-200',
   risk: 'border-guava/60 bg-guava/[0.10] text-rose-200',
 };
-
-/** A bar and its percentage. `ticks` marks the amber and red lines (MM only). */
-function Usage({ used, barClass, textClass, ticks = false }: { used: number | null; barClass: string; textClass: string; ticks?: boolean }) {
-  const pct = used === null ? 0 : Math.max(0, Math.min(100, used * 100));
-  return (
-    <span className="flex items-center gap-2.5">
-      <span className="relative block h-1.5 w-28 overflow-hidden rounded-full bg-ink-850">
-        <span className={`block h-full ${used === null ? 'bg-ink-600' : barClass}`} style={{ width: `${pct}%` }} />
-        {ticks && (
-          <>
-            <span className="absolute inset-y-0 w-px bg-ink-400/60" style={{ left: `${WATCH_MM_USED * 100}%` }} />
-            <span className="absolute inset-y-0 w-px bg-ink-400/60" style={{ left: `${RISK_MM_USED * 100}%` }} />
-          </>
-        )}
-      </span>
-      <span className={`num w-10 text-right ${textClass}`}>{used === null ? t('accounts.ui.na') : fmtPct(used, 0)}</span>
-    </span>
-  );
-}
 
 function VerdictIcon({ level, size = 14 }: { level: RiskLevel; size?: number }) {
   return level === 'ok' ? <CheckCircle2 size={size} aria-hidden /> : <AlertTriangle size={size} aria-hidden />;

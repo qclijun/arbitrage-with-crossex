@@ -24,6 +24,7 @@ beforeEach(() => {
     http.get('/api/account', () => response({ marginBalance: '200', initialMargin: '100', maintenanceMargin: '60', assets: [] })),
     http.get('/api/account/interest', () => response({ buckets: [] })),
     http.get('/api/boros/collateral', () => response({ address, accountId: 0, observedAt: Date.now(), stale: false, tokens: [] })),
+    http.get('/api/boros/margin/:address', () => response({ borosMargin: [] })),
     http.get('/api/risk/evidence', () => response({ scope, metrics: {}, baseline: null })),
     http.get('/api/orders/open', () => response([])), http.get('/api/deals', () => response([])), http.get('/api/alerts', () => response([])),
     http.get('/api/health', () => response({ status: 'ok' })),

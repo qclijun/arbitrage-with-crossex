@@ -384,6 +384,14 @@
     "healthy": "健康",
     "worstAlert": "· {{venue}} {{name}} 维持保证金占用 {{pct}}",
     "viewAccounts": "查看账户",
-    "gateUnavailableRetry": "Gate 账户不可用 · 重试"
+    "gateUnavailableRetry": "Gate 账户不可用 · 重试",
+    "gateAccount": "Gate CrossEx",
+    "boros": "Boros",
+    "marginBalance": "保证金余额",
+    "equity": "权益",
+    "accountsCount_other": "{{count}} 个账户",
+    "noAccount": "无账户",
+    "reading": "读取中",
+    "unknownValue": "未知"
   }
 }
