@@ -8,8 +8,8 @@ import type { ReactNode } from 'react';
 import { useAccount } from '../../api/queries';
 import { useTranslation } from 'react-i18next';
 import { Skeleton } from '../../components/Skeleton';
-import { t } from '../../i18n';
-import { fmtPct, fmtTokenQty, fmtUsd } from '../../lib/fmt';
+import { fmtPct, fmtUsd } from '../../lib/fmt';
+import { AccountMoney } from './AccountMoney';
 import {
   RISK_MM_USED,
   WATCH_MM_USED,
@@ -31,7 +31,6 @@ function VerdictIcon({ level, size = 14 }: { level: RiskLevel; size?: number }) 
   return level === 'ok' ? <CheckCircle2 size={size} aria-hidden /> : <AlertTriangle size={size} aria-hidden />;
 }
 
-const money = (usd: number | null) => (usd === null ? t('accounts.ui.na') : fmtUsd(usd));
 const headCell = 'pb-2 text-[12px] font-normal text-ink-400';
 
 function Row({ r }: { r: AccountRow }) {
@@ -39,25 +38,7 @@ function Row({ r }: { r: AccountRow }) {
     <tr className="border-t border-ink-800">
       <td className="py-2.5 text-ink-50">{r.name}</td>
       <td className="num py-2.5 text-right">
-        {r.token ? (
-          // In the account's own coin first; dollars under it.
-          <span className="flex flex-col items-end gap-0.5">
-            <span>
-              <span className="text-ink-50">{fmtTokenQty(r.token.available, r.token.symbol)}</span>
-              <span className="text-ink-500">
-                {' '}/ {r.token.balance === null ? t('accounts.ui.na') : fmtTokenQty(r.token.balance, r.token.symbol)}
-              </span>
-            </span>
-            <span className="text-[11.5px] text-ink-500">
-              {money(r.availableUsd)} / {money(r.balanceUsd)}
-            </span>
-          </span>
-        ) : (
-          <>
-            <span className="text-ink-50">{money(r.availableUsd)}</span>
-            <span className="text-ink-500"> / {money(r.balanceUsd)}</span>
-          </>
-        )}
+        <AccountMoney availableUsd={r.availableUsd} balanceUsd={r.balanceUsd} token={r.token} />
       </td>
       <td className="py-2.5 pl-10">
         <Usage used={r.imUsed} barClass="bg-info" textClass="text-ink-200" />

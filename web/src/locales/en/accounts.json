@@ -393,12 +393,9 @@
     "gateUnavailableRetry": "Gate account unavailable · retry",
     "gateAccount": "Gate CrossEx",
     "boros": "Boros",
-    "marginBalance": "Margin balance",
-    "equity": "Equity",
     "accountsCount_one": "{{count}} account",
     "accountsCount_other": "{{count}} accounts",
     "noAccount": "No account",
-    "reading": "Reading",
-    "unknownValue": "unknown"
+    "reading": "Reading"
   }
 }

@@ -56,17 +56,18 @@ describe('VenueRiskCards', () => {
   it('reads each venue balance and its IM / MM used from the Accounts view', async () => {
     serve([eth]);
     renderWithClient(<VenueRiskCards />);
-    // Gate: 800 / 5,000 = 16% initial, 80 / 5,000 = 2% maintenance.
+    // Gate: free 5,000 − 800; 800 / 5,000 = 16% initial, 80 / 5,000 = 2% maintenance.
     const gate = await screen.findByRole('region', { name: 'Gate CrossEx' });
-    expect(within(gate).getByText('Margin balance')).toBeInTheDocument();
-    expect(gate).toHaveTextContent('$5,000.00');
+    expect(within(gate).getByText('Available / Balance')).toBeInTheDocument();
+    expect(gate).toHaveTextContent('$4,200.00 / $5,000.00');
     expect(gate).toHaveTextContent('IM used16%');
     expect(gate).toHaveTextContent('MM used2%');
 
-    // Boros: (34,239.01 − 13,081.60) / 34,239.01 = 62% held; 14,601.18 / 34,239.01 = 43%.
+    // Boros reads in its own coin first, dollars under it.
+    // (34,239.01 − 13,081.60) / 34,239.01 = 62% held; 14,601.18 / 34,239.01 = 43%.
     const boros = await screen.findByRole('region', { name: 'Boros' });
-    expect(within(boros).getByText('Equity')).toBeInTheDocument();
-    expect(boros).toHaveTextContent('$34,239.01');
+    expect(boros).toHaveTextContent('4.81 ETH / 12.58 ETH');
+    expect(boros).toHaveTextContent('$13,081.60 / $34,239.01');
     expect(boros).toHaveTextContent('IM used62%');
     expect(boros).toHaveTextContent('MM used43%');
     // The only Boros account needs no name of its own.
@@ -80,8 +81,9 @@ describe('VenueRiskCards', () => {
     expect(await within(boros).findByText('ETH cross')).toBeInTheDocument();
     expect(within(boros).getByText('BTC cross')).toBeInTheDocument();
     expect(within(boros).getByText('2 accounts')).toBeInTheDocument();
-    // Summed equity, and both accounts' percentages: 92/151 = 61% initial, 41/151 = 27% maintenance.
-    expect(boros).toHaveTextContent('$34,389.86');
+    // Each account keeps its own money: no venue total can hide one pool.
+    expect(boros).toHaveTextContent('0.00141 BTC / 0.00233 BTC');
+    expect(boros).toHaveTextContent('$91.48 / $150.85');
     expect(boros).toHaveTextContent('IM used62%');
     expect(boros).toHaveTextContent('IM used39%');
     expect(boros).toHaveTextContent('MM used27%');
@@ -93,8 +95,9 @@ describe('VenueRiskCards', () => {
     const gate = screen.getByRole('region', { name: 'Gate CrossEx' });
     const boros = screen.getByRole('region', { name: 'Boros' });
     // Gate answers on its own; the Boros read is still in flight.
-    expect(await within(gate).findByText('$5,000.00')).toBeInTheDocument();
+    expect(await within(gate).findByText(/\$4,200\.00/)).toBeInTheDocument();
     expect(within(boros).getByText('Reading')).toBeInTheDocument();
-    expect(boros).toHaveTextContent('unknown');
+    // No invented zero for a venue that has not answered.
+    expect(boros).not.toHaveTextContent('$');
   });
 });

@@ -387,11 +387,8 @@
     "gateUnavailableRetry": "Gate 账户不可用 · 重试",
     "gateAccount": "Gate CrossEx",
     "boros": "Boros",
-    "marginBalance": "保证金余额",
-    "equity": "权益",
     "accountsCount_other": "{{count}} 个账户",
     "noAccount": "无账户",
-    "reading": "读取中",
-    "unknownValue": "未知"
+    "reading": "读取中"
   }
 }

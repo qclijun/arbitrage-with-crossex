@@ -5,27 +5,23 @@
  * Accounts tab can never disagree; every account liquidates at 100% MM used.
  */
 import { useTranslation } from 'react-i18next';
-import { fmtUsd } from '../../lib/fmt';
+import { AccountMoney } from './AccountMoney';
 import { BAR, TEXT, Usage } from './MarginUsage';
 import type { AccountRow } from './accountsModel';
 import { useAccountsView } from './useAccountsView';
 
 const VENUES = [
-  { venue: 'CrossEx', title: 'accounts.ui.gateAccount', figure: 'accounts.ui.marginBalance' },
-  { venue: 'Boros', title: 'accounts.ui.boros', figure: 'accounts.ui.equity' },
+  { venue: 'CrossEx', title: 'accounts.ui.gateAccount' },
+  { venue: 'Boros', title: 'accounts.ui.boros' },
 ] as const;
 
 function Card({
   title,
-  figure,
   rows,
-  balanceUsd,
   pending,
 }: {
   title: string;
-  figure: string;
   rows: AccountRow[];
-  balanceUsd: number | null;
   /** The read has not arrived yet, so an empty card is not an empty account. */
   pending: boolean;
 }) {
@@ -38,36 +34,38 @@ function Card({
           <p className="num text-xs text-ink-500">{t('accounts.ui.accountsCount', { count: rows.length })}</p>
         )}
       </div>
-      <p className="num mt-2 text-2xl text-ink-50">
-        {balanceUsd === null ? (
-          <span className="text-base text-ink-500">{t('accounts.ui.unknownValue')}</span>
-        ) : (
-          fmtUsd(balanceUsd)
-        )}
-      </p>
-      <p className="mt-1 text-xs text-ink-500">{figure}</p>
-      <div className="mt-3 space-y-2">
+      <p className="mt-1 text-xs text-ink-500">{t('accounts.ui.availableBalance')}</p>
+      <div className="mt-3 space-y-3">
         {rows.length === 0 ? (
           <p className="text-xs text-ink-500">{t(!pending ? 'accounts.ui.noAccount' : 'accounts.ui.reading')}</p>
         ) : (
           rows.map((r) => (
-            <div key={r.key} className="space-y-1">
+            <div key={r.key} className="space-y-1.5">
               {rows.length > 1 && <p className="text-xs text-ink-500">{r.name}</p>}
-              <Usage
-                label={t('accounts.ui.imUsed')}
-                used={r.imUsed}
-                barClass="bg-info"
-                textClass="text-ink-200"
-                stretch
+              <AccountMoney
+                availableUsd={r.availableUsd}
+                balanceUsd={r.balanceUsd}
+                token={r.token}
+                size="card"
+                align="left"
               />
-              <Usage
-                label={t('accounts.ui.mmUsed')}
-                used={r.mmUsed}
-                barClass={BAR[r.level]}
-                textClass={TEXT[r.level]}
-                ticks
-                stretch
-              />
+              <div className="space-y-1 pt-0.5">
+                <Usage
+                  label={t('accounts.ui.imUsed')}
+                  used={r.imUsed}
+                  barClass="bg-info"
+                  textClass="text-ink-200"
+                  stretch
+                />
+                <Usage
+                  label={t('accounts.ui.mmUsed')}
+                  used={r.mmUsed}
+                  barClass={BAR[r.level]}
+                  textClass={TEXT[r.level]}
+                  ticks
+                  stretch
+                />
+              </div>
             </div>
           ))
         )}
@@ -82,13 +80,11 @@ export function VenueRiskCards() {
   const view = useAccountsView();
   return (
     <>
-      {VENUES.map(({ venue, title, figure }) => (
+      {VENUES.map(({ venue, title }) => (
         <Card
           key={venue}
           title={t(title)}
-          figure={t(figure)}
           rows={view?.rows.filter((r) => r.venue === venue) ?? []}
-          balanceUsd={view?.totals[venue]?.balanceUsd ?? null}
           pending={venue === 'Boros' ? (view?.borosPending ?? true) : (view?.gatePending ?? true)}
         />
       ))}
