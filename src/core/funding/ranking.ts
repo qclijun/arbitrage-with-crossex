@@ -8,7 +8,7 @@
  */
 import { fundingRateEstimate, type FundingRateEstimate } from './pair-valuation';
 import { createHash } from 'node:crypto';
-import { HISTORY_DAYS, divideRounded, parseDecimal, scale, snapshotCutoff, type Coverage, type FundingHistoryResult, type HistoryDays } from './history';
+import { HISTORY_DAYS, RECENT_DAYS, divideRounded, parseDecimal, scale, snapshotCutoff, type Coverage, type FundingHistoryResult, type HistoryDays, type ReadableDays } from './history';
 import { legKey, type FundingHistoryCache, type HistoryLegKey } from './history-cache';
 
 export interface LiveFundingContract {
@@ -100,7 +100,7 @@ export function enumerateFundingCandidates(contracts: LiveFundingContract[]): {
 }
 
 export interface RankingWindow {
-  days: HistoryDays;
+  days: ReadableDays;
   /** This window's history is complete and fresh, so it may be ranked. */
   eligible: boolean;
   coverage: Coverage | 'unavailable';
@@ -138,8 +138,14 @@ export interface RankingRow {
   candidate: FundingCandidate;
   /** 1-based place among the ranked rows of the filtered list; null for observation rows. */
   rank: number | null;
-  /** All five windows on the same two legs, shortest first. */
+  /** Every ranked window on the same two legs, shortest first. */
   windows: RankingWindow[];
+  /**
+   * The trailing day on the same two legs: the same settled evidence, so a row can
+   * show whether the spread its windows rank is still being earned. Never scored,
+   * filtered on, or used to place the row.
+   */
+  recent: RankingWindow;
   /** null without a valid current quote for both legs. */
   current: CurrentContrast | null;
   /** Caller's execution blockers, kept apart from history: they never change rank or eligibility. */
@@ -177,7 +183,7 @@ type HistoryReader = Pick<FundingHistoryCache, 'evaluate' | 'snapshot'>;
 const SIDES = ['short', 'long'] as const;
 const signum = (value: bigint): number => (value > 0n ? 1 : value < 0n ? -1 : 0);
 
-function readWindow(history: HistoryReader, candidate: FundingCandidate, days: HistoryDays, now: number): RankingWindow {
+function readWindow(history: HistoryReader, candidate: FundingCandidate, days: ReadableDays, now: number): RankingWindow {
   const result = history.evaluate({ underlying: candidate.underlying, short: candidate.short, long: candidate.long, days }, now);
   const reasons: string[] = [];
   const snap = history.snapshot();
@@ -280,6 +286,7 @@ export function rankFundingCandidates(input: {
     candidate,
     rank: selected.eligible && place !== null ? place + 1 : null,
     windows: HISTORY_DAYS.map((d) => (d === days ? selected : readWindow(input.history, candidate, d, input.now))),
+    recent: readWindow(input.history, candidate, RECENT_DAYS, input.now),
     current: contrast(candidate, input.current, selected, input.now),
     executionBlockers: [...(input.executionBlockers?.(candidate) ?? [])],
   });

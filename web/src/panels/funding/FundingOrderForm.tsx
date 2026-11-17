@@ -10,7 +10,7 @@ import { TipLabel } from '../../components/Th';
 import { fmtUsd } from '../../lib/fmt';
 import { SubmissionCard } from './FundingReceiptView';
 import { useFundingSubmissions } from './FundingSubmissions';
-import { decimalSign, MANUAL_OFF_TEXT, micro } from './labels';
+import { decimalSign, MANUAL_OFF_TEXT, micro, windowLabel } from './labels';
 import { leverageFor, quantityFor, TIMEOUT_RANGE, type OrderDraft } from './orderDraft';
 import { PreviewSummary, warningText } from './PreviewSummary';
 import { useFundingOrder, type OrderStage } from './useFundingOrder';
@@ -151,7 +151,7 @@ export function FundingOrderForm({ row, days, snapshotId, admissionOpen, holdMs,
             <div className={stale ? 'opacity-50' : undefined}><PreviewSummary preview={preview} /></div>
             {(negativeHistory || preview.content.warnings.includes('scenario-not-positive')) && (
               <p role="alert" className="font-semibold text-warning">
-                {negativeHistory ? `The ${days}d historical spread is zero or negative. ` : ''}You may still confirm, at your own risk.
+                {negativeHistory ? `The ${windowLabel(days)} historical spread is zero or negative. ` : ''}You may still confirm, at your own risk.
               </p>
             )}
             <ul className="list-disc space-y-0.5 pl-4 text-ink-300">

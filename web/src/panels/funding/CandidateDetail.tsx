@@ -9,7 +9,7 @@ import { fmtTime, toDate } from '../../lib/fmt';
 import { FundingOrderForm } from './FundingOrderForm';
 import { dealSummary } from './FundingReceiptView';
 import { useFundingSubmissions } from './FundingSubmissions';
-import { count, coverageLabel, ESTIMATE_TIP, MANUAL_OFF_TEXT, micro, pct, pctExact, reasonText, windowStatus, windowValue } from './labels';
+import { count, coverageLabel, ESTIMATE_TIP, MANUAL_OFF_TEXT, micro, pct, pctExact, reasonText, windowLabel, windowStatus, windowValue } from './labels';
 
 const section = 'mt-4 border-t border-ink-800 pt-3';
 const link = 'text-link underline decoration-link/40 underline-offset-2';
@@ -77,7 +77,7 @@ function WindowRow({ w, legs }: { w: BoardWindow; legs: { short: BoardLeg['diagn
   const value = windowValue(w);
   return (
     <tr className="border-t border-ink-800 align-top">
-      <td className="py-1 pr-2">{w.days}d</td>
+      <td className="py-1 pr-2">{windowLabel(w.days)}</td>
       <td className="num whitespace-nowrap py-1 pr-2">{w.netTotal !== null ? pct(w.netTotal) : w.observed ? pct(w.observed.netTotal) : value.text}</td>
       <td className={`num whitespace-nowrap py-1 pr-2 ${value.known ? '' : 'text-warning'}`}>{value.text}
         {value.observed && <span className="block text-[10px] text-warning">Observed{w.observed?.fresh ? '' : ' · stale'}</span>}</td>
@@ -163,14 +163,14 @@ export function CandidateDetail({ row, days, snapshotId, admissionOpen }: {
               <th>Window</th><th>{row.rateEstimate ? 'Spread total' : 'Net total'}</th><th>{row.rateEstimate ? 'Spread APR' : 'Net APR'}</th><th>Short total · APR</th><th>Long total · APR</th><th>Coverage</th>
             </tr>
           </thead>
-          <tbody>{row.windows.map((w) => <WindowRow key={w.days} w={w}
+          <tbody>{[row.recent, ...row.windows].map((w) => <WindowRow key={w.days} w={w}
             legs={{ short: row.short.diagnostics, long: row.long.diagnostics }} />)}</tbody>
         </table>
       </div>
       {unranked.length > 0 && (
         <ul aria-label="Why not ranked" className={`mt-1 ${micro}`}>
           {unranked.map((w) => (
-            <li key={w.days}>{w.days}d not ranked: {w.reasons.map((r) => reasonText(r, row.underlying)).join('; ')}</li>
+            <li key={w.days}>{windowLabel(w.days)} not ranked: {w.reasons.map((r) => reasonText(r, row.underlying)).join('; ')}</li>
           ))}
           {failedReads.map((text) => <li key={text}>{text}</li>)}
           {conflicts.map((c) => <li key={`${c.side}/${c.settledAt}/${c.kind}`}>
@@ -199,7 +199,7 @@ export function CandidateDetail({ row, days, snapshotId, admissionOpen }: {
             })}
             <p className="num">{row.rateEstimate ? 'Rate spread estimate' : 'Net'} {pct(row.current.netAnnualized)} APR at each leg&apos;s own interval</p>
             {row.current.reversed && (
-              <p className="text-warning">Current spread runs opposite to the {days}d history — a hint only; the pair is not swapped or re-ranked.</p>
+              <p className="text-warning">Current spread runs opposite to the {windowLabel(days)} history — a hint only; the pair is not swapped or re-ranked.</p>
             )}
           </>
         ) : (

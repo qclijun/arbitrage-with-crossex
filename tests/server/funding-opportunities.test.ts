@@ -52,6 +52,8 @@ describe('funding opportunities ranking', () => {
     expect(thirty).toMatchObject({ eligible: true, coverage: 'complete', netTotal: '0.036', reasons: [] });
     expect(thirty.legs.short).toMatchObject({ coverage: 'complete', fresh: true, total: '0.027', missingEvents: 0, conflicts: [] });
     expect(thirty.legs.long).toMatchObject({ total: '-0.009' });
+    // The trailing day reads the same legs over 24h: three 8h settlements of 0.0004.
+    expect(top.recent).toMatchObject({ days: 1, eligible: true, coverage: 'complete', netTotal: '0.0012', netAnnualized: '0.438' });
     expect(data.rows[4].windows[1].netTotal).toBe('0');
     expect(data.rows[9].windows[1].netTotal).toBe('-0.036');
     const eth = data.rows[10];

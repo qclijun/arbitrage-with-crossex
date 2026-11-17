@@ -1,4 +1,5 @@
 /** Plain-language text for the opportunities page's reason codes; an unknown code is shown verbatim. */
+import { RECENT_DAYS } from '../../../../src/core/funding/history';
 import type { BoardWindow } from '../../api/fundingOpportunities';
 
 /** Secondary 11px text shared by the funding panels. */
@@ -76,6 +77,14 @@ export const UNPAIRED: Record<string, string> = {
   'rate-basis-mismatch': 'different funding basis from its peers',
   'no-comparable-peer': 'no comparable contract on another venue',
 };
+
+/** A window's length as the page names it: one day reads as the trailing 24h. */
+export const windowLabel = (days: number): string => (days === RECENT_DAYS ? '24h' : `${days}d`);
+
+/** What the 24h column adds: the ranked spread is a window average, not today's rate. */
+export const RECENT_TIP = `24h APR
+Same legs, same settled-funding spread, over the trailing day only (× 365 ÷ 1).
+A row whose 24h figure is zero, negative or reversed against its ranked window is earning less than its history — or paying — right now.`;
 
 /** UNKNOWN and UNSUPPORTED are different answers: one may resolve, the other cannot. */
 export function coverageLabel(coverage: BoardWindow['coverage']): string {

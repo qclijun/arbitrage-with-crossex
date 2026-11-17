@@ -16,7 +16,7 @@ import { HistoryDiagnostics, historyDiagnostics } from './funding/HistoryDiagnos
 import { FundingFeedNotices } from './funding/FundingFeedNotices';
 import { dealSummary } from './funding/FundingReceiptView';
 import { FundingSubmissionsProvider, useFundingSubmissions } from './funding/FundingSubmissions';
-import { micro, RANKING_TIP, UNPAIRED } from './funding/labels';
+import { micro, RANKING_TIP, UNPAIRED, windowLabel } from './funding/labels';
 import { VenueSettlementHistory } from './funding/VenueSettlementHistory';
 
 
@@ -88,7 +88,7 @@ function Filters({ board, params, set }: { board: FundingBoard | undefined; para
       <div className="flex flex-col items-start gap-1.5">
         <TipLabel className={microLabelClass} title={RANKING_TIP}>History window</TipLabel>
         <SegmentedToggle className="seg-info seg-lg" ariaLabel="History window" value={String(params.days)}
-          options={HISTORY_DAYS.map((d) => ({ value: String(d), label: `${d}d` }))}
+          options={HISTORY_DAYS.map((d) => ({ value: String(d), label: windowLabel(d) }))}
           onChange={(v) => set({ days: Number(v) as HistoryDays })} />
       </div>
       <label className="flex flex-col items-start gap-1.5">

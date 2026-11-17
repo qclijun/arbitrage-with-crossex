@@ -28,7 +28,8 @@ export function boardRow(underlying: string, short: string, long: string, rank: 
     id: JSON.stringify([underlying, sv, sc, lv, lc]), underlying,
     short: { venue: sv, contractId: sc, symbol: `${sv}_FUTURE_${underlying}_USDT`, diagnostics: legDiagnostics() },
     long: { venue: lv, contractId: lc, symbol: `${lv}_FUTURE_${underlying}_USDT`, diagnostics: legDiagnostics() },
-    rank, windows: DAYS.map((d) => boardWindow(d, d === 30 ? net30 : net30 === null ? null : '0.1')), current: null, executionBlockers: [], ...over,
+    rank, windows: DAYS.map((d) => boardWindow(d, d === 30 ? net30 : net30 === null ? null : '0.1')),
+    recent: boardWindow(1, net30 === null ? null : '0.1'), current: null, executionBlockers: [], ...over,
   };
 }
 

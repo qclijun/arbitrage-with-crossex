@@ -6,7 +6,7 @@
  */
 import type { FundingMappingRejection } from '../../core/funding/contract-identity';
 import { FUNDING_ASSETS } from '../../core/coins';
-import { divideRounded, HISTORY_DAYS, parseDecimal, scale, type HistoryDays, type LegHistoryResult } from '../../core/funding/history';
+import { divideRounded, HISTORY_DAYS, parseDecimal, scale, type HistoryDays, type LegHistoryResult, type ReadableDays } from '../../core/funding/history';
 import { legKey, type FundingHistoryCache, type HistoryCacheView } from '../../core/funding/history-cache';
 import { readyListings, type FundingContractListing, type FundingMarketView, type MarketFeedStatus } from '../../core/funding/market';
 import {
@@ -76,7 +76,7 @@ export interface BoardLegHistory {
 export interface BoardWindow {
   /** Returned settlements only. Never used by ranking, filters or admission. */
   observed?: { netTotal: string; netAnnualized: string; fresh: boolean } | null;
-  days: HistoryDays;
+  days: ReadableDays;
   eligible: boolean;
   coverage: RankingWindow['coverage'];
   netTotal: string | null;
@@ -96,6 +96,8 @@ export interface BoardRow {
   long: BoardLeg;
   rank: number | null;
   windows: BoardWindow[];
+  /** The trailing day on the same legs; shown beside the ranked windows, never scored. */
+  recent: BoardWindow;
   current: CurrentContrast | null;
   executionBlockers: string[];
 }
@@ -217,7 +219,8 @@ export function buildFundingBoard(input: {
   const boardRow = (row: RankingRow): BoardRow => ({
     ...(row.candidate.rateEstimate ? { rateEstimate: row.candidate.rateEstimate } : {}),
     id: row.candidate.id, underlying: row.candidate.underlying, short: leg(row.candidate.short), long: leg(row.candidate.long),
-    rank: row.rank, windows: row.windows.map(boardWindow), current: row.current, executionBlockers: row.executionBlockers,
+    rank: row.rank, windows: row.windows.map(boardWindow), recent: boardWindow(row.recent), current: row.current,
+    executionBlockers: row.executionBlockers,
   });
   const contracts = market.contracts;
   return {

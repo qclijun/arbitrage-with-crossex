@@ -4,6 +4,17 @@ const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 export const HISTORY_DAYS = [7, 30, 90, 180, 365] as const;
 export type HistoryDays = typeof HISTORY_DAYS[number];
+/**
+ * The trailing day, read beside the ranked windows so a row shows whether the
+ * spread its history ranks is still being earned. It is the same settled evidence
+ * under the same gate, but never a window that is ranked, previewed or collected:
+ * `HISTORY_DAYS` alone stays the list the collector proves and the preview accepts.
+ */
+export const RECENT_DAYS = 1 as const;
+/** A window the settled evidence can be read over: a ranked one, or the trailing day. */
+export type ReadableDays = HistoryDays | typeof RECENT_DAYS;
+export const isReadableDays = (n: number): n is ReadableDays =>
+  n === RECENT_DAYS || (HISTORY_DAYS as readonly number[]).includes(n);
 export type Coverage = 'complete' | 'partial' | 'unknown' | 'unsupported';
 
 export interface SettledFundingEvent {
@@ -96,7 +107,7 @@ export interface FundingHistoryResult {
   underlying: string;
   cutoff: number;
   start: number;
-  days: HistoryDays;
+  days: ReadableDays;
   short: LegHistoryResult;
   long: LegHistoryResult;
   coverage: Coverage;
@@ -206,7 +217,7 @@ function settledRecord(leg: FundingHistoryLeg, at: number): boolean {
 }
 
 function evaluateLeg(leg: FundingHistoryLeg, start: number, cutoff: number, now: number,
-  days: HistoryDays): LegHistoryResult {
+  days: ReadableDays): LegHistoryResult {
   const reasons: string[] = [];
   const conflicts: LegHistoryResult['conflicts'] = [];
   const specialEvents: SettledFundingEvent[] = [];
@@ -325,8 +336,8 @@ function evaluateLeg(leg: FundingHistoryLeg, start: number, cutoff: number, now:
 }
 
 /** Single-venue observation uses the same integrity checks as paired admission. */
-export function evaluateFundingLeg(leg: FundingHistoryLeg, cutoff: number, days: HistoryDays, now: number): LegHistoryResult {
-  if (!HISTORY_DAYS.includes(days) || !Number.isSafeInteger(cutoff)
+export function evaluateFundingLeg(leg: FundingHistoryLeg, cutoff: number, days: ReadableDays, now: number): LegHistoryResult {
+  if (!isReadableDays(days) || !Number.isSafeInteger(cutoff)
     || cutoff % HOUR !== 0 || cutoff > snapshotCutoff(now)) throw new Error('Invalid history window');
   return evaluateLeg(leg, cutoff - days * DAY, cutoff, now, days);
 }
@@ -335,13 +346,13 @@ export function evaluateFundingHistory(input: {
   snapshotId: string;
   underlying: string;
   cutoff: number;
-  days: HistoryDays;
+  days: ReadableDays;
   short: FundingHistoryLeg;
   long: FundingHistoryLeg;
   now: number;
   executionBlockers?: string[];
 }): FundingHistoryResult {
-  if (!HISTORY_DAYS.includes(input.days) || !Number.isSafeInteger(input.cutoff)
+  if (!isReadableDays(input.days) || !Number.isSafeInteger(input.cutoff)
     || input.cutoff % HOUR !== 0 || input.cutoff > snapshotCutoff(input.now)) throw new Error('Invalid history window');
   const start = input.cutoff - input.days * DAY;
   const short = evaluateLeg(input.short, start, input.cutoff, input.now, input.days);

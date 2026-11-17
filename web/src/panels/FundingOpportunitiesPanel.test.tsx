@@ -66,7 +66,8 @@ describe('FundingOpportunitiesPanel', () => {
     expect(d).toHaveTextContent('Short BINANCE BTCUSDT');
     expect(d).toHaveTextContent('Long BYBIT BTCUSDT');
     expect(within(d).getByTitle(/Direction is fixed/)).toBeInTheDocument();
-    expect(within(d).getAllByRole('row').slice(1).map((r) => r.firstChild?.textContent)).toEqual(['7d', '30d', '90d', '180d', '365d']);
+    // The trailing day leads: it is what says whether the ranked spread is still there.
+    expect(within(d).getAllByRole('row').slice(1).map((r) => r.firstChild?.textContent)).toEqual(['24h', '7d', '30d', '90d', '180d', '365d']);
     expect(d).toHaveTextContent('-10.95%');
     // A current quote shows its exact rate and when it was read.
     expect(d).toHaveTextContent('Short 0.00125% / 1h');

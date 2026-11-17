@@ -1,11 +1,14 @@
-import type { BoardRow, FundingBoard } from '../../api/fundingOpportunities';
+import { RECENT_DAYS } from '../../../../src/core/funding/history';
+import type { BoardRow, BoardWindow, FundingBoard } from '../../api/fundingOpportunities';
 import { TipLabel } from '../../components/Th';
 import { VenueChip } from '../../components/VenueChip';
-import { decimalSign, ESTIMATE_TIP, inferredWindow, RANKING_TIP, reasonText, STATUS_TIP, windowStatus, windowValue } from './labels';
+import { decimalSign, ESTIMATE_TIP, inferredWindow, RANKING_TIP, reasonText, RECENT_TIP, STATUS_TIP, windowLabel, windowStatus, windowValue } from './labels';
+
+/** The ranked window of a row by length; the trailing day is `row.recent`, not a ranked window. */
+const windowOf = (row: BoardRow, days: number): BoardWindow | undefined => row.windows.find((w) => w.days === days);
 
 /** A window's figure; only an eligible one is coloured, so stale evidence never reads as a live ranking. */
-function Rate({ row, days }: { row: BoardRow; days: number }) {
-  const w = row.windows.find((x) => x.days === days);
+function Rate({ w }: { w: BoardWindow | undefined }) {
   const { text, known, observed } = windowValue(w);
   const sign = decimalSign(w?.netAnnualized);
   const tone = !known ? 'text-warning' : !w?.eligible ? 'text-ink-500' : sign === 1 ? 'text-grass' : sign === -1 ? 'text-guava' : 'text-ink-300';
@@ -37,8 +40,9 @@ export function CandidateTable({ board, pinned, selectedId, onSelect }: { board:
         <tr>
           <th className="th text-left"># / Coin</th>
           <th className="th text-left">Short → Long</th>
-          <th className="th text-right"><TipLabel title={RANKING_TIP}>{board.days}d APR</TipLabel></th>
-          {compare && <th className="th text-right">{board.compareDays}d APR</th>}
+          <th className="th text-right"><TipLabel title={RANKING_TIP}>{windowLabel(board.days)} APR</TipLabel></th>
+          {compare && <th className="th text-right"><TipLabel title={RANKING_TIP}>{windowLabel(board.compareDays)} APR</TipLabel></th>}
+          <th className="th text-right"><TipLabel title={RECENT_TIP}>{windowLabel(RECENT_DAYS)} APR</TipLabel></th>
           <th className="th text-left"><TipLabel title={STATUS_TIP}>Status</TipLabel></th>
         </tr>
       </thead>
@@ -63,8 +67,9 @@ export function CandidateTable({ board, pinned, selectedId, onSelect }: { board:
                 </span>
               </button>
             </td>
-            <td className="px-2.5 py-1.5 text-right"><Rate row={row} days={board.days} /></td>
-            {compare && <td className="px-2.5 py-1.5 text-right"><Rate row={row} days={board.compareDays} /></td>}
+            <td className="px-2.5 py-1.5 text-right"><Rate w={windowOf(row, board.days)} /></td>
+            {compare && <td className="px-2.5 py-1.5 text-right"><Rate w={windowOf(row, board.compareDays)} /></td>}
+            <td className="px-2.5 py-1.5 text-right"><Rate w={row.recent} /></td>
             <td className="px-2.5 py-1.5"><Status row={row} days={board.days} /></td>
           </tr>
         ))}

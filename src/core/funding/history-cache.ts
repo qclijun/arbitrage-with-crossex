@@ -10,7 +10,7 @@ import {
   snapshotCutoff,
   type FundingHistoryLeg,
   type FundingHistoryResult,
-  type HistoryDays,
+  type ReadableDays,
 } from './history';
 import { recordsLeg, restoredBetween, type LegRecords } from './history-records';
 import type { HistoryGap } from './history-due';
@@ -45,7 +45,7 @@ const DAY = 24 * 60 * 60_000;
 const views = new WeakMap<CachedHistoryLeg, Map<number, ReturnType<typeof recordsLeg>>>();
 
 /** The leg's window evidence at up to `cutoff`, from its records (see `recordsLeg`); built once per published leg. */
-export function recordEvidence(cached: CachedHistoryLeg, days: HistoryDays, cutoff: number): HistoryWindowEvidence {
+export function recordEvidence(cached: CachedHistoryLeg, days: ReadableDays, cutoff: number): HistoryWindowEvidence {
   let at = views.get(cached);
   if (!at) views.set(cached, at = new Map());
   let read = at.get(cutoff);
@@ -95,7 +95,7 @@ export interface HistoryPairRequest {
   underlying: string;
   short: HistoryLegKey;
   long: HistoryLegKey;
-  days: HistoryDays;
+  days: ReadableDays;
 }
 
 /** The local history cache: what startup restored, and how the latest save went. */

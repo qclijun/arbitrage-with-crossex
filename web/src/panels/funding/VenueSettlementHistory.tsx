@@ -7,9 +7,8 @@ import { TipLabel } from '../../components/Th';
 import { VenueChip } from '../../components/VenueChip';
 import { fmtTime, toDate } from '../../lib/fmt';
 import { readJson, writeJson } from '../../lib/storage';
-import { count, micro, pct, reasonText } from './labels';
-
-const DAYS = [7, 30, 90, 180, 365];
+import { HISTORY_DAYS } from '../../../../src/core/funding/history';
+import { count, micro, pct, reasonText, windowLabel } from './labels';
 
 const time = (ms: number) => fmtTime(toDate(ms));
 
@@ -20,7 +19,7 @@ function Metric({ window, cumulative }: { window: SettlementWindow; cumulative: 
   const freshness = window.fresh ? 'Fresh' : window.restored ? '重启前数据，待核验' : window.verifiedAt ? 'Stale' : 'Not verified';
   const warn = !window.fresh || window.reasons.length > 0;
   const tip = [
-    `${window.days}d window`,
+    `${windowLabel(window.days)} window`,
     `Settlements\t${window.observed?.events ?? 0}`,
     ...(window.cadence ? [`Cadence\t${window.cadence.basis === 'inferred' ? 'Inferred ' : ''}${window.cadence.intervals.map((h) => `${h}h`).join('/')}`] : []),
     `Coverage\t${unverified ? 'Unverified' : 'Complete'}`,
@@ -89,7 +88,7 @@ function SettlementTable() {
     {data && <>
       <div className="max-h-80 overflow-auto"><table aria-label="Venue historical settlements" className="w-full text-[12px]">
         <thead className="sticky top-0 bg-ink-900"><tr><th className="th text-left">Venue / native contract</th>
-          {DAYS.map((days) => <th key={days} className="th whitespace-nowrap text-right">{days}d {cumulative ? 'total' : 'observed APR'}</th>)}
+          {HISTORY_DAYS.map((days) => <th key={days} className="th whitespace-nowrap text-right">{windowLabel(days)} {cumulative ? 'total' : 'observed APR'}</th>)}
         </tr></thead>
         <tbody>{data.rows.map((row) => {
           const cutoff = row.windows.find((window) => window.observed)?.cutoff;

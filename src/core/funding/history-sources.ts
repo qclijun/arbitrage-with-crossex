@@ -1,4 +1,4 @@
-import type { HistoryDays, SettledFundingEvent } from './history';
+import type { ReadableDays, SettledFundingEvent } from './history';
 import { hasSettlementDelay } from './settlement-time';
 
 /** Gate's REST history; it refuses a `from` more than 180 days before its clock. */
@@ -26,7 +26,7 @@ const SETTLED_ENDPOINTS: Record<string, string> = {
 /** REST's three-month limit is retained; this source also reads official monthly files. */
 export const OKX_ARCHIVE_API = '/api/v5/public/funding-rate-history+market-data-history';
 
-export function sourceBoundary(venue: string, api: string, days: HistoryDays): 'verified' | 'unknown' | 'unsupported' {
+export function sourceBoundary(venue: string, api: string, days: ReadableDays): 'verified' | 'unknown' | 'unsupported' {
   if ((venue === 'OKX' && api === OKX_ARCHIVE_API) || (venue === 'GATE' && api === GATE_ARCHIVE_API)) return 'verified';
   if (SETTLED_ENDPOINTS[venue] !== api) return 'unknown';
   if (venue === 'OKX' && days >= 180) return 'unsupported';
