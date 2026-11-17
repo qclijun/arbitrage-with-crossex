@@ -344,6 +344,10 @@ export interface Tuning {
    * (measured from `lastMakerPlacementAt`, NOT from the last reprice — see the
    * spec: "time since last reprice" produces jitter after a brief stall). */
   REPRICE_MIN_INTERVAL_MS: number;
+  /** Minimum wall-clock ms between a maker PLACEMENT and re-placing after an
+   * entry-floor protective cancel, preventing 1-tick flapping without stalling
+   * a recovered book for a full minute. */
+  ENTRY_FLOOR_RECOVERY_MS: number;
   /** Maximum automatic reprice cycles for one deal. Monotone: reaching it keeps
    * the last quote live (no taker conversion) until a fill, a manual command,
    * or the absolute deadline. */
@@ -376,6 +380,7 @@ export const TUNING: Tuning = {
   READ_FAIL_ALERT: 5,
   REPRICE_LAG_TICKS: 2,
   REPRICE_MIN_INTERVAL_MS: 60_000,
+  ENTRY_FLOOR_RECOVERY_MS: 5_000,
   MAX_REPRICE_CYCLES: 20,
   MAX_POST_ONLY_REJECTS: 20,
   BOOK_OUTAGE_CANCEL_MS: 30_000,

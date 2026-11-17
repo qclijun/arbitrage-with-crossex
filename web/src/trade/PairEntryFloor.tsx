@@ -14,11 +14,16 @@ type MakerPricing = 'best' | 'touch' | 'fixed';
 
 /** Resolver and book adapters use base quantity; contractSize scales sizes, not prices.
  * Follow v1's USD/USDT/USDC parity assumption, without normalizing multiplier coins. */
-function reliableSpread(actions: ActionInput[] | null, previews: PreviewResult[] | null | undefined, pricing: MakerPricing): string | null {
-  if (!actions || !previews || actions.length !== 2 || previews.length !== 2) return null;
+function reliableSpread(actions: ActionInput[] | null, previews: PreviewResult[] | null | undefined, pricing: MakerPricing): {
+  spread: string | null;
+  hedgeTick: string | null;
+  hedgePrice: string | null;
+} {
+  const empty = { spread: null, hedgeTick: null, hedgePrice: null };
+  if (!actions || !previews || actions.length !== 2 || previews.length !== 2) return empty;
   const makerIndex = actions.findIndex((a) => a.kind === 'open-limit' && a.pairRole === 'maker');
   const hedgeIndex = actions.findIndex((a) => a.kind === 'open-market' && a.pairRole === 'hedge');
-  if (makerIndex < 0 || hedgeIndex < 0) return null;
+  if (makerIndex < 0 || hedgeIndex < 0) return empty;
   const maker = previews[makerIndex];
   const hedge = previews[hedgeIndex];
   const estimate = hedge.fillEstimate;
@@ -29,17 +34,22 @@ function reliableSpread(actions: ActionInput[] | null, previews: PreviewResult[]
     underlyingOf(a.base).multiplier !== 1 || !stable(a.quote) || !stable(b.quote) ||
     maker.side === hedge.side || !estimate || estimate.source !== 'venue-orderbook' ||
     estimate.venue.toUpperCase() !== b.exchange || estimate.partialDepth ||
-    !Number.isFinite(estimate.avgPrice) || estimate.avgPrice <= 0) return null;
+    !Number.isFinite(estimate.avgPrice) || estimate.avgPrice <= 0) return empty;
   const quantities = [maker.qty, hedge.qty, estimate.qty].map(exact);
   const qty = quantities[0];
-  if (!qty || sign(qty) <= 0 || quantities.some((q) => !q || cmp(qty, q) !== 0)) return null;
+  if (!qty || sign(qty) <= 0 || quantities.some((q) => !q || cmp(qty, q) !== 0)) return empty;
   const book = maker.restEstimate;
   if (pricing !== 'fixed' && (!book || !Number.isFinite(book.bestBid) || !Number.isFinite(book.bestAsk) ||
-    book.bestBid <= 0 || book.bestAsk <= book.bestBid)) return null;
+    book.bestBid <= 0 || book.bestAsk <= book.bestBid)) return empty;
   const priceA = pricing === 'fixed' ? maker.price : String(pricing === 'best'
     ? maker.side === 'BUY' ? book!.bestBid : book!.bestAsk
     : restOffsetPrice(book!, maker.side === 'BUY'));
-  return entrySpreadBp(maker.side, priceA, String(estimate.avgPrice));
+  const hedgePrice = String(estimate.avgPrice);
+  return {
+    spread: entrySpreadBp(maker.side, priceA, hedgePrice),
+    hedgeTick: hedge.rule?.tickSize ?? null,
+    hedgePrice,
+  };
 }
 
 interface Draft { stage: string; value: string; intentKey: string }
@@ -47,7 +57,9 @@ interface Draft { stage: string; value: string; intentKey: string }
 /** An untouched default belongs to this staged intent, not to the polling book.
  * Pending requests restore their exact confirmed floor alongside their dedup ID. */
 export function usePairEntryFloor(enabled: boolean, intent: string, stage: string, actions: ActionInput[] | null, previews: PreviewResult[] | null | undefined, pricing: MakerPricing) {
-  const spread = enabled ? reliableSpread(actions, previews, pricing) : null;
+  const { spread, hedgeTick, hedgePrice } = enabled
+    ? reliableSpread(actions, previews, pricing)
+    : { spread: null, hedgeTick: null, hedgePrice: null };
   // All new confirmations belong to this stage. A remount of an unresolved
   // request restores its complete persisted key instead of adopting this one.
   const keyPrefix = useMemo(() => `${intent}|entry-floor:${crypto.randomUUID()}`, [intent, stage]);
@@ -56,7 +68,7 @@ export function usePairEntryFloor(enabled: boolean, intent: string, stage: strin
   const [draft, setDraft] = useState<Draft | null>(null);
   const current = draft?.stage === stageKey ? draft : null;
   const recovered = enabled && !current ? readPendingEntryFloor(intent) : null;
-  const value = current?.value ?? (enabled ? recovered?.entryFloorBp ?? defaultEntryFloorBp(spread) ?? '' : '');
+  const value = current?.value ?? (enabled ? recovered?.entryFloorBp ?? defaultEntryFloorBp(spread, null, { tick: hedgeTick, price: hedgePrice }) ?? '' : '');
   const intentKey = enabled ? current?.intentKey ?? recovered?.intentKey ?? autoKey : intent;
   useEffect(() => {
     if (enabled && !current && value !== '') setDraft({ stage: stageKey, value, intentKey });

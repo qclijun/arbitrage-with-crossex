@@ -34,15 +34,15 @@ describe('OPENING entry spread floor', () => {
     expect(decide(pair, project(pair, []), 1000, { ...ctx, entryQuoteB: '2499' })).toEqual({ type: 'idle', reason });
     expect(decide(pair, project(pair, []), 1000, { ...ctx, entryQuoteB: '2500' })).toMatchObject({ type: 'place', leg: 'A' });
   });
-  it('cancels immediately and waits for the existing interval and quota before resuming', () => {
+  it('cancels immediately and waits for the recovery interval and quota before resuming', () => {
     const pair = pairRow({ entryFloorBp: '0', lastMakerPlacementAt: 1000, pricePolicy: 'best', limitPrice: null });
     const maker = order({ price: '2500' });
     expect(decide(pair, project(pair, [maker]), 2000, { ...ctx, entryQuoteB: null })).toMatchObject({ type: 'cancel', order: maker });
     const closed = order({ state: 'CLOSED', cancelRequested: 1, closeReason: 'cancelled' });
     expect(decide(pair, project(pair, [closed]), 2000, { ...ctx, entryQuoteB: '2501' })).toMatchObject({ type: 'idle' });
-    expect(decide(pair, project(pair, [closed]), 61000, { ...ctx, entryQuoteB: '2501' })).toMatchObject({ type: 'place' });
+    expect(decide(pair, project(pair, [closed]), 6000, { ...ctx, entryQuoteB: '2501' })).toMatchObject({ type: 'place' });
     const exhausted = { ...pair, repriceCount: 20 };
-    expect(decide(exhausted, project(exhausted, [closed]), 61000, { ...ctx, entryQuoteB: '2501' })).toMatchObject({ type: 'idle' });
+    expect(decide(exhausted, project(exhausted, [closed]), 6000, { ...ctx, entryQuoteB: '2501' })).toMatchObject({ type: 'idle' });
   });
   it.each(['fixed', 'best'] as const)('fails closed for %s, cancels despite exhausted quota, and confirms a requested cancel', (pricePolicy) => {
     const pair = pairRow({ entryFloorBp: '-1', pricePolicy, repriceCount: 20 });
@@ -54,9 +54,11 @@ describe('OPENING entry spread floor', () => {
     const cancelling = order({ cancelRequested: 1 });
     expect(decide(pair, project(pair, [cancelling]), 1000, { ...ctx, entryQuoteB: '2600' })).toMatchObject({ type: 'cancel' });
   });
-  it('uses the maker intent rather than the old resting price and computes both leg directions', () => {
-    const pair = pairRow({ entryFloorBp: '0', pricePolicy: 'best' });
-    expect(decide(pair, project(pair, [order({})]), 1000, { ...ctx, bestA: '2502', entryQuoteB: '2501' })).toMatchObject({ type: 'cancel' });
+  it('preserves a safe resting maker when the new best quote is below the floor, and computes both leg directions', () => {
+    const pair = pairRow({ entryFloorBp: '0', pricePolicy: 'best', limitPrice: '2500', lastMakerPlacementAt: 0 });
+    // Resting BUY at 2500 vs hedge 2501 is +4 bp (>= 0 floor): keep resting, and do not reprice to unsafe bestA=2502 (-4 bp).
+    expect(decide(pair, project(pair, [order({ price: '2500' })]), 61_000, { ...ctx, bestA: '2502', entryQuoteB: '2501' }))
+      .toEqual({ type: 'idle', reason: 'maker resting' });
     const sell = { ...pair, a: { ...pair.a, side: 'SELL' as const }, b: { ...pair.b!, side: 'BUY' as const } };
     expect(decide(sell, project(sell, []), 1000, { ...ctx, bestA: '2501', entryQuoteB: '2500' })).toMatchObject({ type: 'place' });
     expect(decide(sell, project(sell, []), 1000, { ...ctx, bestA: '2499', entryQuoteB: '2500' })).toEqual({ type: 'idle', reason });

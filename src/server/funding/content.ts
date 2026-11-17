@@ -68,11 +68,16 @@ export function contentOf({ req, ev, sizing, price, currency, scenario }: Conten
   const normalHold = shown(scenario?.normal.holdResult, 2);
   const hedge = req.makerLeg === 'short' ? 'long' : 'short';
   const hedgePrice = scenario?.normal.lines.find((line) => line.item === 'book' && line.phase === 'open' && line.leg === hedge)?.price;
+  const hedgeTick = sizing.specs?.[hedge]?.tick;
   const spread = entrySpreadBp(SIDE[req.makerLeg], price, hedgePrice);
   const entryMedian = entryMedianOf(ev.spreadHistory, SIDE[req.makerLeg], sizing.qty);
   return {
     entrySpreadBp: spread, entryMedian,
-    entryFloorBp: req.entryFloorBp ?? defaultEntryFloorBp(spread, entryMedian.status === 'known' ? entryMedian.medianBp : null),
+    entryFloorBp: req.entryFloorBp ?? defaultEntryFloorBp(
+      spread,
+      entryMedian.status === 'known' ? entryMedian.medianBp : null,
+      { tick: hedgeTick, price: hedgePrice },
+    ),
     candidateId: candidateIdOf(req), underlying: req.underlying, snapshotId: req.snapshotId,
     cutoff: ev.history.admitted ? ev.history.result.cutoff : null, windowDays: req.windowDays,
     legs: { short: leg('short'), long: leg('long') },

@@ -421,7 +421,7 @@ function decideCore(pair: PairRow, p: Projection, now: number, ctx: DecideCtx, d
         entrySpreadBelowFloor(pair.a.side, makerPrice, ctx.entryQuoteB, pair.entryFloorBp);
       const restingEntryBlocked = pair.entryFloorBp != null && pair.b && m?.state === 'OPEN' &&
         entrySpreadBelowFloor(pair.a.side, m.price, ctx.entryQuoteB, pair.entryFloorBp);
-      if ((entryBlocked || restingEntryBlocked) && m?.state === 'OPEN') return { type: 'cancel', order: m, reprice: true };
+      if (restingEntryBlocked && m?.state === 'OPEN') return { type: 'cancel', order: m, reprice: true };
       if (m && m.state === 'OPEN') {
         // Re-peg is an intent edit: live maker price ≠ intent price → converge.
         if (pair.limitPrice !== null && m.price !== pair.limitPrice) {
@@ -483,7 +483,7 @@ function decideCore(pair: PairRow, p: Projection, now: number, ctx: DecideCtx, d
             // remainder is re-placed.
             return { type: 'cancel', order: m };
           }
-          if (m.price !== null && ctx.bestA !== null) {
+          if (m.price !== null && ctx.bestA !== null && !entryBlocked) {
             const lag = lagTicks(m.price, ctx.bestA, pair.a);
             if (
               lag >= TUNING.REPRICE_LAG_TICKS &&
@@ -548,7 +548,7 @@ function decideCore(pair: PairRow, p: Projection, now: number, ctx: DecideCtx, d
       if (entryBlocked) return { type: 'idle', reason: ENTRY_MAKER_PAUSE_REASON };
       if (pair.entryFloorBp != null && pair.b && m?.cancelRequested) {
         if (pair.repriceCount >= TUNING.MAX_REPRICE_CYCLES) return { type: 'idle', reason: 'entry spread recovery: reprice quota exhausted' };
-        if (now - pair.lastMakerPlacementAt < TUNING.REPRICE_MIN_INTERVAL_MS) return { type: 'idle', reason: 'entry spread recovery: reprice interval' };
+        if (now - pair.lastMakerPlacementAt < TUNING.ENTRY_FLOOR_RECOVERY_MS) return { type: 'idle', reason: 'entry spread recovery: reprice interval' };
       }
       if (now < pair.makerNotBefore) return { type: 'idle', reason: 'maker backoff' };
       if (price === null || residual === null) {

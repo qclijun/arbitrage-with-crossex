@@ -739,7 +739,8 @@ async function tickPairCore(deps: LoopDeps, pairId: string): Promise<Action> {
   // older than the last successful placement) is discarded: recovering and
   // later failing again starts a NEW window, and the pause always grades from
   // the CURRENT outage.
-  let outageObservedAt = fetchBest ? deps.clock.now() : null;
+  const fetchStartedAt = fetchBest ? deps.clock.now() : null;
+  let outageObservedAt = fetchStartedAt;
   // "The book endpoint is down" and "the whole venue is unreachable" are
   // DIFFERENT states, and only the first makes a cancel a safe action. A failed
   // ORDER read on any order means we cannot even confirm what the venue holds —
@@ -751,11 +752,6 @@ async function tickPairCore(deps: LoopDeps, pairId: string): Promise<Action> {
     pair.bookOutageStartedAt > 0 && pair.bookOutageStartedAt >= pair.lastMakerPlacementAt
       ? pair.bookOutageStartedAt
       : 0;
-  const outageStart = !fetchBest ? (optimized ? pair.bookOutageStartedAt : 0)
-    : carriedStart > 0 ? carriedStart : (outageObservedAt ?? deps.clock.now());
-  if (outageStart !== pair.bookOutageStartedAt) {
-    deps.store.updatePair(pairId, { bookOutageStartedAt: outageStart });
-  }
   const touchA = fetchTouch ? await observeCall(deps.evidence, 'touch', { leg: 'A', contract: pair.a.contract }, () => deps.venue.touch(pair.a.contract, pair.a.side, pair.a.tick, deps.evidence)) : null;
   const bestA = fetchBest ? await observeCall(deps.evidence, 'bestQuote', { leg: 'A', contract: pair.a.contract }, () => deps.venue.bestQuote(pair.a.contract, pair.a.side, pair.a.tick, deps.evidence)) : null;
   const refB = needRefB ? (knownRefB === undefined ? await readRefB() : knownRefB) : '0';
@@ -774,12 +770,18 @@ async function tickPairCore(deps: LoopDeps, pairId: string): Promise<Action> {
   // Never mix pre-await prices with a Stop/Convert/quote-mode edit committed during IO.
   const changedAfterPrices = changedPriceIntent(deps, pair);
   if (changedAfterPrices) return changedAfterPrices;
-  // The book answered with a valid two-sided top: the outage, if any, is OVER.
-  // Every consumer of `ctx.bestA` treats a non-null value as a fresh valid book
-  // (decide only ever reprices off one), so this is the correct recovery edge.
-  const bookRecovered = fetchBest && ctx.bestA !== null;
-  if (bookRecovered && outageStart !== 0) {
-    deps.store.updatePair(pairId, { bookOutageStartedAt: 0 });
+  // Persist bookOutageStartedAt only AFTER the book fetch resolves: writing a
+  // provisional timestamp before the await exposed a fake outage to /api/deals
+  // during every normal tick's network IO (and left it stuck on mid-tick Stop).
+  const nextOutageStart = !fetchBest
+    ? (optimized ? pair.bookOutageStartedAt : 0)
+    : ctx.bestA !== null
+      ? 0
+      : carriedStart > 0
+        ? carriedStart
+        : (fetchStartedAt ?? deps.clock.now());
+  if (nextOutageStart !== pair.bookOutageStartedAt) {
+    deps.store.updatePair(pairId, { bookOutageStartedAt: nextOutageStart });
   }
   reportHedgeWait(deps, pair, proj, orders, needRefB && boundB === null ? ctx.refB : undefined); // a bound is no book read: never report the wait recovered
   // A hedge that cannot be SIZED is a hedge wall like any other. refPrice()
@@ -812,9 +814,9 @@ async function tickPairCore(deps: LoopDeps, pairId: string): Promise<Action> {
   }
 
   // Decide against the outage marker THIS tick established, not the pre-update
-  // snapshot: `outageStart` is the committed start (or 0 on the recovery tick),
+  // snapshot: `nextOutageStart` is the committed start (or 0 on the recovery tick),
   // and decide() must grade the pause from exactly that.
-  const pairForDecide: PairRow = { ...pair, bookOutageStartedAt: bookRecovered ? 0 : outageStart };
+  const pairForDecide: PairRow = { ...pair, bookOutageStartedAt: nextOutageStart };
   const action = decide(pairForDecide, proj, deps.clock.now(), ctx);
   const entrySpread = recordEntrySpreadSnapshot(deps.store, pairForDecide, ctx, entryQuoteQty, deps.clock.now(), action);
   // decide()'s second floor comparison: the resting Maker's own price, which is the one that fills.

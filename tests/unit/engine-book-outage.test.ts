@@ -495,4 +495,18 @@ describe('book outage: the whole venue being unreachable is NOT the book being d
     await stepChecked(w, 2);
     expect(w.venue.orders.get(makerText)!.rawStatus).toBe('CANCELLED');
   });
+
+  it('does not expose a provisional bookOutageStartedAt in SQLite while a healthy bestQuote is in flight', async () => {
+    const w = bestWorld();
+    await placeMaker(w);
+    let inFlightOutageStart = -1;
+    const origBestQuote = w.venue.bestQuote.bind(w.venue);
+    w.venue.bestQuote = async (...args) => {
+      inFlightOutageStart = w.store.getPair(w.pairId)!.bookOutageStartedAt;
+      return origBestQuote(...args);
+    };
+    await stepChecked(w, 1);
+    expect(inFlightOutageStart).toBe(0);
+    expect(w.store.getPair(w.pairId)!.bookOutageStartedAt).toBe(0);
+  });
 });

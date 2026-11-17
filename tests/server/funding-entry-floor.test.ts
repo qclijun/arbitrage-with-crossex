@@ -1,5 +1,6 @@
 import { afterEach, expect, it } from 'vitest';
 import { confirm, fundingWorld, SHORT_SYMBOL, type FundingWorld } from '../helpers/funding-intent-fixture';
+import { defaultEntryFloorBp } from '../../src/server/funding/entry-floor';
 
 let w: FundingWorld;
 afterEach(async () => { await w?.app.close(); });
@@ -45,4 +46,11 @@ it('accepts a confirmed default floor when only the current basis drops below it
 it.each(['NaN', 'Infinity', '', '1e2', 5, null, '0.1234567890123456789'])('refuses non-decimal floor %s', async (entryFloorBp) => {
   w = fundingWorld();
   expect((await w.preview({ entryFloorBp })).status).toBe(400);
+});
+
+it('leaves at least 3 hedge-leg ticks of buffer when 3 ticks exceed 2 bp', () => {
+  // DOGE-like hedge leg: price 0.05918, tick 0.00001 -> 1 tick = 1.68976 bp, 3 ticks = 5.06928 bp > 2 bp.
+  expect(defaultEntryFloorBp('-0.68', '-0.17', { tick: '0.00001', price: '0.05918' })).toBe('-5.24');
+  // ETH-like hedge leg: price 2500, tick 0.01 -> 3 ticks = 0.12 bp < 2 bp -> keeps 2 bp offset.
+  expect(defaultEntryFloorBp('7.99', '10', { tick: '0.01', price: '2500' })).toBe('8');
 });

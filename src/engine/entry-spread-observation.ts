@@ -18,14 +18,13 @@ export function recordEntrySpreadSnapshot(store: Store, pair: PairRow, ctx: Deci
   if (pair.entryFloorBp == null || !pair.b || !['OPENING', 'CONVERTING'].includes(pair.mode)) return null;
   const priceA = pair.mode === 'CONVERTING' ? ctx.entryQuoteA : makerIntentPrice(pair, ctx);
   const spreadBp = entrySpreadBp(pair.a.side, priceA, ctx.entryQuoteB);
-  const blocked = quantity !== '0' && entrySpreadBelowFloor(pair.a.side, priceA, ctx.entryQuoteB, pair.entryFloorBp);
   const restingBlocked = action.type === 'cancel' && entrySpreadBelowFloor(pair.a.side, action.order.price, ctx.entryQuoteB, pair.entryFloorBp);
   let entries = latest.get(store);
   if (!entries) latest.set(store, entries = new Map());
   entries.set(pair.id, {
     observedAt: now, quantity, spreadBp,
     pauseReason: action.type === 'idle' && isEntrySpreadPauseReason(action.reason) ? action.reason
-      : (blocked || restingBlocked) && action.type === 'cancel' && action.reprice ? ENTRY_MAKER_PAUSE_REASON : null,
+      : restingBlocked && action.type === 'cancel' && action.reprice ? ENTRY_MAKER_PAUSE_REASON : null,
     floor: pair.entryFloorBp, mode: pair.mode,
   });
   return spreadBp;
