@@ -64,3 +64,6 @@ __pycache__/
 /.scratch/perp-funding-opportunities/evidence/2026-10-31-funding-unknown-fix.md
 /.scratch/perp-funding-opportunities/evidence/hl-btc-eth-20261031/handoff.md
 /.scratch/funding-hyperliquid-pairs/proposal.md
+
+# Local trade reviews (live account data), not tracked
+docs/review/
