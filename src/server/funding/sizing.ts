@@ -82,7 +82,7 @@ export function size(req: PreviewRequest, rules: Record<Side, RuleSymbol | null>
 export function makerPrice(req: PreviewRequest, ev: FundingEvidence, spec: LegSpec | undefined): string | null {
   const book = ev.costs[req.makerLeg].book;
   const best = book.status !== 'known' ? null : (SIDE[req.makerLeg] === 'BUY' ? book.bids[0]?.[0] : book.asks[0]?.[0]) ?? null;
-  const raw = req.makerPrice ?? req.boundPrice ?? best;
+  const raw = req.makerPrice ?? best;
   if (raw === null || !spec) return null;
   return formatRestPrice(Number(raw), SIDE[req.makerLeg], spec.contract, spec.tick);
 }

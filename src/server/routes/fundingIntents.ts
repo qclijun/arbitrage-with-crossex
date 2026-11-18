@@ -105,9 +105,9 @@ export function fundingIntentRoutes(deps: AppDeps) {
         return refuseWithNewPreview(reply, 'preview-expired', 'the preview expired; confirm the new one', confirmed.request);
       }
 
-      // Re-check a default best price's estimates at the previewed best rather than
-      // silently repricing them on every confirmation. All evidence is still read anew.
-      const fresh = await preview({ ...confirmed.request, boundPrice: confirmed.judgement.content.makerPrice });
+      // Re-read every piece of evidence against the confirmed request (whose
+      // entryFloorBp was bound at minting; a 'best' quote re-checks at the fresh best).
+      const fresh = await preview(confirmed.request);
       const at = now();
       if (at >= confirmed.expiresAt || at >= fresh.readAt + EVIDENCE_TTL_MS) {
         return refuseWithNewPreview(reply, 'preview-expired', 'the preview expired while its evidence was re-read; confirm the new one',

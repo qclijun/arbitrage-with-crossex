@@ -7,3 +7,7 @@
 验证：新增七项 HTTP 回归通过；完整 yarn verify 通过，后端 3962 通过、8 跳过，前端 2650 通过。生产构建通过。完整证据：/tmp/funding-confirmation-verify.log、/tmp/funding-confirmation-build.log；相关回归见同前缀 guards.log、web.log。
 
 已在 dev 提交 8eb434d，仅含本次七个文件，未推送；未重启生产服务，未真实下单。其他 Funding 改动保留，无调试日志。
+
+## 2026-11-19 更新（b677938）
+
+「提交沿用预览的 maker 价格」只对 typed（fixed）价格成立。best 报价的 maker 价是预估：engine 挂单本来就用实时最优价（`src/engine/entry-spread.ts` `makerIntentPrice`），所以确认时按新的最优价重新校验，`orderTerms` 比较时也不再包含 best 的 makerPrice。旧的 `boundPrice` 在盘口有利地穿过预览价时会误报 `maker-price-crosses-book` 并拒绝确认，不要再加回来。确认后最优价往不利方向移动不会触发风险提示（估算不含入场价），保护来自生成预览时固定的入场下限，见 `tests/server/funding-confirmation.test.ts`。

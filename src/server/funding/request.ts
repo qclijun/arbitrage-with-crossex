@@ -28,11 +28,8 @@ export interface PreviewRequest {
   quantity: string;
   makerLeg: Side;
   leverage: Record<Side, string>;
-  /** null: rest at the maker leg's own-side best, read now and then bound. */
+  /** null: rest at, and follow, the maker leg's own-side best. */
   makerPrice: string | null;
-  /** Server-only, never parsed from the wire: the best a confirmation re-checks its estimates at,
-   * so a re-read keeps them without turning a blank price into a typed one. */
-  boundPrice?: string | null;
   timeoutSec: number;
   entryFloorBp?: string;
   holdDays: string;
@@ -148,7 +145,7 @@ function orderTerms(content: PreviewContent) {
   const { entrySpreadBp: _entrySpreadBp, entryMedian: _entryMedian, amounts: _amounts, payback: _payback, legs, ...terms } = content;
   const { margin: _shortMargin, ...short } = legs.short;
   const { margin: _longMargin, ...long } = legs.long;
-  return { ...terms, legs: { short, long } };
+  return { ...terms, makerPrice: content.makerPricing === 'best' ? null : content.makerPrice, legs: { short, long } };
 }
 
 export const sameOrderTerms = (a: PreviewContent, b: PreviewContent): boolean =>

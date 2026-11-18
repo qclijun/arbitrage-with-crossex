@@ -5,18 +5,47 @@ import { confirm, fundingWorld, LONG_SYMBOL, SHORT_SYMBOL, type FundingWorld } f
 let w: FundingWorld;
 afterEach(async () => { await w?.app.close(); });
 
-it.each(['long', 'short'] as const)('keeps the previewed best %s maker price when the book moves before acceptance', async (makerLeg) => {
+it.each([
+  { makerLeg: 'long' as const, move: 'across', bid: 2499.7, ask: 2499.9, expectedBest: '2499.7' },
+  { makerLeg: 'short' as const, move: 'across', bid: 2502.1, ask: 2502.3, expectedBest: '2502.3' },
+  { makerLeg: 'long' as const, move: 'away', bid: 2500.0, ask: 2500.2, expectedBest: '2500' },
+  { makerLeg: 'short' as const, move: 'away', bid: 2501.7, ask: 2501.9, expectedBest: '2501.9' },
+])('re-checks a best $makerLeg maker preview at the fresh best when the book moves $move before acceptance', async ({
+  makerLeg, bid, ask, expectedBest,
+}) => {
   w = fundingWorld();
   const preview = await w.preview({ makerLeg });
-  const price = preview.body.data.content.makerPrice;
   const symbol = makerLeg === 'long' ? LONG_SYMBOL : SHORT_SYMBOL;
-  const mid = makerLeg === 'long' ? 2500.1 : 2502.1;
-  w.state.books[symbol] = { book: { bids: [[mid - 0.1, 10]], asks: [[mid + 0.1, 10]], ts: 0 }, failure: null };
+  w.state.books[symbol] = { book: { bids: [[bid, 10]], asks: [[ask, 10]], ts: 0 }, failure: null };
   const res = await w.accept(confirm(preview));
   expect(res.body.error?.label ?? res.status).toBe(202);
-  expect(w.store.getPair('fi-intent-001')).toMatchObject({ limitPrice: price, pricePolicy: 'best', targetQty: '0.15' });
+  expect(w.store.getPair('fi-intent-001')).toMatchObject({ limitPrice: expectedBest, pricePolicy: 'best', targetQty: '0.15' });
   expect(res.body.data.content).toEqual(preview.body.data.content);
   expect(w.reads.calls).toBe(2);
+  expect(w.venue.createCalls).toEqual([]);
+});
+
+// Guard, not a regression test for the fresh-best re-check: a typed price never follows the book.
+it.each([
+  { makerLeg: 'long' as const, makerPrice: '2499.9', bid: 2499.7, ask: 2499.9 },
+  { makerLeg: 'short' as const, makerPrice: '2502.1', bid: 2502.1, ask: 2502.3 },
+])('still refuses a fixed $makerLeg maker confirmation when the fresh book crosses the typed price', async ({
+  makerLeg, makerPrice, bid, ask,
+}) => {
+  w = fundingWorld();
+  const preview = await w.preview({ makerLeg, makerPrice });
+  expect(preview.body.data.content.makerPricing).toBe('fixed');
+  const symbol = makerLeg === 'long' ? LONG_SYMBOL : SHORT_SYMBOL;
+  w.state.books[symbol] = { book: { bids: [[bid, 10]], asks: [[ask, 10]], ts: 0 }, failure: null };
+  const res = await w.accept(confirm(preview));
+  expect(res.status).toBe(409);
+  expect(res.body.error.label).toBe('admission-refused');
+  expect(res.body.preview.previewId).toBeNull();
+  expect(res.body.preview.blockers).toContainEqual({
+    code: 'scenario-unknown',
+    message: `${makerLeg}:open:maker-price-crosses-book`,
+  });
+  expect(w.store.listPairs()).toEqual([]);
   expect(w.venue.createCalls).toEqual([]);
 });
 
@@ -67,4 +96,18 @@ it('still requires confirmation when fresh costs turn the holding scenario negat
   expect(res.body.error.label).toBe('preview-changed');
   expect(res.body.preview.content.warnings).toContain('scenario-not-positive');
   expect(w.store.listPairs()).toEqual([]);
+});
+
+// Estimates (warnings included) ignore the entry price, so the confirmed floor is what pauses a worse best.
+it('accepts a best maker quote that moved against the entry but keeps the confirmed floor', async () => {
+  w = fundingWorld();
+  const preview = await w.preview();
+  expect(preview.body.data.content.makerPricing).toBe('best');
+  w.state.books[LONG_SYMBOL] = { book: { bids: [[2540, 10]], asks: [[2540.2, 10]], ts: 0 }, failure: null };
+  const res = await w.accept(confirm(preview));
+  expect(res.body.error?.label ?? res.status).toBe(202);
+  expect(w.store.getPair('fi-intent-001')).toMatchObject({
+    limitPrice: '2540', pricePolicy: 'best', entryFloorBp: preview.body.data.content.entryFloorBp,
+  });
+  expect(w.venue.createCalls).toEqual([]);
 });
