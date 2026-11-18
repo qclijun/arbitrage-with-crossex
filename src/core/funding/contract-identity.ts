@@ -12,7 +12,12 @@ export interface NativeFundingContract {
   listing: FundingHistoryLeg['listing']; evidence: string;
 }
 export interface FundingMappingRejection { symbol: string; reason: string; }
-export interface FundingContractDiscovery { listings: FundingContractListing[]; rejected: FundingMappingRejection[]; }
+export interface FundingContractFailure { at: number; detail: string; }
+export interface FundingContractDiscovery {
+  listings: FundingContractListing[];
+  rejected: FundingMappingRejection[];
+  failures?: Record<string, FundingContractFailure>;
+}
 const GATE_SPEC = 'https://www.gate.com/docs/developers/apiv4/en/crossex/#query-symbol-information';
 
 export function mapFundingContracts(rules: FundingRuleSymbol[], native: NativeFundingContract[]): FundingContractDiscovery {

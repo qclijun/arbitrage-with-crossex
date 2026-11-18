@@ -58,23 +58,25 @@ code allowed to mutate state or call venue-mutating endpoints.
   defaults and validation, so a change to deal-creation defaults must also update it.
   The older `POST /deals` still sets leverage itself — a known exception.
   The opportunities page ranks from memory only (`GET /api/funding/opportunities`,
-  `server/funding/board.ts`): the published history cache and
-  `core/funding/market.ts`, both filled by background pollers
-  (`server/funding/services.ts`), so a browser request never reaches a venue.
+  `limit` 1..200, `compare` for compare window; `server/funding/board.ts`): the
+  published history cache and `core/funding/market.ts`, both filled by background
+  pollers (`server/funding/services.ts`), so a browser request never reaches a venue.
   Only `FUNDING_ASSETS` (`core/coins.ts`, ETH, BTC, SOL, XRP and DOGE) are collected, ranked
   and listed, to stay inside venue rate limits. Funding opens may trade every
   `FUNDING_ASSETS` coin (board `coin-unsupported`, preview `unit-unsupported`), close it with reduce-only `POST /api/deals` legs and get its Telegram alerts (a bot refusing those coins still gets the `SUPPORTED_COINS` ones); Boros and opening deals keep `SUPPORTED_COINS`. The refresher reads a leg only
   when a settlement is due since its last read (`legDue`, by its cadence and
-  its venue feed's next settlement time) or that read failed; otherwise it
-  carries the read to the new hour's cutoff (`CachedHistoryLeg.carried`), and a
-  round with nothing due keeps the published snapshot. A round that moves the
+  its venue feed's next settlement time) or that read failed; otherwise its
+  append-only `LegRecords` (`core/funding/history-records.ts`) already cover the
+  new hour's cutoff without a request, and a round with nothing due keeps the
+  published snapshot. A round that moves the
   cutoff, or whose fresh reads replace restored ones, publishes once its due reads
   land; a newly read leg publishes once its 30 days land; and every round publishes
   again after staged backfill. A venue whose instrument read fails keeps its last
-  read's listings, so its legs stay in the snapshot; a leg never listed since boot
-  (`native-source-failed`) keeps its restored records unread, and a round with the
-  whole catalog still cold fails rather than publish over them. A market poll that
-  lists a leg the refresher has not tried starts a round at once.
+  read's listings and records `contracts.failures[venue]`, so its legs stay in the
+  snapshot; a leg never listed since boot (`native-source-failed`) keeps its
+  restored records unread via `retainedLegs`, and a round with the whole catalog
+  still cold fails rather than publish over them. A market poll that lists a leg
+  the refresher has not tried starts a round at once.
   The history refresher also saves each round to `data/funding-history.sqlite`
   (`server/funding/history-store.ts`): a rebuildable cache outside the ledger's
   version, migrations and backups. A restart shows it at once as `restored` reads,

@@ -4,7 +4,7 @@
  * shows. Pure. Execution limits are listed per row and never touch rank or
  * eligibility; costs are not here (tickets 11/13 wire them through a preview).
  */
-import type { FundingMappingRejection } from '../../core/funding/contract-identity';
+import type { FundingContractFailure, FundingMappingRejection } from '../../core/funding/contract-identity';
 import { FUNDING_ASSETS } from '../../core/coins';
 import { divideRounded, HISTORY_DAYS, parseDecimal, scale, type HistoryDays, type LegHistoryResult, type ReadableDays } from '../../core/funding/history';
 import { legKey, type FundingHistoryCache, type HistoryCacheView } from '../../core/funding/history-cache';
@@ -119,7 +119,8 @@ export interface FundingBoard extends Omit<RankingPage, 'rows' | 'fingerprint' |
   /** Record-table health across the published snapshot, for the status chips. */
   recordDiagnostics: BoardRecordDiagnostics;
   contracts: { state: FundingMarketView['contracts']['state']; at: number | null; lastAttempt: { at: number; ok: boolean } | null;
-    count: number; unpaired: UnpairedContract[]; rejected?: FundingMappingRejection[] };
+    count: number; unpaired: UnpairedContract[]; rejected?: FundingMappingRejection[];
+    failures?: Record<string, FundingContractFailure> };
   feeds: MarketFeedStatus[];
   /** The new-open switch (ticket 19); null without an engine. Observation never opens anything. */
   admission: AdmissionState | null;
@@ -242,6 +243,7 @@ export function buildFundingBoard(input: {
       lastAttempt: contracts.state === 'unwired' ? null : contracts.lastAttempt,
       count: listings.length,
       rejected: contracts.state === 'ready' ? contracts.rejected ?? [] : [],
+      ...(contracts.state === 'ready' && contracts.failures ? { failures: contracts.failures } : {}),
       unpaired,
     },
     feeds: market.feeds,

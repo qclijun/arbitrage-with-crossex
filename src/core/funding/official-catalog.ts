@@ -1,16 +1,18 @@
 /** Production discovery shares one native/identity snapshot with legOf and history. */
-import { mapFundingContracts, type FundingRuleSymbol, type NativeFundingContract } from './contract-identity';
+import { mapFundingContracts, type FundingContractFailure, type FundingRuleSymbol, type NativeFundingContract } from './contract-identity';
+import { safeHistoryErrorDetail } from './history-collection';
 import { createOfficialPublicReader, type PublicRead } from './official-public';
 import { OFFICIAL_INSTRUMENT_VENUES, readOfficialInstruments } from './official-instruments';
 import type { FundingHistoryLeg, FundingRuleSegment } from './history';
 
-export function createOfficialFundingCatalog(opts: { rules: () => Promise<FundingRuleSymbol[]>; read?: PublicRead }) {
+export function createOfficialFundingCatalog(opts: { rules: () => Promise<FundingRuleSymbol[]>; read?: PublicRead; now?: () => number }) {
   const read = opts.read ?? createOfficialPublicReader();
   let native: NativeFundingContract[] = [];
   // Each venue's last successful read: a failed read (often the shared public quota, busy with a
   // history round) is not a delisting, so it neither drops the venue's listings (the refresher would
   // drop their history legs with them) nor fails that round's legs. CrossEx rules still gate liveness.
   const lastRead = new Map<string, NativeFundingContract[]>();
+  const lastFailure = new Map<string, FundingContractFailure>();
   return {
     async contracts() {
       const rules = await opts.rules();
@@ -18,7 +20,13 @@ export function createOfficialFundingCatalog(opts: { rules: () => Promise<Fundin
       const venues = [...new Set(rules.filter((r) => r.businessType === 'FUTURE' && r.state === 'live'
         && (r.delistTime === '0' || r.delistTime == null)).map((r) => r.exchangeType))];
       const results = await Promise.allSettled(venues.map((venue) => readOfficialInstruments(venue, read)));
-      results.forEach((r, i) => { if (r.status === 'fulfilled') lastRead.set(venues[i]!, r.value); });
+      results.forEach((r, i) => {
+        const venue = venues[i]!;
+        if (r.status === 'fulfilled') lastRead.set(venue, r.value);
+        else if (OFFICIAL_INSTRUMENT_VENUES.includes(venue)) {
+          lastFailure.set(venue, { at: (opts.now ?? Date.now)(), detail: safeHistoryErrorDetail(r.reason) });
+        }
+      });
       native = venues.flatMap((venue) => lastRead.get(venue) ?? []);
       const discovery = mapFundingContracts(rules, native);
       for (const rejection of discovery.rejected) {
@@ -28,7 +36,7 @@ export function createOfficialFundingCatalog(opts: { rules: () => Promise<Fundin
           rejection.reason = OFFICIAL_INSTRUMENT_VENUES.includes(venue!) ? 'native-source-failed' : 'native-source-unwired';
         }
       }
-      return discovery;
+      return lastFailure.size ? { ...discovery, failures: Object.fromEntries(lastFailure) } : discovery;
     },
     historyContext(venue: string, contractId: string): { listing: FundingHistoryLeg['listing']; rules: FundingRuleSegment[] } | null {
       const hits = (lastRead.get(venue) ?? []).filter((n) => n.contractId === contractId && n.live);

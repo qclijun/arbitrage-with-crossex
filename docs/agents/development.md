@@ -5,8 +5,8 @@
 Use Node.js 22.13 or newer and Yarn 1.22.22. The root and `web/` are separate packages; install both with `yarn install --frozen-lockfile` and `yarn --cwd web install --frozen-lockfile`.
 
 - `yarn dev` runs the server and Vite development server together; `yarn start` builds the web app and starts the server; `yarn stop` stops the server (and, under `yarn dev`, the Vite dev server too).
-- `yarn typecheck` checks server and shared TypeScript. `yarn test` runs unit and server tests; `yarn test:web` runs UI tests.
-- `yarn verify` runs typechecking and offline tests. Run `yarn --cwd web build` to validate the production web bundle, as CI does.
+- `yarn verify:fast` runs server/shared typechecking and the whole-tree token-budget check in a couple of seconds. `yarn typecheck` checks server and shared TypeScript; `yarn test` runs all unit and server tests; `yarn test:web` runs all UI tests.
+- `yarn verify` runs full typechecking, token-budget checks, and all backend + UI offline tests. Run `yarn --cwd web build` to validate the production web bundle, as CI does.
 - `yarn sim:funding` runs the offline funding-history capacity simulation (ticket 08): 20 coins × 7 fake venues through one simulated day, writes `.scratch/funding-history-records/capacity-<day>.md`, and fails on any request-cap, deadline or read-priority violation. About a minute; not part of `yarn verify`.
 
 ### Restarting the running terminal
@@ -26,17 +26,26 @@ shows a misleading process name (`MainThread`) — do not hunt for a node proces
 name. Output appends to `data/server.log`. `yarn stop` is the portable way down;
 it also tears down a `yarn dev` tree.
 
-Tests are Vitest projects defined in `vitest.config.ts` (`unit`, `server`, `sim`; the web
-package is separate). Target one file or one test:
+### On-demand verification tiers
 
-```bash
-yarn vitest run --project unit tests/unit/engine-decide.test.ts
-yarn vitest run --project unit -t "never over-hedges"
-yarn test:web -- -t "unhedged banner"
-python3 -m unittest discover -s tests/monitor -v      # risk monitor
-python3 -m unittest discover -s tests/screening -v    # opportunity screening
-python3 -m unittest discover -s tests/latency -v      # engine latency/exposure report
-```
+Tests are Vitest projects defined in `vitest.config.ts` (`unit`, `server`, `sim`; the web
+package is separate). Match verification scope to the change rather than running the full
+suite on every edit:
+
+1. **Tier 1 — Inner loop (single module, ~3–5 s):** run `yarn verify:fast` plus the target test files (or `vitest related`):
+   ```bash
+   yarn verify:fast && yarn vitest run --project unit --project server tests/unit/engine-decide.test.ts
+   yarn vitest related src/core/funding/market.ts --run
+   yarn vitest run --project unit -t "never over-hedges"
+   ```
+   Run `yarn --cwd web typecheck && yarn test:web -- <file>` (or `-t "<pattern>"`) only when `web/` or shared API types consumed by `web/` change.
+2. **Tier 2 — Subsystem pre-commit (~10 s):** run `yarn verify:fast` plus the subsystem's test glob (e.g. `yarn vitest run tests/unit/funding* tests/server/funding*`). For Python tools under `scripts/`, run the relevant unittest suite:
+   ```bash
+   python3 -m unittest discover -s tests/monitor -v      # risk monitor
+   python3 -m unittest discover -s tests/screening -v    # opportunity screening
+   python3 -m unittest discover -s tests/latency -v      # engine latency/exposure report
+   ```
+3. **Tier 3 — Full verification (cross-cutting / release):** run `yarn verify` and `yarn --cwd web build` when changing shared infrastructure/contracts across backend and UI, or before a release/PR merge.
 
 There is no formatter or linter script. Match the surrounding style.
 

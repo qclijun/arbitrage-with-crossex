@@ -55,6 +55,7 @@ it('isolates a failed venue and never accepts a truncated or cyclic native catal
   const result = await catalog.contracts();
   expect(result.listings.map((l) => l.venue)).toEqual(['OKX']);
   expect(result.rejected).toEqual([{ symbol: 'BYBIT_FUTURE_BTC_USDT', reason: 'native-source-failed' }]);
+  expect(result.failures).toMatchObject({ BYBIT: { at: expect.any(Number), detail: expect.stringContaining('empty-instrument-response') } });
   expect(catalog.historyContext('BYBIT', 'BTCUSDT')).toBeNull();
 });
 
@@ -69,5 +70,6 @@ it('keeps a venue\'s last read when a later read fails, so its listings (and the
   const result = await catalog.contracts();
   expect(result.listings.map((l) => l.contractId)).toEqual(['BTC-USDT-SWAP']);
   expect(result.rejected).toEqual([]);
+  expect(result.failures).toMatchObject({ OKX: { at: expect.any(Number), detail: expect.stringContaining('official-http-500') } });
   expect(catalog.historyContext('OKX', 'BTC-USDT-SWAP')).toMatchObject({ listing: { at: 1_600_000_000_000 }, rules: [] });
 });
