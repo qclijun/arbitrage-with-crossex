@@ -9,7 +9,7 @@ export function hlBackfillWorld() {
   vi.useFakeTimers({ now: T + 60_000 });
   vi.spyOn(FUNDING_FEEDS, 'HYPERLIQUID').mockResolvedValue([]);
   const calls: Array<{ coin: string; start: number; end: number; cursor: string | null }> = [];
-  const control = { failure: null as 'timeout' | 'rate-limited' | null, failBefore: Infinity, revised: false, reviseBefore: -Infinity, allowBeforeFailure: 0,
+  const control = { coins: ['BTC', 'ETH'], failure: null as 'timeout' | 'rate-limited' | null, failBefore: Infinity, revised: false, reviseBefore: -Infinity, allowBeforeFailure: 0,
     /** A page whose rows the adapter refuses after the read, like Lighter's shifted rows. */
     corrupt: null as ((range: { start: number; end: number }) => boolean) | null };
   const source: FundingHistorySource = {
@@ -34,7 +34,7 @@ export function hlBackfillWorld() {
       return page;
     },
   };
-  const services = createFundingServices({ sources: [source], contracts: async () => ['BTC', 'ETH'].map((coin) => ({
+  const services = createFundingServices({ sources: [source], contracts: async () => control.coins.map((coin) => ({
     venue: 'HYPERLIQUID', contractId: coin, symbol: `HYPERLIQUID_FUTURE_${coin}_USDC`, underlying: null, rateBasis: null,
   })) });
   const result = (coin: string, days: 7 | 30 | 90 | 180 | 365) => {

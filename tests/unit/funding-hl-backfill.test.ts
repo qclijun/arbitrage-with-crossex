@@ -142,3 +142,21 @@ it('publishes a new hour as soon as its due reads land, before the round spends 
   await run(w.services);
   expect(published).toMatchObject([{ cutoff, report: false, fresh7d: true }, { cutoff, report: true, fresh7d: true }]);
 });
+
+it('publishes a newly listed leg once its 30d lands, before backfilling its year', async () => {
+  const w = hlBackfillWorld();
+  for (let i = 0; i < 6; i += 1) await run(w.services);
+  w.control.coins = ['BTC', 'ETH', 'SOL'];
+  const cache = w.services.funding.history;
+  const publish = cache.publish.bind(cache);
+  const published: Array<{ report: boolean; sol30: string | undefined; sol365: string | undefined }> = [];
+  vi.spyOn(cache, 'publish').mockImplementation((snapshot, report) => {
+    publish(snapshot, report);
+    if (snapshot) published.push({ report: report !== undefined, sol30: w.result('SOL', 30)?.coverage, sol365: w.result('SOL', 365)?.coverage });
+  });
+  // Same hour, so only the newly listed leg can publish early.
+  await run(w.services);
+  expect(published[0]).toMatchObject({ report: false, sol30: 'complete' });
+  expect(published[0]!.sol365).not.toBe('complete');
+  expect(published.at(-1)).toMatchObject({ report: true });
+});

@@ -7,20 +7,23 @@ import { decimalSign, ESTIMATE_TIP, inferredWindow, RANKING_TIP, reasonText, REC
 /** The ranked window of a row by length; the trailing day is `row.recent`, not a ranked window. */
 const windowOf = (row: BoardRow, days: number): BoardWindow | undefined => row.windows.find((w) => w.days === days);
 
+/** The reasons a window is not eligible, as one tooltip line. */
+const reasonsTip = (w: BoardWindow | undefined, underlying: string) => w?.reasons.map((code) => reasonText(code, underlying)).join('; ') || undefined;
+
 /** A window's figure; only an eligible one is coloured, so stale evidence never reads as a live ranking. */
-function Rate({ w }: { w: BoardWindow | undefined }) {
+function Rate({ w, underlying }: { w: BoardWindow | undefined; underlying: string }) {
   const { text, known, observed } = windowValue(w);
   const sign = decimalSign(w?.netAnnualized);
   const tone = !known ? 'text-warning' : !w?.eligible ? 'text-ink-500' : sign === 1 ? 'text-grass' : sign === -1 ? 'text-guava' : 'text-ink-300';
-  return <span className={`num ${tone}`}>{text}{observed && <span className="block text-[10px] text-warning">Observed{w?.observed?.fresh ? '' : ' · stale'}</span>}</span>;
+  return <span title={reasonsTip(w, underlying)} className={`num ${tone}`}>{text}{observed && <span className="block text-[10px] text-warning">Observed{w?.observed?.fresh ? '' : ' · stale'}</span>}</span>;
 }
 
 function Status({ row, days }: { row: BoardRow; days: number }) {
-  const selected = row.windows.find((w) => w.days === days);
+  const selected = windowOf(row, days);
   const label = row.rank !== null ? `Ranked${inferredWindow(selected) ? ' · inferred' : ''}` : windowStatus(selected);
   return (
     <span className="flex flex-col gap-0.5 text-[11px]">
-      <span title={selected?.reasons.map((code) => reasonText(code, row.underlying)).join('; ')} className={row.rank !== null ? 'text-ink-300' : 'text-warning'}>{label}</span>
+      <span title={reasonsTip(selected, row.underlying)} className={row.rank !== null ? 'text-ink-300' : 'text-warning'}>{label}</span>
       {row.executionBlockers.length > 0 && <span className="text-ink-400">Observe only</span>}
       {row.current?.reversed && <span className="text-warning">Current reversed</span>}
     </span>
@@ -67,9 +70,9 @@ export function CandidateTable({ board, pinned, selectedId, onSelect }: { board:
                 </span>
               </button>
             </td>
-            <td className="px-2.5 py-1.5 text-right"><Rate w={windowOf(row, board.days)} /></td>
-            {compare && <td className="px-2.5 py-1.5 text-right"><Rate w={windowOf(row, board.compareDays)} /></td>}
-            <td className="px-2.5 py-1.5 text-right"><Rate w={row.recent} /></td>
+            <td className="px-2.5 py-1.5 text-right"><Rate w={windowOf(row, board.days)} underlying={row.underlying} /></td>
+            {compare && <td className="px-2.5 py-1.5 text-right"><Rate w={windowOf(row, board.compareDays)} underlying={row.underlying} /></td>}
+            <td className="px-2.5 py-1.5 text-right"><Rate w={row.recent} underlying={row.underlying} /></td>
             <td className="px-2.5 py-1.5"><Status row={row} days={board.days} /></td>
           </tr>
         ))}

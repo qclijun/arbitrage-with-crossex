@@ -24,6 +24,17 @@ function refresher(cache: FundingHistoryCache, opts: { budget?: { venueRequests:
   return { lighter, refresher: createFundingHistoryRefresher({ cache, sources, legs: async () => [key], inferCadence: true, budget: opts.budget,
     ...(opts.persist ? { persist: (snapshot) => opts.persist!(captureHistory(snapshot)) } : {}) }) };
 }
+/** A history file holding one full Lighter year, as a previous run would leave it. */
+async function seededFile(): Promise<string> {
+  const file = path.join(dir, 'funding-history.sqlite');
+  const store = openFundingHistoryStore(file);
+  await store.load();
+  let saved: PersistedHistory | null = null;
+  await run(refresher(new FundingHistoryCache(), { persist: (state) => { saved = state; } }).refresher);
+  await store.save(saved!);
+  store.close();
+  return file;
+}
 const window = (cache: FundingHistoryCache, days: 30 | 365) => cache.evaluate({ underlying: 'ETH', short: key, long: key, days }, Date.now())!;
 
 it('shows a budget-cut Lighter backfill after a restart as restored, then confirms it and finishes the year', async () => {
@@ -81,13 +92,7 @@ it('after a normal restart, one incremental read makes the whole saved year fres
 it('retains restored Lighter history when boot instrument discovery fails, then refreshes immediately on recovery', async () => {
   vi.spyOn(FUNDING_FEEDS, 'BINANCE').mockResolvedValue([]);
   vi.spyOn(FUNDING_FEEDS, 'LIGHTER').mockResolvedValue([]);
-  const file = path.join(dir, 'funding-history.sqlite');
-  const seedStore = openFundingHistoryStore(file);
-  await seedStore.load();
-  let saved: PersistedHistory | null = null;
-  await run(refresher(new FundingHistoryCache(), { persist: (state) => { saved = state; } }).refresher);
-  await seedStore.save(saved!);
-  seedStore.close();
+  const file = await seededFile();
 
   const lighter = lighterHistory(CUTOFF);
   const binance = stubSource('BINANCE');
@@ -117,6 +122,36 @@ it('retains restored Lighter history when boot instrument discovery fails, then 
 
   // Next 60s market poll recovers Lighter's catalog and immediately triggers the incremental refresh.
   lighterCatalogReady = true;
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(lighter.requests.filter((r) => r.includes('fundings'))).toHaveLength(1);
+  expect(window(services.funding.history, 365)).toMatchObject({ coverage: 'complete', historyEligible: true, short: { total: '0.02336' } });
+  services.stop();
+  store.close();
+});
+
+it('keeps restored history through repeated whole-catalog failures, then refreshes once the catalog reads', async () => {
+  vi.spyOn(FUNDING_FEEDS, 'LIGHTER').mockResolvedValue([]);
+  const file = await seededFile();
+  const lighter = lighterHistory(CUTOFF);
+  const sources = createOfficialHistorySources({ read: lighter.read, now: Date.now, context: () => ({ listing: lighterListing, rules: [] }) })
+    .filter((s) => s.venue === 'LIGHTER');
+  let catalogUp = false;
+  const store = openFundingHistoryStore(file);
+  const services = createFundingServices({
+    persistence: store,
+    sources,
+    contracts: async () => {
+      if (!catalogUp) throw new Error('catalog down');
+      return { listings: [lighterFundingListing('ETH')], rejected: [] };
+    },
+  });
+  services.start();
+  // Boot and three more 60s polls with the whole catalog down: no history round may publish over the restored year.
+  await vi.advanceTimersByTimeAsync(10_000 + 3 * 60_000);
+  expect(lighter.requests.filter((r) => r.includes('fundings'))).toHaveLength(0);
+  expect(window(services.funding.history, 365)).toMatchObject({ coverage: 'complete', historyEligible: false, short: { restored: true } });
+
+  catalogUp = true;
   await vi.advanceTimersByTimeAsync(60_000);
   expect(lighter.requests.filter((r) => r.includes('fundings'))).toHaveLength(1);
   expect(window(services.funding.history, 365)).toMatchObject({ coverage: 'complete', historyEligible: true, short: { total: '0.02336' } });

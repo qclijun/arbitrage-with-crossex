@@ -13,3 +13,10 @@ it('reads the trailing day in its own column, never merged into a ranked window'
   expect(row).toHaveTextContent('43.80%');
   expect(row).toHaveTextContent('-2.00%');
 });
+
+it('names why the trailing day has no figure, like a ranked window does', () => {
+  const board = fundingBoard();
+  board.rows[0].recent = boardWindow(1, null, { reasons: ['history-leg-missing'] });
+  render(<CandidateTable board={board} selectedId={null} onSelect={() => {}} />);
+  expect(screen.getAllByRole('row')[1].querySelector('[title="no history for this leg"]')).not.toBeNull();
+});
