@@ -4,7 +4,7 @@ import { useTabActive } from '../components/TabBar';
 import { canFetch } from './queries';
 import { fetchJson } from './client';
 
-export type { SettlementBoard, SettlementWindow } from '../../../src/server/funding/settlements';
+export { SETTLEMENT_DAYS, type SettlementBoard, type SettlementWindow } from '../../../src/server/funding/settlements';
 export interface SettlementParams { venue: string; asset: string; offset: number; }
 
 export function useFundingSettlements(params: SettlementParams) {

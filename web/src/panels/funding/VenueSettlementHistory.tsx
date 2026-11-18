@@ -1,13 +1,12 @@
 import { ChevronRight } from 'lucide-react';
 import { useState } from 'react';
-import { useFundingSettlements, type SettlementParams, type SettlementWindow } from '../../api/fundingSettlements';
+import { SETTLEMENT_DAYS, useFundingSettlements, type SettlementParams, type SettlementWindow } from '../../api/fundingSettlements';
 import { QueryError } from '../../components/QueryError';
 import { TableSkeleton } from '../../components/Skeleton';
 import { TipLabel } from '../../components/Th';
 import { VenueChip } from '../../components/VenueChip';
 import { fmtTime, toDate } from '../../lib/fmt';
 import { readJson, writeJson } from '../../lib/storage';
-import { HISTORY_DAYS } from '../../../../src/core/funding/history';
 import { count, micro, pct, reasonText, windowLabel } from './labels';
 
 const time = (ms: number) => fmtTime(toDate(ms));
@@ -83,12 +82,12 @@ function SettlementTable() {
         onChange={(event) => setCumulative(event.target.checked)} />Cumulative totals</label>
       {isFetching && !isPending && <span className="text-ink-400">Updating…</span>}
     </div>
-    {isPending && <TableSkeleton rows={3} cols={6} />}
+    {isPending && <TableSkeleton rows={3} cols={SETTLEMENT_DAYS.length + 1} />}
     {isError && <QueryError title="Couldn't load venue settlement history" error={error} />}
     {data && <>
       <div className="max-h-80 overflow-auto"><table aria-label="Venue historical settlements" className="w-full text-[12px]">
         <thead className="sticky top-0 bg-ink-900"><tr><th className="th text-left">Venue / native contract</th>
-          {HISTORY_DAYS.map((days) => <th key={days} className="th whitespace-nowrap text-right">{windowLabel(days)} {cumulative ? 'total' : 'observed APR'}</th>)}
+          {SETTLEMENT_DAYS.map((days) => <th key={days} className="th whitespace-nowrap text-right">{windowLabel(days)} {cumulative ? 'total' : 'observed APR'}</th>)}
         </tr></thead>
         <tbody>{data.rows.map((row) => {
           const cutoff = row.windows.find((window) => window.observed)?.cutoff;

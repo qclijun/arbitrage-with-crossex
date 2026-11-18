@@ -13,7 +13,7 @@ const board = (): SettlementBoard => ({ evaluatedAt: cutoff + 60_000, snapshotId
     symbol: `${venue}_FUTURE_BTC_${venue === 'HYPERLIQUID' ? 'USDC' : 'USDT'}`, assetCode: 'BTC', lastAttempt: { at: cutoff + 60_000, outcome: 'success' },
     diagnostics: { coveredThrough: cutoff - 3_600_000, gaps: venue === 'ASTER' ? 2 : 0, retriedGaps: venue === 'ASTER' ? 1 : 0,
       conflicts: venue === 'OKX' ? 1 : 0, reviewedAt: venue === 'ASTER' ? null : cutoff + 30_000 },
-    windows: [7, 30, 90, 180, 365].map((days) => ({ days: days as 7 | 30 | 90 | 180 | 365, cutoff, coverage: 'unknown', fresh: true, restored: false,
+    windows: [1, 7, 30, 90, 180, 365].map((days) => ({ days: days as 1 | 7 | 30 | 90 | 180 | 365, cutoff, coverage: 'unknown', fresh: true, restored: false,
       total: null, annualized: null, observed: { total: venue === 'HYPERLIQUID' ? '0' : '-0.01', annualized: venue === 'HYPERLIQUID' ? '0' : '-0.12',
         events: 21, firstAt: cutoff - 24 * 3_600_000, lastAt: cutoff }, reasons: ['schedule-unverified'], verifiedAt: cutoff + 60_000 })),
   })),
@@ -31,10 +31,11 @@ it('shows unverified native history values, including zero/negative and OKX long
   const rows = within(table).getAllByRole('row');
   expect(rows).toHaveLength(4);
   expect(rows[1]).toHaveTextContent('ASTER');
-  expect(within(rows[1]).getAllByText('-12.00%')).toHaveLength(5);
-  expect(within(rows[2]).getAllByText('0.00%')).toHaveLength(5);
+  expect(screen.getByRole('columnheader', { name: '24h observed APR' })).toBeInTheDocument();
+  expect(within(rows[1]).getAllByText('-12.00%')).toHaveLength(6);
+  expect(within(rows[2]).getAllByText('0.00%')).toHaveLength(6);
   expect(rows[3]).toHaveTextContent('BTC-USDT-SWAP');
-  expect(within(rows[3]).getAllByText('-12.00%')).toHaveLength(5);
+  expect(within(rows[3]).getAllByText('-12.00%')).toHaveLength(6);
   expect(screen.getByTitle(/completeness is not proven/)).toBeInTheDocument();
   expect(rows[1]).toHaveTextContent('Fresh · Unverified');
   expect(rows[1].querySelectorAll('td')[1]).toHaveAttribute('title', expect.stringContaining('Settlements\t21'));
@@ -45,7 +46,8 @@ it('shows unverified native history values, including zero/negative and OKX long
   expect(rows[3].querySelectorAll('td')[0]).toHaveAttribute('title', expect.stringContaining('Conflicts\t1 conflict'));
   expect(screen.queryByRole('button', { name: /open|preview/i })).not.toBeInTheDocument();
   fireEvent.click(screen.getByLabelText('Cumulative totals'));
-  expect(within(rows[1]).getAllByText('-1.00%')).toHaveLength(5);
+  expect(within(rows[1]).getAllByText('-1.00%')).toHaveLength(6);
+  expect(screen.getByRole('columnheader', { name: '24h total' })).toBeInTheDocument();
   expect(screen.getByRole('columnheader', { name: '365d total' })).toBeInTheDocument();
 });
 
@@ -58,7 +60,7 @@ it('keeps missing data empty and marks old observations stale', async () => {
   const row = within(table).getAllByRole('row')[1];
   expect(row).toHaveTextContent('Not collected');
   expect(row).toHaveTextContent('Stale · Unverified');
-  expect(within(row).getAllByText('-12.00%')).toHaveLength(4);
+  expect(within(row).getAllByText('-12.00%')).toHaveLength(5);
 });
 
 it('removes the completeness marker only from verified windows', async () => {
@@ -71,7 +73,7 @@ it('removes the completeness marker only from verified windows', async () => {
   const rows = within(table).getAllByRole('row');
   expect(rows[1]).toHaveTextContent('Unverified');
   expect(rows[2]).not.toHaveTextContent('Unverified');
-  expect(within(rows[2]).getAllByText('0.00%')).toHaveLength(5);
+  expect(within(rows[2]).getAllByText('0.00%')).toHaveLength(6);
   expect(rows[3]).toHaveTextContent('Unverified');
   expect(screen.queryByRole('button', { name: /open|preview/i })).not.toBeInTheDocument();
 });

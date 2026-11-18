@@ -16,7 +16,7 @@ it.each([
       venue: 'HYPERLIQUID', contractId: 'BTC', symbol: 'HYPERLIQUID_FUTURE_BTC_USDC', assetCode: 'BTC',
       lastAttempt: { at: cutoff + 60_000, outcome: 'error', reason },
       diagnostics: { coveredThrough: cutoff - 3_600_000, gaps: 0, retriedGaps: 0, conflicts: 0, reviewedAt: cutoff },
-      windows: [7, 30, 90, 180, 365].map((days) => ({ days: days as 7 | 30 | 90 | 180 | 365,
+      windows: [1, 7, 30, 90, 180, 365].map((days) => ({ days: days as 1 | 7 | 30 | 90 | 180 | 365,
         cutoff: days === 365 ? oldCutoff : cutoff, coverage: 'complete', fresh: days !== 365, restored: false,
         total: '0.01', annualized: '0.1', observed: null, verifiedAt: (days === 365 ? oldCutoff : cutoff) + 60_000,
         lastAttempt: { at: cutoff + 60_000, outcome: 'error', reason }, reasons: days === 365 ? [reason, 'history-cutoff-behind'] : [],
@@ -28,13 +28,13 @@ it.each([
   const table = await screen.findByRole('table', { name: 'Venue historical settlements' });
   const cells = within(table).getAllByRole('row')[1]!.querySelectorAll('td');
   expect(cells[1]).toHaveTextContent('Fresh');
-  expect(cells[5]).toHaveTextContent('Stale');
-  for (const text of [label, 'Cutoff', 'Verified', 'Last try']) expect(cells[5]).toHaveAttribute('title', expect.stringContaining(text));
-  const window = data.rows[0]!.windows[4]!;
+  expect(cells[6]).toHaveTextContent('Stale');
+  for (const text of [label, 'Cutoff', 'Verified', 'Last try']) expect(cells[6]).toHaveAttribute('title', expect.stringContaining(text));
+  const window = data.rows[0]!.windows[5]!;
   Object.assign(window, { cutoff, verifiedAt: cutoff + 120_000, fresh: true, reasons: [], lastAttempt: { at: cutoff + 120_000, outcome: 'success' } });
   data.rows[0]!.lastAttempt = window.lastAttempt!;
   await client.invalidateQueries({ queryKey: ['funding', 'settlements'] });
-  await waitFor(() => expect(cells[5]).toHaveTextContent('Fresh'));
-  expect(cells[5].getAttribute('title')).not.toContain(label);
-  expect(cells[5]).not.toHaveTextContent('Stale');
+  await waitFor(() => expect(cells[6]).toHaveTextContent('Fresh'));
+  expect(cells[6].getAttribute('title')).not.toContain(label);
+  expect(cells[6]).not.toHaveTextContent('Stale');
 });

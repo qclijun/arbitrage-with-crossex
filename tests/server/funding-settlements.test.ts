@@ -13,7 +13,7 @@ const native = [
   { venue: 'OKX', contractId: 'BTC-USDT-SWAP', symbol: 'OKX_FUTURE_BTC_USDT' },
 ];
 
-it('serves five observed windows for unpaired native products without granting ranking eligibility or fetching', async () => {
+it('serves six observed windows (including 24h) for unpaired native products without granting ranking eligibility or fetching', async () => {
   const legs = native.map((row) => {
     const leg = historyLeg(row.venue, row.contractId, flat('0.0001'));
     leg.rules = [];
@@ -32,8 +32,10 @@ it('serves five observed windows for unpaired native products without granting r
     expect(data.matched).toBe(3);
     expect(data.rows.map((row: any) => row.venue)).toEqual(['ASTER', 'HYPERLIQUID', 'OKX']);
     for (const row of data.rows) {
-      expect(row.windows.map((window: any) => window.days)).toEqual([7, 30, 90, 180, 365]);
-      expect(row.windows[4]).toMatchObject({ coverage: 'unknown', annualized: null,
+      expect(row.windows.map((window: any) => window.days)).toEqual([1, 7, 30, 90, 180, 365]);
+      expect(row.windows[0]).toMatchObject({ days: 1, coverage: 'unknown', annualized: null,
+        observed: { events: 3, total: '0.0003', annualized: '0.1095' } });
+      expect(row.windows[5]).toMatchObject({ coverage: 'unknown', annualized: null,
         observed: { events: 1095, total: '0.1095', annualized: '0.1095' } });
     }
   }

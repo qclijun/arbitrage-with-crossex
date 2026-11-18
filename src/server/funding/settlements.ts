@@ -1,15 +1,17 @@
 /** Read-only venue history, including native contracts that cannot yet form a ranked pair. */
 import { isSupportedCoin } from '../../core/coins';
 import { parseSymbol } from '../../core/numbers';
-import { evaluateFundingLeg, HISTORY_DAYS, snapshotCutoff, type HistoryDays, type LegHistoryResult } from '../../core/funding/history';
+import { evaluateFundingLeg, HISTORY_DAYS, RECENT_DAYS, snapshotCutoff, type LegHistoryResult, type ReadableDays } from '../../core/funding/history';
 import { recordEvidence, legKey, type FundingHistoryCache } from '../../core/funding/history-cache';
 import { readyListings, type FundingMarketView } from '../../core/funding/market';
 import { legDiagnostics, type LegDiagnostics } from './leg-diagnostics';
 
+export const SETTLEMENT_DAYS: readonly ReadableDays[] = [RECENT_DAYS, ...HISTORY_DAYS];
+
 export interface SettlementQuery { underlyings?: string[]; venues?: string[]; offset: number; limit: number; }
 export interface SettlementWindow {
   cadence?: LegHistoryResult['cadence'] | null;
-  days: HistoryDays; cutoff: number | null; coverage: LegHistoryResult['coverage'] | 'unavailable'; fresh: boolean;
+  days: ReadableDays; cutoff: number | null; coverage: LegHistoryResult['coverage'] | 'unavailable'; fresh: boolean;
   /** Saved before the restart and not re-read yet: shown with its original times, never fresh. */
   restored: boolean;
   total: string | null; annualized: string | null; observed: LegHistoryResult['observed']; reasons: string[];
@@ -45,7 +47,7 @@ export function buildSettlementBoard(input: { query: SettlementQuery; history: P
       const cached = snapshot?.legs.get(legKey(row));
       return { venue: row.venue, contractId: row.contractId, symbol: row.symbol!, assetCode: row.assetCode,
         lastAttempt: cached?.leg.lastAttempt ?? null, diagnostics: legDiagnostics(cached),
-        windows: HISTORY_DAYS.map((days) => {
+        windows: SETTLEMENT_DAYS.map((days) => {
           const read = cached && snapshot ? recordEvidence(cached, days, snapshot.cutoff) : null;
           const result = read && read.cutoff <= snapshotCutoff(now) ? evaluateFundingLeg(read.leg, read.cutoff, days, now) : null;
           const lastAttempt = cached?.leg.lastAttempt ?? null;

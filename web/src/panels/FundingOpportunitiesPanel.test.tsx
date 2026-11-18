@@ -99,6 +99,8 @@ describe('FundingOpportunitiesPanel', () => {
     renderWithClient(<FundingOpportunitiesPanel />);
     await screen.findByRole('table', { name: 'Directed funding pairs' });
     expect(urls.at(-1)?.searchParams.get('days')).toBe('30');
+    expect(urls.at(-1)?.searchParams.get('positive')).toBe('1');
+    expect(screen.getByLabelText('Positive spread only')).toBeChecked();
     fireEvent.click(screen.getByRole('radio', { name: '7d' }));
     await waitFor(() => expect(urls.at(-1)?.searchParams.get('days')).toBe('7'));
     fireEvent.change(screen.getByLabelText('Coin'), { target: { value: 'BTC' } });
@@ -107,7 +109,7 @@ describe('FundingOpportunitiesPanel', () => {
     await waitFor(() => {
       const last = new URLSearchParams(urls.at(-1)?.search);
       last.delete('selected');
-      expect(`?${last}`).toBe('?days=7&offset=0&underlying=BTC&venue=OKX&positive=1');
+      expect(`?${last}`).toBe('?days=7&offset=0&underlying=BTC&venue=OKX');
     });
     fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
     await waitFor(() => expect(urls.at(-1)?.searchParams.get('offset')).toBe('50'));

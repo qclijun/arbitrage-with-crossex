@@ -156,7 +156,7 @@ export function FundingOpportunitiesPanel() {
 }
 
 function Board() {
-  const [params, setParams] = useState<BoardParams>({ days: 30, underlying: null, venue: null, positive: false, offset: 0 });
+  const [params, setParams] = useState<BoardParams>({ days: 30, underlying: null, venue: null, positive: true, offset: 0 });
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [changed, setChanged] = useState(false);
   const { data, isPending, isError, error, isPlaceholderData } = useFundingOpportunities(params, selectedId);
