@@ -8,10 +8,13 @@ export const GATE_HISTORY_DAYS = 180;
 export const GATE_ARCHIVE_API = '/futures/usdt/funding_rate+funding_applies';
 /** Lighter's hourly perp fundings, read by market id. */
 export const LIGHTER_HISTORY_API = '/api/v1/fundings';
+/** Kraken's hourly perp historical funding rates (`relativeFundingRate` is the hourly fraction). */
+export const KRAKEN_HISTORY_API = '/derivatives/api/v4/historicalfundingrates';
 
 /**
  * 07 verified these historical records as settled; other feeds need further proof.
  * Gate and Lighter: .scratch/funding-gate-lighter-history/evidence/.
+ * Kraken: .scratch/funding-usdc-kraken-deribit/evidence/.
  */
 const SETTLED_ENDPOINTS: Record<string, string> = {
   BINANCE: '/fapi/v1/fundingRate',
@@ -21,6 +24,7 @@ const SETTLED_ENDPOINTS: Record<string, string> = {
   HYPERLIQUID: 'info:fundingHistory',
   GATE: GATE_HISTORY_API,
   LIGHTER: LIGHTER_HISTORY_API,
+  KRAKEN: KRAKEN_HISTORY_API,
 };
 
 /** REST's three-month limit is retained; this source also reads official monthly files. */
@@ -67,6 +71,36 @@ function lighterRate(rate: unknown, direction: unknown): string | null {
 /** Unix seconds as milliseconds; a value already in milliseconds is refused. */
 const fromSeconds = (value: unknown): number | null =>
   Number.isSafeInteger(value) && (value as number) >= 0 && (value as number) < 10_000_000_000 ? (value as number) * 1_000 : null;
+
+const KRAKEN_MAX_RELATIVE_RATE = 0.005;
+
+/** Kraken ISO-8601 UTC settlement timestamp on an exact hour. */
+export function krakenTimestamp(value: unknown): number | null {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(value)) return null;
+  const ms = Date.parse(value);
+  if (!Number.isSafeInteger(ms) || ms < 0 || ms % 3_600_000 !== 0) return null;
+  return new Date(ms).toISOString().slice(0, 19) === value.slice(0, 19) ? ms : null;
+}
+
+function numberToDecimal(value: number): string {
+  if (value === 0) return '0';
+  const match = /^(-?)(\d)(?:\.(\d+))?e([+-]\d+)$/.exec(String(value));
+  if (!match) return String(value);
+  const digits = match[2]! + (match[3] ?? '');
+  const point = 1 + Number(match[4]);
+  if (point <= 0) return `${match[1]}0.${'0'.repeat(-point)}${digits}`;
+  if (point >= digits.length) return `${match[1]}${digits}${'0'.repeat(point - digits.length)}`;
+  return `${match[1]}${digits.slice(0, point)}.${digits.slice(point)}`;
+}
+
+/**
+ * Kraken's `relativeFundingRate`: hourly fraction within its documented
+ * [-0.5%, +0.5%] cap. Never reads the absolute USD `fundingRate` field.
+ */
+export function krakenRate(value: unknown): string | null {
+  if (typeof value !== 'number' || !Number.isFinite(value) || Math.abs(value) > KRAKEN_MAX_RELATIVE_RATE) return null;
+  return numberToDecimal(value);
+}
 
 /** Parse official final rates independently of the caller's pagination, listing and cadence checks. */
 export function normalizeOfficialSettlement(
@@ -120,6 +154,12 @@ export function normalizeOfficialSettlement(
       contract = raw.contract;
       time = fromSeconds(raw.t);
       rate = raw.r;
+      break;
+    case 'KRAKEN':
+      // Per-symbol endpoint: the source tags each row with the requested symbol.
+      contract = raw.symbol;
+      time = krakenTimestamp(raw.timestamp);
+      rate = krakenRate(raw.relativeFundingRate);
       break;
     default:
       return null;

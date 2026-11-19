@@ -9,7 +9,7 @@ beforeEach(() => { vi.useFakeTimers({ now: START }); });
 afterEach(() => { vi.useRealTimers(); });
 
 describe('funding history capacity', () => {
-  it('runs a cold six hours of three coins across seven venues inside every round\'s caps', async () => {
+  it('runs a cold six hours of three coins across eight venues inside every round\'s caps', async () => {
     const result = await simulate({ coins: ['BTC', 'ETH', 'SOL'], start: START, rounds: SIX_HOURS, sampleEvery: 6 });
     expect(result.violations).toEqual([]);
     expect(result.rounds).toHaveLength(SIX_HOURS);
@@ -22,7 +22,7 @@ describe('funding history capacity', () => {
     }
     // The cold year is proven for every leg well inside the six hours, and nothing is read twice.
     const year = result.legs.filter((leg) => leg.completeAt !== null);
-    expect(year).toHaveLength(21);
+    expect(year).toHaveLength(3 * CAPACITY_VENUES.length);
     expect(result.rounds.flatMap((round) => round.missedIncremental)).toEqual([]);
     // A 365-day pair stays complete and fresh once the cold year is proven, sample after sample.
     const last = Math.max(...year.map((leg) => leg.completeRound!));

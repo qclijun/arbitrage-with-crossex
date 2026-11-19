@@ -17,6 +17,9 @@ const QUOTAS: Record<string, [number, number]> = {
   // (docs.lighter.xyz/developers/reference/rate-limits). History's 3 s spacing
   // stays within 20 of these 30, leaving room for the catalog's order-book reads.
   LIGHTER: [30, 60_000],
+  // Kraken public Futures market data endpoints carry zero authenticated cost;
+  // keep a conservative 60/min guard across catalog, ticker, and history reads.
+  KRAKEN: [60, 60_000],
 };
 const HEADER_NAMES = ['retry-after', 'x-mbx-used-weight', 'x-mbx-used-weight-1m',
   'x-bapi-limit', 'x-bapi-limit-status', 'x-bapi-limit-reset-timestamp'];

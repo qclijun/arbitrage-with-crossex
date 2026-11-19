@@ -1,0 +1,361 @@
+{
+  "capturedAt": "2026-11-19T02:45:23.691802Z",
+  "savedTickerRef": "2026-11-18T22:25:06.334Z",
+  "contracts": {
+    "PF_XBTUSD": {
+      "url": "https://futures.kraken.com/derivatives/api/v4/historicalfundingrates?symbol=PF_XBTUSD",
+      "serverTime": "2026-11-19T02:45:24.843Z",
+      "sha256": "5d2a39532636d0f7cffa58a70de2019f0366dd68558e404080f57d7a3776679a",
+      "bytes": 1013337,
+      "count": 8796,
+      "first": {
+        "timestamp": "2025-11-17T09:00:00Z",
+        "fundingRate": 1.6537626500407565,
+        "relativeFundingRate": 1.7307397222222e-05
+      },
+      "last": {
+        "timestamp": "2026-11-19T02:00:00Z",
+        "fundingRate": 0.4423186881569376,
+        "relativeFundingRate": 7.044741666667e-06
+      },
+      "offHourCount": 0,
+      "gaps": [
+        {
+          "prev": "2025-11-19T04:00:00Z",
+          "next": "2025-11-19T06:00:00Z",
+          "gapHours": 2.0
+        },
+        {
+          "prev": "2025-12-04T08:00:00Z",
+          "next": "2025-12-04T10:00:00Z",
+          "gapHours": 2.0
+        },
+        {
+          "prev": "2026-02-04T11:00:00Z",
+          "next": "2026-02-04T13:00:00Z",
+          "gapHours": 2.0
+        },
+        {
+          "prev": "2026-02-13T17:00:00Z",
+          "next": "2026-02-13T19:00:00Z",
+          "gapHours": 2.0
+        },
+        {
+          "prev": "2026-05-09T05:00:00Z",
+          "next": "2026-05-09T07:00:00Z",
+          "gapHours": 2.0
+        },
+        {
+          "prev": "2026-10-30T02:00:00Z",
+          "next": "2026-10-30T04:00:00Z",
+          "gapHours": 2.0
+        }
+      ],
+      "positiveCount": 6013,
+      "zeroCount": 0,
+      "negativeCount": 2783,
+      "relativeMin": -3.3432529166667e-05,
+      "relativeMax": 6.25878125e-05,
+      "absoluteMin": -2.294884442895,
+      "absoluteMax": 4.869804350484375,
+      "savedTicker20261118T22Z": {
+        "histRow": {
+          "timestamp": "2026-11-18T22:00:00Z",
+          "fundingRate": 0.948548286405354,
+          "relativeFundingRate": 1.5235941666667e-05
+        },
+        "tickerFundingRate": 0.948548286405354,
+        "tickerRelativeFundingRate": 1.5235941666667e-05,
+        "exactMatch": true
+      },
+      "liveTickerCompare": {
+        "lastHistTimestamp": "2026-11-19T02:00:00Z",
+        "lastHistRelative": 7.044741666667e-06,
+        "tickerRelative": 7.044741666667e-06,
+        "tickerRelativePrediction": 1.666366666667e-06,
+        "tickerFundingRatePrediction": 0.10425226454735419
+      }
+    },
+    "PF_ETHUSD": {
+      "url": "https://futures.kraken.com/derivatives/api/v4/historicalfundingrates?symbol=PF_ETHUSD",
+      "serverTime": "2026-11-19T02:45:30.129Z",
+      "sha256": "2690e1c6461b9610162b29ae811af4bc43e146d2c90981285b1ef5f64dc5364c",
+      "bytes": 1013907,
+      "count": 8796,
+      "first": {
+        "timestamp": "2025-11-17T09:00:00Z",
+        "fundingRate": 0.04362418314222258,
+        "relativeFundingRate": 1.3685588888889e-05
+      },
+      "last": {
+        "timestamp": "2026-11-19T02:00:00Z",
+        "fundingRate": 0.02734128732420774,
+        "relativeFundingRate": 1.5385945833333e-05
+      },
+      "offHourCount": 0,
+      "gaps": [
+        {
+          "prev": "2025-11-19T04:00:00Z",
+          "next": "2025-11-19T06:00:00Z",
+          "gapHours": 2.0
+        },
+        {
+          "prev": "2025-12-04T08:00:00Z",
+          "next": "2025-12-04T10:00:00Z",
+          "gapHours": 2.0
+        },
+        {
+          "prev": "2026-02-04T11:00:00Z",
+          "next": "2026-02-04T13:00:00Z",
+          "gapHours": 2.0
+        },
+        {
+          "prev": "2026-02-13T17:00:00Z",
+          "next": "2026-02-13T19:00:00Z",
+          "gapHours": 2.0
+        },
+        {
+          "prev": "2026-05-09T05:00:00Z",
+          "next": "2026-05-09T07:00:00Z",
+          "gapHours": 2.0
+        },
+        {
+          "prev": "2026-10-30T02:00:00Z",
+          "next": "2026-10-30T04:00:00Z",
+          "gapHours": 2.0
+        }
+      ],
+      "positiveCount": 6014,
+      "zeroCount": 0,
+      "negativeCount": 2782,
+      "relativeMin": -6.1400929166667e-05,
+      "relativeMax": 6.5882920833333e-05,
+      "absoluteMin": -0.11983803212466596,
+      "absoluteMax": 0.16609216107924915,
+      "savedTicker20261118T22Z": {
+        "histRow": {
+          "timestamp": "2026-11-18T22:00:00Z",
+          "fundingRate": 0.05713376999129225,
+          "relativeFundingRate": 3.2420554166667e-05
+        },
+        "tickerFundingRate": 0.05713376999129225,
+        "tickerRelativeFundingRate": 3.2420554166667e-05,
+        "exactMatch": true
+      },
+      "liveTickerCompare": {
+        "lastHistTimestamp": "2026-11-19T02:00:00Z",
+        "lastHistRelative": 1.5385945833333e-05,
+        "tickerRelative": 1.5385945833333e-05,
+        "tickerRelativePrediction": 1.0031516666667e-05,
+        "tickerFundingRatePrediction": 0.01773642367283392
+      }
+    },
+    "PF_SOLUSD": {
+      "url": "https://futures.kraken.com/derivatives/api/v4/historicalfundingrates?symbol=PF_SOLUSD",
+      "serverTime": "2026-11-19T02:45:42.244Z",
+      "sha256": "645b86297da1763ad6e920a6742eb0fadac96e73b783300fd4a1e73bd836c689",
+      "bytes": 1018059,
+      "count": 8797,
+      "first": {
+        "timestamp": "2025-11-17T09:00:00Z",
+        "fundingRate": 0.001916371541115293,
+        "relativeFundingRate": 1.3569326388889e-05
+      },
+      "last": {
+        "timestamp": "2026-11-19T02:00:00Z",
+        "fundingRate": 0.000124803182874976,
+        "relativeFundingRate": 1.698695833333e-06
+      },
+      "offHourCount": 0,
+      "gaps": [
+        {
+          "prev": "2025-11-19T04:00:00Z",
+          "next": "2025-11-19T06:00:00Z",
+          "gapHours": 2.0
+        },
+        {
+          "prev": "2025-12-04T08:00:00Z",
+          "next": "2025-12-04T10:00:00Z",
+          "gapHours": 2.0
+        },
+        {
+          "prev": "2026-02-04T11:00:00Z",
+          "next": "2026-02-04T13:00:00Z",
+          "gapHours": 2.0
+        },
+        {
+          "prev": "2026-02-13T17:00:00Z",
+          "next": "2026-02-13T19:00:00Z",
+          "gapHours": 2.0
+        },
+        {
+          "prev": "2026-10-30T02:00:00Z",
+          "next": "2026-10-30T04:00:00Z",
+          "gapHours": 2.0
+        }
+      ],
+      "positiveCount": 4533,
+      "zeroCount": 0,
+      "negativeCount": 4264,
+      "relativeMin": -0.0001230975375,
+      "relativeMax": 0.000271346233333333,
+      "absoluteMin": -0.010925643878041635,
+      "absoluteMax": 0.026030244163666633,
+      "savedTicker20261118T22Z": {
+        "histRow": {
+          "timestamp": "2026-11-18T22:00:00Z",
+          "fundingRate": 0.000415979301666691,
+          "relativeFundingRate": 5.707729166667e-06
+        },
+        "tickerFundingRate": 0.000415979301666691,
+        "tickerRelativeFundingRate": 5.707729166667e-06,
+        "exactMatch": true
+      },
+      "liveTickerCompare": {
+        "lastHistTimestamp": "2026-11-19T02:00:00Z",
+        "lastHistRelative": 1.698695833333e-06,
+        "tickerRelative": 1.698695833333e-06,
+        "tickerRelativePrediction": -5.6948875e-06,
+        "tickerFundingRatePrediction": -0.00041652407175
+      }
+    },
+    "PF_XRPUSD": {
+      "url": "https://futures.kraken.com/derivatives/api/v4/historicalfundingrates?symbol=PF_XRPUSD",
+      "serverTime": "2026-11-19T02:45:51.48Z",
+      "sha256": "86dc922884a55fd2f9dec9dcae6db0b95f798afcd3ba1637961cf9f7f262f1ec",
+      "bytes": 1016400,
+      "count": 8797,
+      "first": {
+        "timestamp": "2025-11-17T09:00:00Z",
+        "fundingRate": 1.2693797758125e-05,
+        "relativeFundingRate": 5.6032125e-06
+      },
+      "last": {
+        "timestamp": "2026-11-19T02:00:00Z",
+        "fundingRate": -1.7398613043875e-05,
+        "relativeFundingRate": -1.8077795833333e-05
+      },
+      "offHourCount": 0,
+      "gaps": [
+        {
+          "prev": "2025-11-19T04:00:00Z",
+          "next": "2025-11-19T06:00:00Z",
+          "gapHours": 2.0
+        },
+        {
+          "prev": "2025-12-04T08:00:00Z",
+          "next": "2025-12-04T10:00:00Z",
+          "gapHours": 2.0
+        },
+        {
+          "prev": "2026-02-04T11:00:00Z",
+          "next": "2026-02-04T13:00:00Z",
+          "gapHours": 2.0
+        },
+        {
+          "prev": "2026-02-13T17:00:00Z",
+          "next": "2026-02-13T19:00:00Z",
+          "gapHours": 2.0
+        },
+        {
+          "prev": "2026-10-30T02:00:00Z",
+          "next": "2026-10-30T04:00:00Z",
+          "gapHours": 2.0
+        }
+      ],
+      "positiveCount": 4418,
+      "zeroCount": 0,
+      "negativeCount": 4379,
+      "relativeMin": -0.0001135957625,
+      "relativeMax": 0.0001080781875,
+      "absoluteMin": -0.000137867176006666,
+      "absoluteMax": 0.000167352922943958,
+      "savedTicker20261118T22Z": {
+        "histRow": {
+          "timestamp": "2026-11-18T22:00:00Z",
+          "fundingRate": -2.24546442125e-06,
+          "relativeFundingRate": -2.324858333333e-06
+        },
+        "tickerFundingRate": -2.24546442125e-06,
+        "tickerRelativeFundingRate": -2.324858333333e-06,
+        "exactMatch": true
+      },
+      "liveTickerCompare": {
+        "lastHistTimestamp": "2026-11-19T02:00:00Z",
+        "lastHistRelative": -1.8077795833333e-05,
+        "tickerRelative": -1.8077795833333e-05,
+        "tickerRelativePrediction": -1.6905641666667e-05,
+        "tickerFundingRatePrediction": -1.6235163918167e-05
+      }
+    },
+    "PF_DOGEUSD": {
+      "url": "https://futures.kraken.com/derivatives/api/v4/historicalfundingrates?symbol=PF_DOGEUSD",
+      "serverTime": "2026-11-19T02:46:02.971Z",
+      "sha256": "d81de0812a8e9ea89899d3325f5bdde22ecf9903d37a7f7066c1e72fdbfea4b8",
+      "bytes": 994553,
+      "count": 8797,
+      "first": {
+        "timestamp": "2025-11-17T09:00:00Z",
+        "fundingRate": 1.72539852112e-06,
+        "relativeFundingRate": 1.0687043055556e-05
+      },
+      "last": {
+        "timestamp": "2026-11-19T02:00:00Z",
+        "fundingRate": -1.711467826e-07,
+        "relativeFundingRate": -2.9189e-06
+      },
+      "offHourCount": 0,
+      "gaps": [
+        {
+          "prev": "2025-11-19T04:00:00Z",
+          "next": "2025-11-19T06:00:00Z",
+          "gapHours": 2.0
+        },
+        {
+          "prev": "2025-12-04T08:00:00Z",
+          "next": "2025-12-04T10:00:00Z",
+          "gapHours": 2.0
+        },
+        {
+          "prev": "2026-02-04T11:00:00Z",
+          "next": "2026-02-04T13:00:00Z",
+          "gapHours": 2.0
+        },
+        {
+          "prev": "2026-02-13T17:00:00Z",
+          "next": "2026-02-13T19:00:00Z",
+          "gapHours": 2.0
+        },
+        {
+          "prev": "2026-10-30T02:00:00Z",
+          "next": "2026-10-30T04:00:00Z",
+          "gapHours": 2.0
+        }
+      ],
+      "positiveCount": 5060,
+      "zeroCount": 0,
+      "negativeCount": 3737,
+      "relativeMin": -0.000274572432795699,
+      "relativeMax": 7.46259875e-05,
+      "absoluteMin": -3.0542339134462e-05,
+      "absoluteMax": 5.952560594567e-06,
+      "savedTicker20261118T22Z": {
+        "histRow": {
+          "timestamp": "2026-11-18T22:00:00Z",
+          "fundingRate": 1.07810518471e-07,
+          "relativeFundingRate": 1.847304166667e-06
+        },
+        "tickerFundingRate": 1.07810518471e-07,
+        "tickerRelativeFundingRate": 1.847304166667e-06,
+        "exactMatch": true
+      },
+      "liveTickerCompare": {
+        "lastHistTimestamp": "2026-11-19T02:00:00Z",
+        "lastHistRelative": -2.9189e-06,
+        "tickerRelative": -2.9189e-06,
+        "tickerRelativePrediction": -1.416875e-05,
+        "tickerFundingRatePrediction": -8.283901375e-07
+      }
+    }
+  }
+}

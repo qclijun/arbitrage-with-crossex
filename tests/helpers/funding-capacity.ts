@@ -1,6 +1,6 @@
 /**
  * Offline capacity simulation for the settled-history collector (ticket 08).
- * Seven fake venues serve real row shapes on their real page caps, spacing and
+ * Eight fake venues serve real row shapes on their real page caps, spacing and
  * mixed 1h/4h/8h cadences; the refresher itself is production code. Rounds run
  * on the fake clock, so one simulated day costs a minute, not a day.
  */
@@ -17,7 +17,7 @@ import {
 } from '../../src/core/funding/history-collector';
 import { legDue } from '../../src/core/funding/history-due';
 import { rangeAt } from '../../src/core/funding/history-records';
-import { GATE_ARCHIVE_API, LIGHTER_HISTORY_API, OKX_ARCHIVE_API } from '../../src/core/funding/history-sources';
+import { GATE_ARCHIVE_API, KRAKEN_HISTORY_API, LIGHTER_HISTORY_API, OKX_ARCHIVE_API } from '../../src/core/funding/history-sources';
 
 export const HOUR = 3_600_000;
 export const DAY = 24 * HOUR;
@@ -49,7 +49,7 @@ const HYPERLIQUID = 'info:fundingHistory';
 const onHour = (key: string, timeKey: string, rateKey: string) => (contractId: string, at: number, rate: string) =>
   ({ [key]: contractId, [timeKey]: at, [rateKey]: rate });
 
-/** The seven production venues: 1h on Hyperliquid and Lighter, 4h on OKX, 8h on the rest. */
+/** The eight production venues: 1h on Hyperliquid, Kraken and Lighter, 4h on OKX, 8h on the rest. */
 export const CAPACITY_VENUES: CapacityVenue[] = [
   { venue: 'BINANCE', api: BINANCE, everyHours: 8, limit: 1_000, row: onHour('symbol', 'fundingTime', 'fundingRate') },
   { venue: 'ASTER', api: ASTER, everyHours: 8, limit: 1_000, row: onHour('symbol', 'fundingTime', 'fundingRate') },
@@ -60,6 +60,9 @@ export const CAPACITY_VENUES: CapacityVenue[] = [
   { venue: 'HYPERLIQUID', api: HYPERLIQUID, everyHours: 1, limit: 500, row: onHour('coin', 'time', 'fundingRate') },
   { venue: 'GATE', api: GATE_ARCHIVE_API, everyHours: 8, limit: 1_000, maxDays: 365,
     row: (id, at, rate) => ({ contract: id, t: at / 1_000, r: rate }) },
+  // Kraken returns its full ~1y hourly history in one unpaginated array (`relativeFundingRate`).
+  { venue: 'KRAKEN', api: KRAKEN_HISTORY_API, everyHours: 1, limit: 10_000,
+    row: (id, at, rate) => ({ symbol: id, timestamp: new Date(at).toISOString(), relativeFundingRate: Number(rate) }) },
   // Lighter reads at most a month per request below its 750-row cap; its rows are an
   // unsigned percent per hour plus a direction.
   { venue: 'LIGHTER', api: LIGHTER_HISTORY_API, everyHours: 1, limit: 750, maxSegmentDays: 30,

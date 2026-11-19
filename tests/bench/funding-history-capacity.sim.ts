@@ -1,5 +1,5 @@
 /**
- * Ticket 08 capacity acceptance, offline: 20 coins × 7 venues through one
+ * Ticket 08 capacity acceptance, offline: 20 coins × 8 venues through one
  * simulated day (144 ten-minute rounds) of the production refresher, on fake
  * venues that page and settle like the real ones. Writes the report the ticket
  * asks for to .scratch/funding-history-records/capacity-<simulated day>.md.
@@ -81,7 +81,7 @@ function render(result: CapacityResult): string {
     `- 增量读取：一轮内到期的 ${rounds.reduce((sum, round) => sum + round.due, 0)} 次读取全部落地，从未被挤掉（\`missedIncremental\` 全空）。`,
     `- 截断只发生在冷启动回填：第 ${stops.map((round) => round.index).join('、')} 轮被截断，下一轮接着读；${result.legs.filter((leg) => leg.completeAt !== null).length}/${result.legs.length} 条腿的 365 天窗口在当天补齐（最晚 ${clock(max(result.legs.filter((leg) => leg.completeAt !== null).map((leg) => leg.completeAt!)))}）。`,
     '- 长窗口：一旦 365 天被证明，之后每一轮快照都保留它，从未退回 UNKNOWN；被扣留的结算让 OKX/BTC 在 08:01–09:01 显示 `partial`（缺口），补齐后恢复 `complete`。',
-    '- 每小时抽样的 365 天配对（6 个场所对 BINANCE）在稳态下全部 `complete`、`fresh`、`historyEligible`；只有缺口未补的那一小时是 `partial`。',
+    `- 每小时抽样的 365 天配对（${CAPACITY_VENUES.length - 1} 个场所对 BINANCE）在稳态下全部 \`complete\`、\`fresh\`、\`historyEligible\`；只有缺口未补的那一小时是 \`partial\`。`,
     '- 未调整任何调度参数：轮转步长、复核频率、退避上限、请求额度与期限都保持原值。',
     '',
     '## 每轮请求数',
@@ -98,11 +98,11 @@ function render(result: CapacityResult): string {
     '',
     '| 场所 | 请求 | 占比 | 说明 |',
     '|---|---|---|---|',
-    ...CAPACITY_VENUES.map((venue) => `| ${venue.venue} | ${total(venue.venue)} | ${((100 * total(venue.venue)) / allRequests).toFixed(0)}% | ${venue.venue === 'LIGHTER' ? '每小时 20 次增量；冷启动 13 段/腿' : `${venue.everyHours}h 结算：每天 ${24 / venue.everyHours} 次增量/腿；冷启动按 7/30/90/180/365 天切段`} |`),
+    ...CAPACITY_VENUES.map((venue) => `| ${venue.venue} | ${total(venue.venue)} | ${((100 * total(venue.venue)) / allRequests).toFixed(0)}% | ${venue.maxSegmentDays ? '每小时 20 次增量；冷启动 13 段/腿' : `${venue.everyHours}h 结算：每天 ${24 / venue.everyHours} 次增量/腿；冷启动按 7/30/90/180/365 天切段`} |`),
     '',
     '## 各腿 365 天窗口首次完整',
     '',
-    '"首次完整" 指该腿记录覆盖 365 天、且窗口内没有缺口的第一个快照。同一时刻补齐的腿合并显示；冷启动时 8 小时场所先完成，1 小时场所（Hyperliquid、Lighter）页数多，晚一到两轮。',
+    '"首次完整" 指该腿记录覆盖 365 天、且窗口内没有缺口的第一个快照。同一时刻补齐的腿合并显示；冷启动时 8 小时场所先完成，1 小时场所（Hyperliquid、Kraken、Lighter）页数多，晚一到两轮。',
     '',
     '| 场所 | 首次完整（该时刻补齐的币） |',
     '|---|---|',
@@ -126,7 +126,7 @@ function render(result: CapacityResult): string {
   ].join('\n');
 }
 
-it('reports one simulated day of 20 coins across seven venues inside the caps', async () => {
+it('reports one simulated day of 20 coins across eight venues inside the caps', async () => {
   vi.useFakeTimers({ now: START });
   try {
     const result = await simulate({ coins: COINS, start: START, rounds: ROUNDS, sampleEvery: 6, drops: DROPS });

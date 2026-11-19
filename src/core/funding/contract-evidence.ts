@@ -98,7 +98,7 @@ const RATE_BASIS: Record<string, string> = {
   KRAKEN: 'linear-index-notional-fraction', DERIBIT: 'linear-index-notional-fraction',
 };
 /** Kraken's own reviewed product codes, one per coin: no XBT/XDG rewriting rule, no case folding (PF_TSLAXUSD is base TSLAx). */
-const KRAKEN_PERPS: Record<string, string> = {
+export const KRAKEN_PERPS: Record<string, string> = {
   BTC: 'PF_XBTUSD', ETH: 'PF_ETHUSD', SOL: 'PF_SOLUSD', XRP: 'PF_XRPUSD', DOGE: 'PF_DOGEUSD',
 };
 
