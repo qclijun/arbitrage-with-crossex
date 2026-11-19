@@ -10,11 +10,13 @@ export const GATE_ARCHIVE_API = '/futures/usdt/funding_rate+funding_applies';
 export const LIGHTER_HISTORY_API = '/api/v1/fundings';
 /** Kraken's hourly perp historical funding rates (`relativeFundingRate` is the hourly fraction). */
 export const KRAKEN_HISTORY_API = '/derivatives/api/v4/historicalfundingrates';
+/** Deribit's hourly linear perpetual funding history (`interest_1h` is the hourly index-notional fraction). */
+export const DERIBIT_HISTORY_API = '/api/v2/public/get_funding_rate_history';
 
 /**
  * 07 verified these historical records as settled; other feeds need further proof.
  * Gate and Lighter: .scratch/funding-gate-lighter-history/evidence/.
- * Kraken: .scratch/funding-usdc-kraken-deribit/evidence/.
+ * Kraken and Deribit: .scratch/funding-usdc-kraken-deribit/evidence/.
  */
 const SETTLED_ENDPOINTS: Record<string, string> = {
   BINANCE: '/fapi/v1/fundingRate',
@@ -25,6 +27,7 @@ const SETTLED_ENDPOINTS: Record<string, string> = {
   GATE: GATE_HISTORY_API,
   LIGHTER: LIGHTER_HISTORY_API,
   KRAKEN: KRAKEN_HISTORY_API,
+  DERIBIT: DERIBIT_HISTORY_API,
 };
 
 /** REST's three-month limit is retained; this source also reads official monthly files. */
@@ -102,6 +105,21 @@ export function krakenRate(value: unknown): string | null {
   return numberToDecimal(value);
 }
 
+/** Deribit integer Unix millisecond timestamp on an exact UTC hour; refuses Unix seconds and off-hour stamps. */
+export function deribitTimestamp(value: unknown): number | null {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 1_000_000_000_000 && value % 3_600_000 === 0
+    ? value : null;
+}
+
+/**
+ * Deribit's hourly accrued fraction (`interest_1h`), matching `current_funding / 8` from ticket 05.
+ * Keeps deadband `0.0` as `'0'` and never falls back to the non-additive `interest_8h`.
+ */
+export function deribitRate(value: unknown): string | null {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return null;
+  return numberToDecimal(value);
+}
+
 /** Parse official final rates independently of the caller's pagination, listing and cadence checks. */
 export function normalizeOfficialSettlement(
   source: OfficialHistorySource,
@@ -160,6 +178,12 @@ export function normalizeOfficialSettlement(
       contract = raw.symbol;
       time = krakenTimestamp(raw.timestamp);
       rate = krakenRate(raw.relativeFundingRate);
+      break;
+    case 'DERIBIT':
+      // Per-instrument endpoint: the source tags each row with the requested instrument_name.
+      contract = raw.instrument_name;
+      time = deribitTimestamp(raw.timestamp);
+      rate = deribitRate(raw.interest_1h);
       break;
     default:
       return null;

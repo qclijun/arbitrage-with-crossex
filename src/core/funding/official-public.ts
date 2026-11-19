@@ -20,6 +20,9 @@ const QUOTAS: Record<string, [number, number]> = {
   // Kraken public Futures market data endpoints carry zero authenticated cost;
   // keep a conservative 60/min guard across catalog, ticker, and history reads.
   KRAKEN: [60, 60_000],
+  // Deribit non-matching public defaults allow 20 req/s (500 credits/req, 50,000 burst);
+  // keep a conservative 120/min local guard across instruments and history reads.
+  DERIBIT: [120, 60_000],
 };
 const HEADER_NAMES = ['retry-after', 'x-mbx-used-weight', 'x-mbx-used-weight-1m',
   'x-bapi-limit', 'x-bapi-limit-status', 'x-bapi-limit-reset-timestamp'];

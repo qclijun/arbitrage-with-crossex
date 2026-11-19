@@ -8,6 +8,7 @@ import { HYPERLIQUID_HOURLY_POLICY, type HyperliquidHourlyPolicy } from './hyper
 import { createHyperliquidHistoryContext } from './hyperliquid-history';
 import { gateHistorySource } from './gate-history';
 import { withGateArchive } from './gate-archive';
+import { deribitHistorySource } from './deribit-history';
 import { krakenHistorySource } from './kraken-history';
 import { lighterHistorySource } from './lighter-history';
 
@@ -111,5 +112,6 @@ export function createOfficialHistorySources(opts: OfficialHistoryOptions = {}):
     return endpoint.venue === 'OKX' ? withOkxArchive(source, read, now) : source;
   }), withGateArchive(gateHistorySource(read, now, (id, call) => opts.context?.('GATE', id, call) ?? null), read, now),
   krakenHistorySource(read, now, (id, call) => opts.context?.('KRAKEN', id, call) ?? null),
+  deribitHistorySource(read, (id, call) => opts.context?.('DERIBIT', id, call) ?? null),
   lighterHistorySource(read, now, (id, call) => opts.context?.('LIGHTER', id, call) ?? null)];
 }

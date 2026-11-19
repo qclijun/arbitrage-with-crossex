@@ -9,7 +9,7 @@ beforeEach(() => { vi.useFakeTimers({ now: START }); });
 afterEach(() => { vi.useRealTimers(); });
 
 describe('funding history capacity', () => {
-  it('runs a cold six hours of three coins across eight venues inside every round\'s caps', async () => {
+  it('runs a cold six hours of three coins across nine venues inside every round\'s caps', async () => {
     const result = await simulate({ coins: ['BTC', 'ETH', 'SOL'], start: START, rounds: SIX_HOURS, sampleEvery: 6 });
     expect(result.violations).toEqual([]);
     expect(result.rounds).toHaveLength(SIX_HOURS);

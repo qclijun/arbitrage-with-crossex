@@ -1,0 +1,253 @@
+{
+  "capturedAt": "2026-11-19T03:08:09.187725Z",
+  "cutoff": 1795057200000,
+  "floor": 1763521200000,
+  "inProgressHourCount": 0,
+  "contracts": {
+    "BTC_USDC-PERPETUAL": {
+      "pages": 13,
+      "count": 8760,
+      "expected365d": 8760,
+      "first": {
+        "timestamp": 1763524800000,
+        "index_price": 91883.07,
+        "interest_8h": 1.013431999564076e-06,
+        "interest_1h": -2.2733096429742763e-06,
+        "prev_index_price": 92514.2
+      },
+      "last": {
+        "timestamp": 1795057200000,
+        "index_price": 62528.55,
+        "interest_8h": 6.191215207086514e-06,
+        "interest_1h": 4.3716677461555355e-07,
+        "prev_index_price": 62786.1
+      },
+      "offHourCount": 0,
+      "gaps": [],
+      "positiveCount": 5658,
+      "zeroCount": 2555,
+      "negativeCount": 547,
+      "minInterest1h": -5.8326848495903994e-05,
+      "maxInterest1h": 9.0796917647753e-05,
+      "reread48hExactMatch": true,
+      "valueChecks": {
+        "latest": {
+          "timestamp": 1795057200000,
+          "interest_1h": 4.3716677461555355e-07,
+          "funding_rate_value": 4.3716677461555355e-07,
+          "absDiff": 0.0
+        },
+        "30dAgo": {
+          "timestamp": 1792465200000,
+          "interest_1h": 7.5123612505672555e-06,
+          "funding_rate_value": 7.5123612505672555e-06,
+          "absDiff": 0.0
+        },
+        "300dAgo": {
+          "timestamp": 1769137200000,
+          "interest_1h": 2.650048297528271e-06,
+          "funding_rate_value": 2.6500482975282714e-06,
+          "absDiff": 4.235164736271502e-22
+        }
+      },
+      "firstPageSha256": "6b8a825198df857347022274947a73e944f3cbd52c21e9a7832c04599d8e66df",
+      "lastPageSha256": "28a6868fad3055cc0b7b076002354b9284fcd6b4444d1d50aae25d696b9ee2a9"
+    },
+    "ETH_USDC-PERPETUAL": {
+      "pages": 13,
+      "count": 8760,
+      "expected365d": 8760,
+      "first": {
+        "timestamp": 1763524800000,
+        "index_price": 3073.93,
+        "interest_8h": 5.218500371459898e-05,
+        "interest_1h": -4.789964979482222e-06,
+        "prev_index_price": 3111.71
+      },
+      "last": {
+        "timestamp": 1795057200000,
+        "index_price": 1768.07,
+        "interest_8h": -6.379493111448707e-07,
+        "interest_1h": 0.0,
+        "prev_index_price": 1777.05
+      },
+      "offHourCount": 0,
+      "gaps": [],
+      "positiveCount": 5140,
+      "zeroCount": 2733,
+      "negativeCount": 887,
+      "minInterest1h": -6.602487060962941e-05,
+      "maxInterest1h": 6.546127883383151e-05,
+      "reread48hExactMatch": true,
+      "valueChecks": {
+        "latest": {
+          "timestamp": 1795057200000,
+          "interest_1h": 0.0,
+          "funding_rate_value": 0.0,
+          "absDiff": 0.0
+        },
+        "30dAgo": {
+          "timestamp": 1792465200000,
+          "interest_1h": 5.677305602051595e-07,
+          "funding_rate_value": 5.677305602051595e-07,
+          "absDiff": 0.0
+        },
+        "300dAgo": {
+          "timestamp": 1769137200000,
+          "interest_1h": 7.216544605205093e-06,
+          "funding_rate_value": 7.216544605205093e-06,
+          "absDiff": 0.0
+        }
+      },
+      "firstPageSha256": "b7e6d2d3ef0d919711337f891685c7d268c6b5e4ce39e7ad3909894d2359edc3",
+      "lastPageSha256": "255bfaf7b7f60d86258643962d9f5c949409980e8f9f10ee0ee2afdb0e718151"
+    },
+    "SOL_USDC-PERPETUAL": {
+      "pages": 13,
+      "count": 8760,
+      "expected365d": 8760,
+      "first": {
+        "timestamp": 1763524800000,
+        "index_price": 139.8219,
+        "interest_8h": -7.164701639375698e-06,
+        "interest_1h": -4.621962424034574e-06,
+        "prev_index_price": 142.1331
+      },
+      "last": {
+        "timestamp": 1795057200000,
+        "index_price": 73.1086,
+        "interest_8h": -3.161947627812939e-07,
+        "interest_1h": 0.0,
+        "prev_index_price": 73.4752
+      },
+      "offHourCount": 0,
+      "gaps": [],
+      "positiveCount": 4984,
+      "zeroCount": 2173,
+      "negativeCount": 1603,
+      "minInterest1h": -0.00012079232541187798,
+      "maxInterest1h": 9.014608876684775e-05,
+      "reread48hExactMatch": true,
+      "valueChecks": {
+        "latest": {
+          "timestamp": 1795057200000,
+          "interest_1h": 0.0,
+          "funding_rate_value": 0.0,
+          "absDiff": 0.0
+        },
+        "30dAgo": {
+          "timestamp": 1792465200000,
+          "interest_1h": 3.0244618092016936e-06,
+          "funding_rate_value": 3.0244618092016932e-06,
+          "absDiff": 4.235164736271502e-22
+        },
+        "300dAgo": {
+          "timestamp": 1769137200000,
+          "interest_1h": 9.647207492435644e-06,
+          "funding_rate_value": 9.647207492435644e-06,
+          "absDiff": 0.0
+        }
+      },
+      "firstPageSha256": "0601d12ee2b13a2e2005bfdba3432536803a07773f6c298f1129db96820584a9",
+      "lastPageSha256": "8e07dcb6c011a0917e57fd10215471f73ae68e8abd38293e64c25f785d4eda1e"
+    },
+    "XRP_USDC-PERPETUAL": {
+      "pages": 13,
+      "count": 8760,
+      "expected365d": 8760,
+      "first": {
+        "timestamp": 1763524800000,
+        "index_price": 2.1852,
+        "interest_8h": 5.486731868847223e-05,
+        "interest_1h": 8.793913464802814e-06,
+        "prev_index_price": 2.209
+      },
+      "last": {
+        "timestamp": 1795057200000,
+        "index_price": 0.9604,
+        "interest_8h": 0.0,
+        "interest_1h": 0.0,
+        "prev_index_price": 0.96228
+      },
+      "offHourCount": 0,
+      "gaps": [],
+      "positiveCount": 4334,
+      "zeroCount": 2041,
+      "negativeCount": 2385,
+      "minInterest1h": -6.949977192754179e-05,
+      "maxInterest1h": 9.080371873954755e-05,
+      "reread48hExactMatch": true,
+      "valueChecks": {
+        "latest": {
+          "timestamp": 1795057200000,
+          "interest_1h": 0.0,
+          "funding_rate_value": 0.0,
+          "absDiff": 0.0
+        },
+        "30dAgo": {
+          "timestamp": 1792465200000,
+          "interest_1h": 7.133126232601909e-06,
+          "funding_rate_value": 7.133126232601909e-06,
+          "absDiff": 0.0
+        },
+        "300dAgo": {
+          "timestamp": 1769137200000,
+          "interest_1h": 0.0,
+          "funding_rate_value": 0.0,
+          "absDiff": 0.0
+        }
+      },
+      "firstPageSha256": "78e1cc08f58dd74129da63dc91f1ecab50562868633f59046ff9b8db3aa3c303",
+      "lastPageSha256": "19633bd2765d1543427589d162f75fa680c19d247f1ee2f4e297b75c18c66cb5"
+    },
+    "DOGE_USDC-PERPETUAL": {
+      "pages": 13,
+      "count": 8760,
+      "expected365d": 8760,
+      "first": {
+        "timestamp": 1763524800000,
+        "index_price": 0.159487,
+        "interest_8h": -1.3088149274252066e-06,
+        "interest_1h": -3.83239432316542e-07,
+        "prev_index_price": 0.161153
+      },
+      "last": {
+        "timestamp": 1795057200000,
+        "index_price": 0.058396,
+        "interest_8h": -4.82779868437232e-05,
+        "interest_1h": -1.2269267171131522e-05,
+        "prev_index_price": 0.058632
+      },
+      "offHourCount": 0,
+      "gaps": [],
+      "positiveCount": 2755,
+      "zeroCount": 1257,
+      "negativeCount": 4748,
+      "minInterest1h": -0.0005024537790421923,
+      "maxInterest1h": 0.002898585254022688,
+      "reread48hExactMatch": true,
+      "valueChecks": {
+        "latest": {
+          "timestamp": 1795057200000,
+          "interest_1h": -1.2269267171131522e-05,
+          "funding_rate_value": -1.2269267171131522e-05,
+          "absDiff": 0.0
+        },
+        "30dAgo": {
+          "timestamp": 1792465200000,
+          "interest_1h": 4.939088350007926e-07,
+          "funding_rate_value": 4.939088350007926e-07,
+          "absDiff": 0.0
+        },
+        "300dAgo": {
+          "timestamp": 1769137200000,
+          "interest_1h": -3.607323857132336e-07,
+          "funding_rate_value": -3.607323857132336e-07,
+          "absDiff": 0.0
+        }
+      },
+      "firstPageSha256": "eb220237bfb58467e3752127f15fad4db5f4ac175eed08bad64defe35cea85f4",
+      "lastPageSha256": "7fb6a938fd5753e94642c05f00450d1ae3f21043391f723ecb0ebf0d417202c9"
+    }
+  }
+}

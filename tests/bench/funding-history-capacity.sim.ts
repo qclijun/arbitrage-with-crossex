@@ -1,5 +1,5 @@
 /**
- * Ticket 08 capacity acceptance, offline: 20 coins × 8 venues through one
+ * Ticket 08 capacity acceptance, offline: 20 coins × 9 venues through one
  * simulated day (144 ten-minute rounds) of the production refresher, on fake
  * venues that page and settle like the real ones. Writes the report the ticket
  * asks for to .scratch/funding-history-records/capacity-<simulated day>.md.
@@ -21,7 +21,7 @@ const ROUNDS = 144;
 /** One settlement OKX withholds for an hour: the collector must find the gap and refill it. */
 const DROPS = [{ venue: 'OKX', contractId: 'BTC', at: START + 8 * HOUR - 60_000, until: START + 9 * HOUR }];
 /** How long a full rolling review takes at one segment per 12 hours, by segment length. */
-const REVIEW_DAYS = { default: 2.5, LIGHTER: 7 };
+const REVIEW_DAYS = { default: 2.5, DERIBIT: 7, LIGHTER: 7 };
 
 const clock = (at: number) => new Date(at).toISOString().slice(11, 16);
 const seconds = (ms: number) => `${(ms / 1_000).toFixed(1)}s`;
@@ -102,7 +102,7 @@ function render(result: CapacityResult): string {
     '',
     '## 各腿 365 天窗口首次完整',
     '',
-    '"首次完整" 指该腿记录覆盖 365 天、且窗口内没有缺口的第一个快照。同一时刻补齐的腿合并显示；冷启动时 8 小时场所先完成，1 小时场所（Hyperliquid、Kraken、Lighter）页数多，晚一到两轮。',
+    '"首次完整" 指该腿记录覆盖 365 天、且窗口内没有缺口的第一个快照。同一时刻补齐的腿合并显示；冷启动时 8 小时场所先完成，1 小时场所（Hyperliquid、Kraken、Deribit、Lighter）页数或限额不同，完成时间随之错开。',
     '',
     '| 场所 | 首次完整（该时刻补齐的币） |',
     '|---|---|',
@@ -126,7 +126,7 @@ function render(result: CapacityResult): string {
   ].join('\n');
 }
 
-it('reports one simulated day of 20 coins across eight venues inside the caps', async () => {
+it('reports one simulated day of 20 coins across nine venues inside the caps', async () => {
   vi.useFakeTimers({ now: START });
   try {
     const result = await simulate({ coins: COINS, start: START, rounds: ROUNDS, sampleEvery: 6, drops: DROPS });
