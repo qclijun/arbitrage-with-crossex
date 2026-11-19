@@ -71,7 +71,7 @@ interface OpportunitiesQuery {
 
 /** Default quote for a venue's PUBLIC book when no CrossEx symbol names one. */
 function fallbackQuote(venue: string): string {
-  if (venue === 'HYPERLIQUID' || venue === 'LIGHTER') return 'USDC';
+  if (venue === 'HYPERLIQUID' || venue === 'LIGHTER' || venue === 'DERIBIT') return 'USDC';
   if (venue === 'KRAKEN') return 'USD';
   return 'USDT';
 }

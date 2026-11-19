@@ -3,6 +3,7 @@ import {
   nativeSymbol,
   parseBinanceBook,
   parseBybitBook,
+  parseDeribitBook,
   parseGateBook,
   parseHlBook,
   parseKrakenBook,
@@ -30,8 +31,19 @@ describe('nativeSymbol', () => {
     expect(nativeSymbol('GATE', 'BTC', 'USDC')).toBe('BTC_USDT');
   });
 
+  it('maps Deribit linear USDC perpetuals only and refuses other quotes', () => {
+    expect(nativeSymbol('DERIBIT', 'BTC', 'USDC')).toBe('BTC_USDC-PERPETUAL');
+    expect(nativeSymbol('DERIBIT', 'DOGE', 'USDC')).toBe('DOGE_USDC-PERPETUAL');
+    expect(nativeSymbol('deribit', 'eth', 'usdc')).toBe('ETH_USDC-PERPETUAL');
+    expect(nativeSymbol('DERIBIT', 'BTC', 'USD')).toBeNull();
+    expect(nativeSymbol('DERIBIT', 'BTC', 'USDT')).toBeNull();
+    expect(nativeSymbol('DERIBIT', 'BTC', '')).toBeNull();
+    expect(nativeSymbol('DERIBIT', '', 'USDC')).toBeNull();
+    expect(nativeSymbol('DERIBIT', '  ', 'USDC')).toBeNull();
+  });
+
   it('unknown venue (open-ended set) returns null', () => {
-    expect(nativeSymbol('DERIBIT', 'BTC', 'USDC')).toBeNull();
+    expect(nativeSymbol('BITMEX', 'BTC', 'USDC')).toBeNull();
   });
 });
 
@@ -259,6 +271,94 @@ describe('parseKrakenBook', () => {
   it('returns null on garbage', () => {
     expect(parseKrakenBook({ result: 'error' })).toBeNull();
     expect(parseKrakenBook(null)).toBeNull();
+  });
+});
+
+describe('parseDeribitBook', () => {
+  // Live-probed 2026-11-20: BTC_USDC-PERPETUAL has contract_size=0.0001 and fractional
+  // base amounts; DOGE_USDC-PERPETUAL has contract_size=1. Both books report base coin qty.
+  const btcPayload = {
+    jsonrpc: '2.0',
+    result: {
+      timestamp: 1795114455799,
+      state: 'open',
+      instrument_name: 'BTC_USDC-PERPETUAL',
+      bids: [
+        [62965.5, 0.1501],
+        [62965.6, 2.1588],
+        [62965.4, 0.2495],
+      ],
+      asks: [
+        [62966.0, 0.1501],
+        [62965.7, 3.6246],
+        [62966.9, 2.7389],
+      ],
+    },
+  };
+
+  const dogePayload = {
+    jsonrpc: '2.0',
+    result: {
+      timestamp: 1795114458758,
+      state: 'open',
+      instrument_name: 'DOGE_USDC-PERPETUAL',
+      bids: [
+        [0.05884, 6171.0],
+        [0.05883, 1102869.0],
+      ],
+      asks: [
+        [0.05889, 280183.0],
+        [0.0589, 548651.0],
+      ],
+    },
+  };
+
+  it('reads base-coin amounts verbatim without contract_size scaling and sorts best-first', () => {
+    const btc = parseDeribitBook(btcPayload)!;
+    expect(btc.bids).toEqual([
+      [62965.6, 2.1588],
+      [62965.5, 0.1501],
+      [62965.4, 0.2495],
+    ]);
+    expect(btc.asks).toEqual([
+      [62965.7, 3.6246],
+      [62966.0, 0.1501],
+      [62966.9, 2.7389],
+    ]);
+    const doge = parseDeribitBook(dogePayload)!;
+    expect(doge.bids).toEqual([
+      [0.05884, 6171],
+      [0.05883, 1102869],
+    ]);
+    expect(doge.asks).toEqual([
+      [0.05889, 280183],
+      [0.0589, 548651],
+    ]);
+  });
+
+  it('drops zero, negative, and non-numeric levels', () => {
+    const b = parseDeribitBook({
+      result: {
+        state: 'open',
+        bids: [
+          [100, 0],
+          [99, -1],
+          ['bad', 1],
+          [98, 1.5],
+        ],
+        asks: [[101, 2.5]],
+      },
+    })!;
+    expect(b.bids).toEqual([[98, 1.5]]);
+    expect(b.asks).toEqual([[101, 2.5]]);
+  });
+
+  it('returns null on JSON-RPC errors, non-open state, empty books, or garbage', () => {
+    expect(parseDeribitBook({ jsonrpc: '2.0', error: { code: -32602, message: 'Invalid params' } })).toBeNull();
+    expect(parseDeribitBook({ result: { state: 'closed', bids: [[100, 1]], asks: [[101, 1]] } })).toBeNull();
+    expect(parseDeribitBook({ result: { state: 'open', bids: [], asks: [] } })).toBeNull();
+    expect(parseDeribitBook(null)).toBeNull();
+    expect(parseDeribitBook({})).toBeNull();
   });
 });
 

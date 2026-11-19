@@ -67,6 +67,7 @@ describe('fetchBorosMarkets', () => {
     expect(await venueOf('Lighter')).toBe('Lighter');
     expect(await venueOf('HYPERLIQUID')).toBe('Hyperliquid');
     expect(await venueOf('okx')).toBe('OKX');
+    expect(await venueOf('deribit')).toBe('Deribit');
     expect(await venueOf('Kucoin')).toBe('Kucoin');
   });
 

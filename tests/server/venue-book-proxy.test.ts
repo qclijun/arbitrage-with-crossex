@@ -76,6 +76,20 @@ describe('public venue books use the configured proxy', () => {
     expect(pending).toEqual([]);
   });
 
+  it('loads Deribit USDC order books through the same proxy', async () => {
+    vi.stubEnv('GATE_PROXY', PROXY);
+    const pending = mockTransport([
+      {
+        url: 'https://www.deribit.com/api/v2/public/get_order_book?instrument_name=DOGE_USDC-PERPETUAL&depth=100',
+        data: { jsonrpc: '2.0', result: { state: 'open', bids: [[0.05884, 6171]], asks: [[0.05889, 280183]] } },
+      },
+    ]);
+    const book = await fetchVenueBook('DERIBIT', 'DOGE', 'USDC');
+    expect(book?.bids).toEqual([[0.05884, 6171]]);
+    expect(book?.asks).toEqual([[0.05889, 280183]]);
+    expect(pending).toEqual([]);
+  });
+
   it('preserves fetching when no proxy is configured', async () => {
     vi.stubEnv('GATE_PROXY', '');
     const pending = mockTransport([

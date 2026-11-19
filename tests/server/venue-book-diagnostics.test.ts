@@ -1,6 +1,6 @@
 import axios, { AxiosError } from 'axios';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fetchVenueBook, fetchVenueBookWithDiagnostics, warmLighterMarkets } from '../../src/core/estimate/books';
+import { fetchVenueBook, fetchVenueBookWithDiagnostics, venueSizeMultiplier, warmLighterMarkets } from '../../src/core/estimate/books';
 import diagnosticsContract from '../fixtures/venue-book-diagnostics.json';
 
 const adapter = axios.defaults.adapter;
@@ -181,5 +181,68 @@ describe('safe public book failure diagnostics', () => {
     const result = await fetchVenueBookWithDiagnostics('HYPERLIQUID', 'HYPE', 'USDC');
     expect(result.book?.bids).toEqual([[100, 2]]);
     expect(result.failure).toBeNull();
+  });
+
+  it('fetches Deribit linear USDC books at depth=100 in base-coin units with no metadata call', async () => {
+    vi.stubEnv('GATE_PROXY', '');
+    const urls: string[] = [];
+    axios.defaults.adapter = async (config) => {
+      urls.push(config.url!);
+      const data = config.url!.includes('BTC_USDC-PERPETUAL')
+        ? { jsonrpc: '2.0', result: { state: 'open', bids: [[62965.6, 2.1588]], asks: [[62965.7, 3.6246]] } }
+        : { jsonrpc: '2.0', result: { state: 'open', bids: [[0.05884, 6171]], asks: [[0.05889, 280183]] } };
+      return { data, status: 200, statusText: 'OK', headers: {}, config };
+    };
+    const btc = await fetchVenueBookWithDiagnostics('DERIBIT', 'BTC', 'USDC');
+    const doge = await fetchVenueBookWithDiagnostics('DERIBIT', 'DOGE', 'USDC');
+    expect(btc.failure).toBeNull();
+    expect(btc.book).toMatchObject({ bids: [[62965.6, 2.1588]], asks: [[62965.7, 3.6246]] });
+    expect(doge.failure).toBeNull();
+    expect(doge.book).toMatchObject({ bids: [[0.05884, 6171]], asks: [[0.05889, 280183]] });
+    expect(urls).toEqual([
+      'https://www.deribit.com/api/v2/public/get_order_book?instrument_name=BTC_USDC-PERPETUAL&depth=100',
+      'https://www.deribit.com/api/v2/public/get_order_book?instrument_name=DOGE_USDC-PERPETUAL&depth=100',
+    ]);
+    expect(await venueSizeMultiplier('DERIBIT', 'BTC', 'USDC')).toBe(1);
+  });
+
+  it('rejects non-USDC Deribit requests at setup as unsupported with zero HTTP requests', async () => {
+    const transport = vi.fn(async (config) => ({ data: {}, status: 200, statusText: 'OK', headers: {}, config }));
+    axios.defaults.adapter = transport;
+    for (const quote of ['USDT', 'USD']) {
+      const result = await fetchVenueBookWithDiagnostics('DERIBIT', 'BTC', quote);
+      expect(result).toEqual({
+        book: null,
+        failure: { category: 'unsupported', stage: 'setup', httpStatus: null, errorCode: null, elapsedMs: expect.any(Number) },
+      });
+    }
+    expect(await venueSizeMultiplier('DERIBIT', 'BTC', 'USD')).toBeNull();
+    expect(transport).not.toHaveBeenCalled();
+  });
+
+  it('classifies Deribit HTTP, timeout, and JSON-RPC error failures without leaking upstream messages', async () => {
+    vi.stubEnv('GATE_PROXY', '');
+    axios.defaults.adapter = async (config) => {
+      throw new AxiosError('private-deribit-secret', 'ERR_BAD_REQUEST', config, {}, {
+        data: 'private-deribit-secret', status: 400, statusText: 'Bad Request', headers: {}, config,
+      });
+    };
+    const badReq = await fetchVenueBookWithDiagnostics('DERIBIT', 'BTC', 'USDC');
+    expect(badReq.failure).toMatchObject({ category: 'http', stage: 'book', httpStatus: 400, errorCode: 'ERR_BAD_REQUEST' });
+    expect(JSON.stringify(badReq)).not.toContain('private-deribit-secret');
+
+    axios.defaults.adapter = async (config) => {
+      throw new AxiosError('private-deribit-secret', 'ECONNABORTED', config);
+    };
+    const timedOut = await fetchVenueBookWithDiagnostics('DERIBIT', 'BTC', 'USDC');
+    expect(timedOut.failure).toMatchObject({ category: 'timeout', stage: 'book', httpStatus: null, errorCode: 'ECONNABORTED' });
+
+    axios.defaults.adapter = async (config) => ({
+      data: { jsonrpc: '2.0', error: { code: 10028, message: 'private-rate-limit' } },
+      status: 200, statusText: 'OK', headers: {}, config,
+    });
+    const rpcErr = await fetchVenueBookWithDiagnostics('DERIBIT', 'BTC', 'USDC');
+    expect(rpcErr.failure).toMatchObject({ category: 'invalid-response', stage: 'book', httpStatus: 200 });
+    expect(JSON.stringify(rpcErr)).not.toContain('private-rate-limit');
   });
 });
