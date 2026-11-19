@@ -1,0 +1,20 @@
+# 01: 场所主报价收敛为一张表
+
+Type: task
+Status: needs-triage
+
+**What to build:** 每个场所的"主报价"（盘口采样、降级估价用哪个合约）只在一处声明，接入新场所时不再多处同步。
+
+背景：Deribit 接入（`.scratch/funding-deribit-book`）评审时发现同一映射散在多处，加一个场所要改 4 个文件：
+
+- `src/server/routes/opportunities.ts:73` `fallbackQuote()`：if 链，HL/Lighter/Deribit→USDC，Kraken→USD，其余 USDT。
+- `src/server/funding/book-samples/index.ts:22` `SAMPLED_BOOK_QUOTE`：每场所一个采样报价；`evidence.ts:88` 用它判断中位数可用性。
+- `src/server/funding/book-samples/index.ts:26` `REST_POLL_VENUES`。
+- `src/core/funding/feeds.ts:301` `FUNDING_QUOTES`：资金费报价，可多值（Binance `['USDT','USDC']`）。
+- `src/core/estimate/book-parse.ts` `nativeSymbol` 的 Deribit/Kraken 分支各自写死报价约束。
+
+注意：`FUNDING_QUOTES` 是"可交易报价集合"，主报价是"单值"，两者语义不同，不能直接取 `[0]` 代替而不写明。`SAMPLED_BOOK_QUOTE` 不含 ASTER，`fallbackQuote` 对未知场所默认 USDT——合并后这两点行为要保持或显式决定。
+
+- [ ] 一张主报价表（建议放 `core/funding` 或 `core/estimate`，与 `FUNDING_QUOTES` 相邻），`fallbackQuote` 与 `SAMPLED_BOOK_QUOTE` 都从它读。
+- [ ] 现有每个场所的主报价、未知场所默认值、采样覆盖范围不变（测试断言当前映射）。
+- [ ] 纯重构，无行为变化；`tests/server` 与 `tests/unit` 相关用例全过。
