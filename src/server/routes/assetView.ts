@@ -511,6 +511,7 @@ export function createAssetViewBuilder(deps: AppDeps) {
   const settlementLedgers = new Map<string, BorosSettlementLedger>();
   const backfills = new Set<string>();
   const lastFills = new Map<string, { txns: BorosTxn[]; complete: boolean }>();
+  /** Venue signed size per market pair; a change between reads is a fill. */  const lastSizes = new Map<string, string>();
   const ledgerStore = new LedgerStore(deps.dataDir);
   const trackingStart = new TrackingStartFile(deps.dataDir);
   const pace = createRequestPacer({
@@ -564,14 +565,8 @@ export function createAssetViewBuilder(deps: AppDeps) {
     return prev ?? { rows: [], coversFromSec: Math.floor(Date.now() / 1000) };
   };
 
-  /**
-   * The settlement head is ONE paced request out of a shared 30/minute budget,
-   * so a `fresh` report must not bypass its cache. Callers that need live
-   * state get it from the account/positions reads; re-sweeping a 60 s-old head
-   * on every refresh only spent that budget, and once the window filled the
-   * read slept inside the request until it drained (measured: a 4th refresh in
-   * a minute waited ~59 s, which is what pushed whole reports past 60 s).
-   */
+  /** One paced request of a shared 30/min budget: `fresh` must not re-sweep a
+   * 60 s-old head (a 4th refresh a minute waited ~59 s). */
   const readLedger = async (address: string, accountId: number, floorSec: number) => {
     const key = scopeKey(address, accountId);
     const running = backfills.has(key) ? settlementLedgers.get(key) : undefined;
@@ -752,12 +747,9 @@ export function createAssetViewBuilder(deps: AppDeps) {
     // account ever settled (the ledger above, not just the window),
     // plus the ones it holds right now. Its coverage is that sweep's own.
     //
-    // Every one of those reads is a PACED request (30/minute, shared), so the
-    // TTL splits by whether the fills can still change: a held market, or one
-    // settled inside the window, re-reads on the 60 s live clock; a market
-    // closed before the window can only change by being re-entered, which
-    // shows up as a fresh settlement or a position, so it rides the long
-    // history TTL and costs nothing on a warm read.
+    // Those reads are PACED (30/min, shared), so the TTL splits by whether the
+    // fills can still change: held or settled inside the window -> 60 s; closed
+    // before it -> the long history TTL (re-entry shows up as a settlement).
     const lastSettledSec = new Map<string, number>();
     for (const r of ledger.rows) {
       if (!Number.isFinite(r.marketId)) continue;
@@ -791,9 +783,20 @@ export function createAssetViewBuilder(deps: AppDeps) {
           // zone no longer holds takes no new fills, so it refreshes slowly.
           const perMarket = await Promise.all(
             [...pairs.values()].map(async ({ marketAcc, marketId, live }) => {
+              const pairKey = `${marketAcc.toLowerCase()}:${marketId}`;
               const recent = live
                 || (lastSettledSec.get(`${marketAcc.toLowerCase()}:${marketId}`) ?? 0) >= sinceSec;
               const key = `boros:txns:${marketAcc}:${marketId}:${recent ? 'live' : 'past'}`;
+              const group = [...(z.cross ? [z.cross] : []), ...z.isolated]
+                .find((g) => g.marketAcc.toLowerCase() === marketAcc.toLowerCase());
+              const position = group?.marketPositions.find((p) => p.marketId === marketId);
+              // A fill moves the venue's signed size: drop exactly THIS
+              // market's fills so the new one shows at once (one paced request,
+              // only on an actual move).
+              const size = position?.notionalSize ?? '';
+              const previousSize = lastSizes.get(pairKey);
+              if (previousSize !== undefined && previousSize !== size) deps.cache.bust(key);
+              lastSizes.set(pairKey, size);
               let value: { txns: BorosTxn[]; complete: boolean };
               let stale = false;
               try {
@@ -814,9 +817,6 @@ export function createAssetViewBuilder(deps: AppDeps) {
               } catch {
                 value = { txns: [], complete: false };
               }
-              const group = [...(z.cross ? [z.cross] : []), ...z.isolated]
-                .find((g) => g.marketAcc.toLowerCase() === marketAcc.toLowerCase());
-              const position = group?.marketPositions.find((p) => p.marketId === marketId);
               const market = marketById.get(marketId);
               const amountsKnown = borosFeesKnown(value.txns);
               let known = value.complete && !stale && amountsKnown;
