@@ -21,7 +21,7 @@ export async function integratedFundingWorld(opts: { store?: Store } = {}) {
   w.venue.leverage.set(LONG_SYMBOL, '10');
   w.venue.leverage.set(SHORT_SYMBOL, '3');
   for (const [venue, contractId, rateText] of [['OKX', 'ETH-USDT-SWAP', '0.0003'], ['BINANCE', 'ETHUSDT', '0.0001']]) {
-    w.quotes[venue] = [{ base: 'ETH', contractId, rateText, rate: Number(rateText), intervalHours: 8,
+    w.quotes[venue] = [{ base: 'ETH', quote: 'USDT', contractId, rateText, rate: Number(rateText), intervalHours: 8,
       markPrice: 2500, nextFundingTime: null }];
   }
   await w.market.runOnce();

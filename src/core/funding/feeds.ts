@@ -14,6 +14,8 @@ import { FundingFeedError } from './feed-errors';
 export interface VenueFundingRate {
   /** The venue-native base exactly as CrossEx lists it (kPEPE, 1000PEPE, SHIB1000). */
   base: string;
+  /** The contract's quote. Each quote is its own contract and book, never an alias of another. */
+  quote: string;
   /** The venue's own contract ID (BTCUSDT, ETH-USDT-SWAP, kPEPE): the key its settled history uses. */
   contractId: string;
   /** Current-period rate, a fraction per funding interval. */
@@ -55,15 +57,16 @@ function decimalText(v: unknown): string | null {
   return `${m[1]}${digits.slice(0, point)}.${digits.slice(point)}`;
 }
 
-function push(out: VenueFundingRate[], base: string, contractId: string, rawRate: unknown, intervalHours: number | null, markPrice: unknown, next: unknown): void {
+function push(out: VenueFundingRate[], base: string, quote: string, contractId: string, rawRate: unknown, intervalHours: number | null, markPrice: unknown, next: unknown): void {
   const rate = num(rawRate);
   const rateText = decimalText(rawRate);
   if (!base || rate === null || rateText === null || intervalHours === null || intervalHours <= 0) return;
-  out.push({ base, contractId, rate, rateText, intervalHours, markPrice: positive(markPrice), nextFundingTime: positive(next) });
+  out.push({ base, quote, contractId, rate, rateText, intervalHours, markPrice: positive(markPrice), nextFundingTime: positive(next) });
 }
 
-/** Binance / Aster: premiumIndex (rate, mark) + fundingInfo (only symbols off the 8 h default on Binance). */
-export function parseBinanceStyle(premiumIndex: unknown, fundingInfo: unknown): VenueFundingRate[] {
+/** Binance / Aster: premiumIndex (rate, mark) + fundingInfo (only symbols off the 8 h default on Binance).
+ * Keeps only contracts in one of `quotes`; the symbol is `${base}${quote}`. */
+export function parseBinanceStyle(premiumIndex: unknown, fundingInfo: unknown, quotes: readonly string[]): VenueFundingRate[] {
   const hours = new Map<string, number>();
   for (const r of rows(fundingInfo)) {
     const h = positive(r.fundingIntervalHours);
@@ -71,8 +74,10 @@ export function parseBinanceStyle(premiumIndex: unknown, fundingInfo: unknown): 
   }
   const out: VenueFundingRate[] = [];
   for (const r of rows(premiumIndex)) {
-    if (typeof r.symbol !== 'string' || !r.symbol.endsWith('USDT')) continue;
-    push(out, r.symbol.slice(0, -4), r.symbol, r.lastFundingRate, hours.get(r.symbol) ?? 8, r.markPrice, r.nextFundingTime);
+    const symbol = r.symbol;
+    const quote = typeof symbol === 'string' ? quotes.find((q) => symbol.endsWith(q)) : undefined;
+    if (typeof symbol !== 'string' || quote === undefined) continue;
+    push(out, symbol.slice(0, -quote.length), quote, symbol, r.lastFundingRate, hours.get(symbol) ?? 8, r.markPrice, r.nextFundingTime);
   }
   return out;
 }
@@ -86,7 +91,7 @@ export function parseOkx(json: unknown): VenueFundingRate[] {
     const current = num(r.fundingTime);
     const prev = num(r.prevFundingTime);
     const hours = current !== null && prev !== null && current > prev ? (current - prev) / 3_600_000 : null;
-    push(out, m[1], m[0], r.fundingRate, hours, null, r.fundingTime);
+    push(out, m[1], 'USDT', m[0], r.fundingRate, hours, null, r.fundingTime);
   }
   return out;
 }
@@ -96,7 +101,7 @@ export function parseBybit(json: unknown): VenueFundingRate[] {
   const out: VenueFundingRate[] = [];
   for (const r of rows((json as { result?: { list?: unknown } } | null)?.result?.list)) {
     if (typeof r.symbol !== 'string' || !r.symbol.endsWith('USDT')) continue;
-    push(out, r.symbol.slice(0, -4), r.symbol, r.fundingRate, positive(r.fundingIntervalHour), r.markPrice, r.nextFundingTime);
+    push(out, r.symbol.slice(0, -4), 'USDT', r.symbol, r.fundingRate, positive(r.fundingIntervalHour), r.markPrice, r.nextFundingTime);
   }
   return out;
 }
@@ -108,7 +113,7 @@ export function parseGate(json: unknown): VenueFundingRate[] {
     if (typeof r.name !== 'string' || !r.name.endsWith('_USDT') || r.in_delisting === true) continue;
     const interval = positive(r.funding_interval);
     const next = positive(r.funding_next_apply);
-    push(out, r.name.slice(0, -5), r.name, r.funding_rate, interval === null ? null : interval / 3600, r.mark_price, next === null ? null : next * 1000);
+    push(out, r.name.slice(0, -5), 'USDT', r.name, r.funding_rate, interval === null ? null : interval / 3600, r.mark_price, next === null ? null : next * 1000);
   }
   return out;
 }
@@ -122,7 +127,7 @@ export function parseHyperliquid(json: unknown): VenueFundingRate[] {
   universe.forEach((u, i) => {
     const ctx = ctxs[i];
     if (!ctx || typeof u.name !== 'string' || u.isDelisted === true) return;
-    push(out, u.name, u.name, ctx.funding, 1, ctx.markPx, null);
+    push(out, u.name, 'USDC', u.name, ctx.funding, 1, ctx.markPx, null);
   });
   return out;
 }
@@ -133,7 +138,7 @@ export function parseKraken(json: unknown): VenueFundingRate[] {
   for (const r of rows((json as { tickers?: unknown } | null)?.tickers)) {
     const m = typeof r.symbol === 'string' && r.tag === 'perpetual' ? /^PF_(.+)USD$/.exec(r.symbol) : null;
     if (!m || r.suspended === true) continue;
-    push(out, m[1] === 'XBT' ? 'BTC' : m[1], m[0], r.relativeFundingRate, 1, r.markPrice, null);
+    push(out, m[1] === 'XBT' ? 'BTC' : m[1], 'USD', m[0], r.relativeFundingRate, 1, r.markPrice, null);
   }
   return out;
 }
@@ -156,7 +161,7 @@ export function parseLighter(json: unknown): VenueFundingRate[] {
   for (const r of rows((json as { funding_rates?: unknown } | null)?.funding_rates)) {
     if (r.exchange !== 'lighter' || typeof r.symbol !== 'string') continue;
     const text = decimalText(r.rate);
-    if (text !== null) push(out, r.symbol, r.symbol, eighth(text), 1, null, null);
+    if (text !== null) push(out, r.symbol, 'USDC', r.symbol, eighth(text), 1, null, null);
   }
   return out;
 }
@@ -180,7 +185,8 @@ const postJson = (url: string, body: unknown) =>
 async function binanceFunding(): Promise<VenueFundingRate[]> {
   const host = 'https://fapi.binance.com';
   const infoUrl = `${host}/fapi/v1/fundingInfo`;
-  const symbols = FUNDING_ASSETS.map((asset) => `${asset}USDT`);
+  const quotes = FUNDING_QUOTES.BINANCE!;
+  const symbols = FUNDING_ASSETS.flatMap((asset) => quotes.map((quote) => `${asset}${quote}`));
   // fundingInfo has no symbol filter. A successful read is required before applying the documented 8 h default.
   const [premium, info] = await Promise.all([
     Promise.all(symbols.map(async (symbol) => {
@@ -195,21 +201,21 @@ async function binanceFunding(): Promise<VenueFundingRate[]> {
     throw new FundingFeedError(infoUrl, { code: 'INVALID_RESPONSE' });
   }
   return premium.map(({ symbol, url, data }) => {
-    const rates = parseBinanceStyle([data], relevantInfo);
+    const rates = parseBinanceStyle([data], relevantInfo, quotes);
     if (rates.length !== 1 || rates[0].contractId !== symbol) throw new FundingFeedError(url, { code: 'INVALID_RESPONSE' });
     return rates[0];
   });
 }
 
-async function binanceStyle(host: string): Promise<VenueFundingRate[]> {
+async function binanceStyle(host: string, quotes: readonly string[]): Promise<VenueFundingRate[]> {
   const [premium, info] = await Promise.all([getJson(`${host}/fapi/v1/premiumIndex`), getJson(`${host}/fapi/v1/fundingInfo`)]);
-  return parseBinanceStyle(premium, info);
+  return parseBinanceStyle(premium, info, quotes);
 }
 
 /** Venue → public funding read. Deribit (continuous funding, per-instrument reads) is not covered. */
 export const FUNDING_FEEDS: Record<string, () => Promise<VenueFundingRate[]>> = {
   BINANCE: binanceFunding,
-  ASTER: () => binanceStyle('https://fapi.asterdex.com'),
+  ASTER: () => binanceStyle('https://fapi.asterdex.com', FUNDING_QUOTES.ASTER!),
   OKX: async () => parseOkx(await getJson('https://www.okx.com/api/v5/public/funding-rate?instId=ANY')),
   BYBIT: async () => parseBybit(await getJson('https://api.bybit.com/v5/market/tickers?category=linear')),
   GATE: async () => parseGate(await getJson('https://api.gateio.ws/api/v4/futures/usdt/contracts')),
@@ -218,8 +224,9 @@ export const FUNDING_FEEDS: Record<string, () => Promise<VenueFundingRate[]>> = 
   LIGHTER: async () => parseLighter(await getJson('https://mainnet.zklighter.elliot.ai/api/v1/funding-rates')),
 };
 
-/** The one quote whose contract each feed above prices (USDC twins on the CEXes are separate books). */
-export const FUNDING_QUOTE: Record<string, string> = {
-  BINANCE: 'USDT', ASTER: 'USDT', OKX: 'USDT', BYBIT: 'USDT', GATE: 'USDT',
-  HYPERLIQUID: 'USDC', LIGHTER: 'USDC', KRAKEN: 'USD',
+/** The quotes whose contracts each feed above prices. A venue may price several; each
+ * (venue, quote) contract is a separate book with its own rate, never a stand-in for another. */
+export const FUNDING_QUOTES: Record<string, readonly string[]> = {
+  BINANCE: ['USDT'], ASTER: ['USDT'], OKX: ['USDT'], BYBIT: ['USDT'], GATE: ['USDT'],
+  HYPERLIQUID: ['USDC'], LIGHTER: ['USDC'], KRAKEN: ['USD'],
 };

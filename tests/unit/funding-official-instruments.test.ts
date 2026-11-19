@@ -15,6 +15,19 @@ it('reads official listing metadata without backdating today\'s funding interval
   expect(catalog.historyContext('BINANCE', 'BTCUSDT')).toMatchObject({ listing: { at: 1_600_000_000_000 }, rules: [] });
 });
 
+it('keeps each quote\'s Binance perpetual its own contract; an unreviewed quote stays rejected', async () => {
+  nock('https://fapi.binance.com').get('/fapi/v1/exchangeInfo').reply(200, { symbols: [
+    { symbol: 'BTCUSDC', baseAsset: 'BTC', quoteAsset: 'USDC', marginAsset: 'USDC', status: 'TRADING', contractType: 'PERPETUAL', onboardDate: 1_700_000_000_000 },
+    { symbol: 'BTCUSDT', baseAsset: 'BTC', quoteAsset: 'USDT', marginAsset: 'USDT', status: 'TRADING', contractType: 'PERPETUAL', onboardDate: 1_600_000_000_000 },
+  ] });
+  const catalog = createOfficialFundingCatalog({ rules: async () => [rule('BINANCE_FUTURE_BTC_USDC'), rule('BINANCE_FUTURE_BTC_USDT')] });
+  const result = await catalog.contracts();
+  expect(result.listings).toMatchObject([{ venue: 'BINANCE', contractId: 'BTCUSDT', symbol: 'BINANCE_FUTURE_BTC_USDT' }]);
+  expect(result.rejected).toEqual([{ symbol: 'BINANCE_FUTURE_BTC_USDC', reason: 'native-contract-unverified' }]);
+  expect(catalog.historyContext('BINANCE', 'BTCUSDT')).toMatchObject({ listing: { at: 1_600_000_000_000 } });
+  expect(catalog.historyContext('BINANCE', 'BTCUSDC')).toMatchObject({ listing: { at: 1_700_000_000_000 } });
+});
+
 it('corroborates venue-native ids including paged Bybit listings and rejects missing or inverse products', async () => {
   const listed = '1600000000000';
   nock('https://fapi.asterdex.com').get('/fapi/v3/exchangeInfo').reply(200, { symbols: [

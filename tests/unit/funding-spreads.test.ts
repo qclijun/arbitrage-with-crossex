@@ -23,10 +23,11 @@ describe('funding feed parsers', () => {
         { symbol: 'BADUSDT', lastFundingRate: 'x' },
       ],
       [{ symbol: '1000PEPEUSDT', fundingIntervalHours: 4 }],
+      ['USDT'],
     );
     expect(rates).toEqual([
-      { base: 'BTC', contractId: 'BTCUSDT', rate: 0.0001, rateText: '0.0001', intervalHours: 8, markPrice: 80000, nextFundingTime: 1_000 },
-      { base: '1000PEPE', contractId: '1000PEPEUSDT', rate: -0.0004, rateText: '-0.0004', intervalHours: 4, markPrice: 0.0043, nextFundingTime: null },
+      { base: 'BTC', quote: 'USDT', contractId: 'BTCUSDT', rate: 0.0001, rateText: '0.0001', intervalHours: 8, markPrice: 80000, nextFundingTime: 1_000 },
+      { base: '1000PEPE', quote: 'USDT', contractId: '1000PEPEUSDT', rate: -0.0004, rateText: '-0.0004', intervalHours: 4, markPrice: 0.0043, nextFundingTime: null },
     ]);
   });
 
@@ -43,19 +44,19 @@ describe('funding feed parsers', () => {
     expect(parseGate([
       { name: 'PEPE_USDT', funding_rate: '0.0001', funding_interval: 14_400, mark_price: '0.0000043', funding_next_apply: 100 },
       { name: 'OLD_USDT', funding_rate: '0.0001', funding_interval: 28_800, in_delisting: true },
-    ])).toEqual([{ base: 'PEPE', contractId: 'PEPE_USDT', rate: 0.0001, rateText: '0.0001', intervalHours: 4, markPrice: 0.0000043, nextFundingTime: 100_000 }]);
+    ])).toEqual([{ base: 'PEPE', quote: 'USDT', contractId: 'PEPE_USDT', rate: 0.0001, rateText: '0.0001', intervalHours: 4, markPrice: 0.0000043, nextFundingTime: 100_000 }]);
     expect(parseHyperliquid([
       { universe: [{ name: 'kPEPE' }, { name: 'GONE', isDelisted: true }] },
       [{ funding: '0.0000125', markPx: '0.0043' }, { funding: '0.01', markPx: '1' }],
-    ])).toEqual([{ base: 'kPEPE', contractId: 'kPEPE', rate: 0.0000125, rateText: '0.0000125', intervalHours: 1, markPrice: 0.0043, nextFundingTime: null }]);
+    ])).toEqual([{ base: 'kPEPE', quote: 'USDC', contractId: 'kPEPE', rate: 0.0000125, rateText: '0.0000125', intervalHours: 1, markPrice: 0.0043, nextFundingTime: null }]);
     expect(parseKraken({ tickers: [
       { symbol: 'PF_XBTUSD', tag: 'perpetual', relativeFundingRate: 0.00002, markPrice: 80000 },
       { symbol: 'FF_XBTUSD_260101', tag: 'month', relativeFundingRate: 1 },
-    ] })).toEqual([{ base: 'BTC', contractId: 'PF_XBTUSD', rate: 0.00002, rateText: '0.00002', intervalHours: 1, markPrice: 80000, nextFundingTime: null }]);
+    ] })).toEqual([{ base: 'BTC', quote: 'USD', contractId: 'PF_XBTUSD', rate: 0.00002, rateText: '0.00002', intervalHours: 1, markPrice: 80000, nextFundingTime: null }]);
     expect(parseLighter({ funding_rates: [
       { exchange: 'binance', symbol: 'BTC', rate: 0.0003 },
       { exchange: 'lighter', symbol: 'BTC', rate: 0.0001 },
-    ] })).toEqual([{ base: 'BTC', contractId: 'BTC', rate: 0.0000125, rateText: '0.0000125', intervalHours: 1, markPrice: null, nextFundingTime: null }]);
+    ] })).toEqual([{ base: 'BTC', quote: 'USDC', contractId: 'BTC', rate: 0.0000125, rateText: '0.0000125', intervalHours: 1, markPrice: null, nextFundingTime: null }]);
     // Lighter writes an 8 h equivalent but settles hourly: the hourly rate is exactly one eighth.
     expect(parseLighter({ funding_rates: [{ exchange: 'lighter', symbol: 'ETH', rate: 9.6e-5 }] }))
       .toMatchObject([{ rate: 0.000012, rateText: '0.000012', intervalHours: 1 }]);
@@ -63,9 +64,27 @@ describe('funding feed parsers', () => {
 });
 
 describe('funding feed identity', () => {
+  it('prices each quote\'s contract on its own rate, never another quote\'s', () => {
+    const rates = parseBinanceStyle([
+      { symbol: 'BTCUSDT', lastFundingRate: '0.0001' },
+      { symbol: 'BTCUSDC', lastFundingRate: '-0.0002' },
+    ], [], ['USDT', 'USDC']);
+    expect(rates.map(({ base, quote, contractId }) => ({ base, quote, contractId }))).toEqual([
+      { base: 'BTC', quote: 'USDT', contractId: 'BTCUSDT' },
+      { base: 'BTC', quote: 'USDC', contractId: 'BTCUSDC' },
+    ]);
+    const listed = (venue: string, quote: string): CrossexListing => ({ venue, base: 'BTC', quote, symbol: `${venue}_FUTURE_BTC_${quote}` });
+    const [row] = buildFundingSpreads([listed('BINANCE', 'USDT'), listed('GATE', 'USDT')],
+      new Map([['BINANCE', rates], ['GATE', parseGate([{ name: 'BTC_USDT', funding_rate: '0.0003', funding_interval: 28_800 }])]]), null);
+    expect(row!.long).toMatchObject({ symbol: 'BINANCE_FUTURE_BTC_USDT', rate: 0.0001 });
+    // A listed USDC contract with no USDC rate stays unquoted rather than borrowing the USDT rate.
+    expect(buildFundingSpreads([listed('BINANCE', 'USDC'), listed('GATE', 'USDT')],
+      new Map([['BINANCE', rates.slice(0, 1)], ['GATE', parseGate([{ name: 'BTC_USDT', funding_rate: '0.0003', funding_interval: 28_800 }])]]), null)).toEqual([]);
+  });
+
   it('keeps each row\'s venue-native contract ID and the rate exactly as the venue wrote it', () => {
     const pick = (rows: VenueFundingRate[]) => rows.map(({ contractId, rateText }) => ({ contractId, rateText }));
-    expect(pick(parseBinanceStyle([{ symbol: '1000PEPEUSDT', lastFundingRate: '-0.00040000' }], []))).toEqual([{ contractId: '1000PEPEUSDT', rateText: '-0.00040000' }]);
+    expect(pick(parseBinanceStyle([{ symbol: '1000PEPEUSDT', lastFundingRate: '-0.00040000' }], [], ['USDT']))).toEqual([{ contractId: '1000PEPEUSDT', rateText: '-0.00040000' }]);
     expect(pick(parseOkx({ data: [{ instId: 'ETH-USDT-SWAP', fundingRate: '0.0002', fundingTime: String(12 * H), prevFundingTime: String(8 * H) }] })))
       .toEqual([{ contractId: 'ETH-USDT-SWAP', rateText: '0.0002' }]);
     expect(pick(parseBybit({ result: { list: [{ symbol: 'SHIB1000USDT', fundingRate: '0.0001', fundingIntervalHour: '2' }] } })))
@@ -91,10 +110,10 @@ describe('underlyingOf', () => {
   });
 });
 
-const rate = (base: string, r: number, hours: number, price: number | null): VenueFundingRate => ({
-  base, contractId: base, rate: r, rateText: String(r), intervalHours: hours, markPrice: price, nextFundingTime: null,
+const rate = (base: string, r: number, hours: number, price: number | null, quote = 'USDT'): VenueFundingRate => ({
+  base, quote, contractId: base, rate: r, rateText: String(r), intervalHours: hours, markPrice: price, nextFundingTime: null,
 });
-const listing = (venue: string, base: string, quote = 'USDT'): CrossexListing => ({ venue, base, symbol: `${venue}_FUTURE_${base}_${quote}` });
+const listing = (venue: string, base: string, quote = 'USDT'): CrossexListing => ({ venue, base, quote, symbol: `${venue}_FUTURE_${base}_${quote}` });
 const fees = (taker: string) => ['GATE', 'BINANCE', 'HYPERLIQUID', 'BYBIT'].map((v) => ({ exchangeType: v, futureMakerFee: '0', futureTakerFee: taker }));
 
 describe('buildFundingSpreads', () => {
@@ -104,7 +123,7 @@ describe('buildFundingSpreads', () => {
       new Map([
         ['GATE', [rate('PEPE', 0.0001, 8, 0.0000043)]],
         ['BINANCE', [rate('1000PEPE', -0.0002, 4, 0.0043)]],
-        ['HYPERLIQUID', [rate('kPEPE', 0.00005, 1, 0.0043)]],
+        ['HYPERLIQUID', [rate('kPEPE', 0.00005, 1, 0.0043, 'USDC')]],
       ]),
       fees('0.0005'),
     );
@@ -156,7 +175,7 @@ describe('buildFundingSpreads', () => {
       new Map([
         ['GATE', [rate('A', 0.001, 8, 1), rate('B', 0.001, 8, null)]],
         ['BINANCE', [rate('A', 0, 8, 2)]],
-        ['HYPERLIQUID', [rate('B', 0, 1, 5)]],
+        ['HYPERLIQUID', [rate('B', 0, 1, 5, 'USDC')]],
       ]),
       null,
     );

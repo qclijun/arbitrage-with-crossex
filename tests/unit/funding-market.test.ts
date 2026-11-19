@@ -16,7 +16,7 @@ const listing = (venue: string, contractId: string, symbol: string | null = null
 });
 
 const quote = (contractId: string, rateText: string, intervalHours = 8): VenueFundingRate => ({
-  base: 'BTC', contractId, rate: Number(rateText), rateText, intervalHours, markPrice: null, nextFundingTime: null,
+  base: 'BTC', quote: 'USDT', contractId, rate: Number(rateText), rateText, intervalHours, markPrice: null, nextFundingTime: null,
 });
 
 function world() {

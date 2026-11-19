@@ -15,6 +15,7 @@ const PRICE_TOLERANCE = 0.05;
 export interface CrossexListing {
   venue: string;
   base: string;
+  quote: string;
   symbol: string;
 }
 
@@ -95,15 +96,16 @@ export function buildFundingSpreads(
   feeds: ReadonlyMap<string, VenueFundingRate[]>,
   feeRows: VenueFeeRow[] | null,
 ): FundingSpreadRow[] {
-  const rateByVenueBase = new Map<string, VenueFundingRate>();
-  for (const [venue, rates] of feeds) for (const r of rates) rateByVenueBase.set(`${venue}:${r.base}`, r);
+  // One contract per (venue, base, quote): a venue's USDT and USDC contracts never price each other.
+  const rateByContract = new Map<string, VenueFundingRate>();
+  for (const [venue, rates] of feeds) for (const r of rates) rateByContract.set(`${venue}:${r.base}:${r.quote}`, r);
 
   const byUnderlying = new Map<string, FundingQuote[]>();
   const listedVenues = new Map<string, Set<string>>();
   for (const l of listings) {
     const { underlying, multiplier } = underlyingOf(l.base);
     listedVenues.set(underlying, (listedVenues.get(underlying) ?? new Set<string>()).add(l.venue));
-    const r = rateByVenueBase.get(`${l.venue}:${l.base}`);
+    const r = rateByContract.get(`${l.venue}:${l.base}:${l.quote}`);
     if (!r) continue;
     const quote: FundingQuote = {
       venue: l.venue,
