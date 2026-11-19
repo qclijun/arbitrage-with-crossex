@@ -231,14 +231,15 @@ describe('Deribit minute book sampler', () => {
 function setupBtcPreviewWorld(store: BookSampleStore, books: Record<string, { bids: [number, number][]; asks: [number, number][] }>): FundingWorld {
   const world = fundingWorld({ bookSamples: store });
   w = world;
-  const spec = { state: 'live', businessType: 'FUTURE', lotSize: '0.0001', minSize: '0.0001', tickSize: '0.1', maxMarketSize: '100', maxLimitSize: '100' };
+  const spec = { state: 'live', businessType: 'FUTURE', lotSize: '0.0001', minSize: '0.0001', tickSize: '0.1' };
+  const deribitLimits = { minNotional: null as never, maxMarketSize: null as never, maxLimitSize: null as never };
   LEGS.DERIBIT_FUTURE_BTC_USDC = { venue: 'DERIBIT', contractId: 'BTC_USDC-PERPETUAL' };
   LEGS.DERIBIT_FUTURE_BTC_USDT = { venue: 'DERIBIT', contractId: 'BTC_USDT-PERPETUAL' };
   LEGS.BINANCE_FUTURE_BTC_USDT = { venue: 'BINANCE', contractId: 'BTCUSDT' };
   world.state.rules.push(
-    { symbol: 'DERIBIT_FUTURE_BTC_USDC', ...spec, minNotional: null as never },
-    { symbol: 'DERIBIT_FUTURE_BTC_USDT', ...spec, minNotional: null as never },
-    { symbol: 'BINANCE_FUTURE_BTC_USDT', ...spec, minNotional: '5' },
+    { symbol: 'DERIBIT_FUTURE_BTC_USDC', ...spec, ...deribitLimits },
+    { symbol: 'DERIBIT_FUTURE_BTC_USDT', ...spec, ...deribitLimits },
+    { symbol: 'BINANCE_FUTURE_BTC_USDT', ...spec, minNotional: '5', maxMarketSize: '100', maxLimitSize: '100' },
   );
   for (const sym of ADDED_LEGS) {
     world.state.leverageMax.set(sym, 20);
@@ -294,67 +295,59 @@ describe('Deribit preview 7-day median & entry floor', () => {
     expect(body.data.content.entryFloorBp).toBe('2');
   });
 
-  it('returns known 7-day median and max(preview, median) - 2bp floor for Deribit maker & hedge', async () => {
-    // 1) Deribit as BUY maker (stored median 10bp > preview 4bp => floor 8bp)
-    const store1 = makeTempStore();
-    const world1 = setupBtcPreviewWorld(store1, {
-      DERIBIT_FUTURE_BTC_USDC: { bids: [[62475, 1]], asks: [[62485, 1]] },
-      BINANCE_FUTURE_BTC_USDT: { bids: [[62500, 1]], asks: [[62510, 1]] },
-    });
-    seedMinutes(store1, Math.floor(world1.clock.now() / MINUTE), MIN_MINUTES, { bids: [['62437.5', '1']], asks: [['62447.5', '1']] }, { bids: [['62500', '1']], asks: [['62510', '1']] });
-    const res1 = await world1.preview({
-      underlying: 'BTC',
+  it.each([
+    {
+      label: 'Deribit BUY maker',
       short: binanceLeg,
       long: deribitLeg,
-      quantity: '0.01',
-      makerLeg: 'long',
-      leverage: { short: '5', long: '5' },
-    });
-    expect(res1.body.data.content.entrySpreadBp).toBe('4');
-    expect(res1.body.data.content.entryMedian).toEqual({ status: 'known', medianBp: '10', minutes: MIN_MINUTES });
-    expect(res1.body.data.content.entryFloorBp).toBe('8');
-    await world1.app.close();
-    store1.close();
-
-    // 2) Deribit as SELL maker (stored median 10bp > preview 4bp => floor 8bp)
-    const store2 = makeTempStore();
-    const world2 = setupBtcPreviewWorld(store2, {
-      DERIBIT_FUTURE_BTC_USDC: { bids: [[62515, 1]], asks: [[62525, 1]] },
-      BINANCE_FUTURE_BTC_USDT: { bids: [[62490, 1]], asks: [[62500, 1]] },
-    });
-    seedMinutes(store2, Math.floor(world2.clock.now() / MINUTE), MIN_MINUTES, { bids: [['62552.5', '1']], asks: [['62562.5', '1']] }, { bids: [['62490', '1']], asks: [['62500', '1']] });
-    const res2 = await world2.preview({
-      underlying: 'BTC',
+      makerLeg: 'long' as const,
+      live: {
+        DERIBIT_FUTURE_BTC_USDC: { bids: [[62475, 1]] as [number, number][], asks: [[62485, 1]] as [number, number][] },
+        BINANCE_FUTURE_BTC_USDT: { bids: [[62500, 1]] as [number, number][], asks: [[62510, 1]] as [number, number][] },
+      },
+      storedDeribit: { bids: [['62437.5', '1']] as Level[], asks: [['62447.5', '1']] as Level[] },
+      storedBinance: { bids: [['62500', '1']] as Level[], asks: [['62510', '1']] as Level[] },
+    },
+    {
+      label: 'Deribit SELL maker',
       short: deribitLeg,
       long: binanceLeg,
-      quantity: '0.01',
-      makerLeg: 'short',
-      leverage: { short: '5', long: '5' },
-    });
-    expect(res2.body.data.content.entrySpreadBp).toBe('4');
-    expect(res2.body.data.content.entryMedian).toEqual({ status: 'known', medianBp: '10', minutes: MIN_MINUTES });
-    expect(res2.body.data.content.entryFloorBp).toBe('8');
-    await world2.app.close();
-    store2.close();
-
-    // 3) Deribit as hedge leg (Binance BUY maker, stored median 10bp > preview 4bp => floor 8bp)
-    const store3 = makeTempStore();
-    const world3 = setupBtcPreviewWorld(store3, {
-      DERIBIT_FUTURE_BTC_USDC: { bids: [[62500, 1]], asks: [[62510, 1]] },
-      BINANCE_FUTURE_BTC_USDT: { bids: [[62475, 1]], asks: [[62485, 1]] },
-    });
-    seedMinutes(store3, Math.floor(world3.clock.now() / MINUTE), MIN_MINUTES, { bids: [['62500', '1']], asks: [['62510', '1']] }, { bids: [['62437.5', '1']], asks: [['62447.5', '1']] });
-    const res3 = await world3.preview({
-      underlying: 'BTC',
+      makerLeg: 'short' as const,
+      live: {
+        DERIBIT_FUTURE_BTC_USDC: { bids: [[62515, 1]] as [number, number][], asks: [[62525, 1]] as [number, number][] },
+        BINANCE_FUTURE_BTC_USDT: { bids: [[62490, 1]] as [number, number][], asks: [[62500, 1]] as [number, number][] },
+      },
+      storedDeribit: { bids: [['62552.5', '1']] as Level[], asks: [['62562.5', '1']] as Level[] },
+      storedBinance: { bids: [['62490', '1']] as Level[], asks: [['62500', '1']] as Level[] },
+    },
+    {
+      label: 'Deribit hedge leg',
       short: deribitLeg,
       long: binanceLeg,
+      makerLeg: 'long' as const,
+      live: {
+        DERIBIT_FUTURE_BTC_USDC: { bids: [[62500, 1]] as [number, number][], asks: [[62510, 1]] as [number, number][] },
+        BINANCE_FUTURE_BTC_USDT: { bids: [[62475, 1]] as [number, number][], asks: [[62485, 1]] as [number, number][] },
+      },
+      storedDeribit: { bids: [['62500', '1']] as Level[], asks: [['62510', '1']] as Level[] },
+      storedBinance: { bids: [['62437.5', '1']] as Level[], asks: [['62447.5', '1']] as Level[] },
+    },
+  ])('returns known 7-day median and max(preview, median) - 2bp floor ($label)', async ({ short, long, makerLeg, live, storedDeribit, storedBinance }) => {
+    const store = makeTempStore();
+    const world = setupBtcPreviewWorld(store, live);
+    seedMinutes(store, Math.floor(world.clock.now() / MINUTE), MIN_MINUTES, storedDeribit, storedBinance);
+    const { body } = await world.preview({
+      underlying: 'BTC',
+      short,
+      long,
       quantity: '0.01',
-      makerLeg: 'long',
+      makerLeg,
       leverage: { short: '5', long: '5' },
     });
-    expect(res3.body.data.content.entrySpreadBp).toBe('4');
-    expect(res3.body.data.content.entryMedian).toEqual({ status: 'known', medianBp: '10', minutes: MIN_MINUTES });
-    expect(res3.body.data.content.entryFloorBp).toBe('8');
+    expect(body.data.blockers).toEqual([]);
+    expect(body.data.content.entrySpreadBp).toBe('4');
+    expect(body.data.content.entryMedian).toEqual({ status: 'known', medianBp: '10', minutes: MIN_MINUTES });
+    expect(body.data.content.entryFloorBp).toBe('8');
   });
 
   it('keeps preview - 2bp when the preview spread beats the 7-day median', async () => {
