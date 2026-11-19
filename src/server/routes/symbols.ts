@@ -3,7 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import { isFundingOpenCoin, isSupportedCoin } from '../../core/coins';
 import { CoreError } from '../../core/errors';
 import { isQuoteTwin, parseSymbol } from '../../core/numbers';
-import type { AppDeps } from '../app';
+import { readCrossEx, type AppDeps } from '../app';
 import { TTL } from '../cache';
 import { positionLimitFor } from './leverage';
 
@@ -60,7 +60,7 @@ export async function livePerps(
   const { value, stale } = await deps.cache.get(
     'rules:all',
     TTL.static,
-    async () => (await deps.getClients().crossEx.listCrossexRuleSymbols()).body,
+    () => readCrossEx(deps, async (c) => (await c.listCrossexRuleSymbols()).body),
     { fresh },
   );
   const list = value

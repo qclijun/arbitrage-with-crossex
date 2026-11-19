@@ -52,7 +52,7 @@ import { isSupportedCoin, SUPPORTED_COINS } from '../../core/coins';
 import { classifyGateError, CoreError } from '../../core/errors';
 import { rememberMarks } from '../../core/marks';
 import { isQuoteTwin, parseSymbol } from '../../core/numbers';
-import type { AppDeps } from '../app';
+import { readCrossEx, type AppDeps } from '../app';
 import { TTL } from '../cache';
 import { currentRebateClient, loggedInRoot } from '../borosRebate';
 import { GATE_HISTORY_FLOOR_MS, INTEREST_MAX_PAGES, INTEREST_PAGE_SIZE } from '../interestLedger';
@@ -354,18 +354,20 @@ async function fetchInterestPaid(
   let capped = false;
   const from = Math.max(sinceSec * 1000, GATE_HISTORY_FLOOR_MS);
   const to = Date.now();
-  for (let page = 1; page <= MAX_PAGES; page += 1) {
-    const { body } = await deps.getClients().crossEx.listCrossexHistoryMarginInterests({
-      from,
-      to,
-      page,
-      limit: PAGE_LIMIT,
-    });
-    const batch = body as InterestRecordLike[];
-    rows.push(...batch);
-    if (batch.length < PAGE_LIMIT) break;
-    if (page === MAX_PAGES) capped = true;
-  }
+  await readCrossEx(deps, async (crossEx) => {
+    for (let page = 1; page <= MAX_PAGES; page += 1) {
+      const { body } = await crossEx.listCrossexHistoryMarginInterests({
+        from,
+        to,
+        page,
+        limit: PAGE_LIMIT,
+      });
+      const batch = body as InterestRecordLike[];
+      rows.push(...batch);
+      if (batch.length < PAGE_LIMIT) break;
+      if (page === MAX_PAGES) capped = true;
+    }
+  });
   const byCoin: Record<string, number> = {};
   let paidUsd = 0;
   let oldest = Number.POSITIVE_INFINITY;
@@ -414,21 +416,23 @@ async function fetchClosedPositions(
 ): Promise<{ rows: HistoryPositionLike[]; coversFromSec: number }> {
   const rows: HistoryPositionLike[] = [];
   let capped = false;
-  for (let page = 1; page <= MAX_PAGES; page += 1) {
-    // ⚠ NO `from` here: the venue filters that parameter by the position's
-    // OPEN time, so a window starting mid-life dropped the very closed row
-    // whose realized price PnL offsets the surviving legs' uPnL (an Aug-24
-    // window lost the Jul-31-opened +\$831k close and reported −\$829k).
-    // The route already windows by CLOSE time (updateTime) after the fetch.
-    const { body } = await deps.getClients().crossEx.listCrossexHistoryPositions({
-      page,
-      limit: PAGE_LIMIT,
-    });
-    const batch = body as HistoryPositionLike[];
-    rows.push(...batch);
-    if (batch.length < PAGE_LIMIT) break;
-    if (page === MAX_PAGES) capped = true;
-  }
+  await readCrossEx(deps, async (crossEx) => {
+    for (let page = 1; page <= MAX_PAGES; page += 1) {
+      // ⚠ NO `from` here: the venue filters that parameter by the position's
+      // OPEN time, so a window starting mid-life dropped the very closed row
+      // whose realized price PnL offsets the surviving legs' uPnL (an Aug-24
+      // window lost the Jul-31-opened +\$831k close and reported −\$829k).
+      // The route already windows by CLOSE time (updateTime) after the fetch.
+      const { body } = await crossEx.listCrossexHistoryPositions({
+        page,
+        limit: PAGE_LIMIT,
+      });
+      const batch = body as HistoryPositionLike[];
+      rows.push(...batch);
+      if (batch.length < PAGE_LIMIT) break;
+      if (page === MAX_PAGES) capped = true;
+    }
+  });
   const oldest = oldestSec(rows);
   return { rows, coversFromSec: capped && Number.isFinite(oldest) ? oldest : 0 };
 }
@@ -634,7 +638,7 @@ export function createAssetViewBuilder(deps: AppDeps) {
       const { value, stale } = await deps.cache.get(
         'positions',
         TTL.live,
-        async () => (await deps.getClients().crossEx.listCrossexPositions()).body,
+        () => readCrossEx(deps, async (c) => (await c.listCrossexPositions()).body),
         { fresh },
       );
       perpPositions = rememberMarks(value as PerpPositionLike[]).rows;
@@ -900,25 +904,30 @@ export function createAssetViewBuilder(deps: AppDeps) {
     const windowed = perpAvailable && perpPositions.length > 0 && sinceSec > 0;
     const trailingFromSec = nowSec - TRAILING_FUNDING_SEC;
     // The three ledgers are independent: read them concurrently, apply them in order below.
+    // All three use hourly cache keys + 300s TTL (TTL.fills) and are NOT bypassed by `fresh=1`:
+    // live state (positions, Boros collaterals, markets) still refreshes on `fresh=1`, while
+    // multi-page historical ledgers reuse the cached hour bucket.
     const fundingWindowRead = windowed ? deps.cache.get(
         `crossex:funding-window:${Math.floor(sinceSec / 3600)}`,
-        TTL.boros,
+        TTL.fills,
         async () => {
           const rows: Array<{ businessId?: string; change?: string; createTime?: string }> = [];
           let capped = true;
-          for (let page = 1; page <= 25; page += 1) {
-            const { body } = await deps.getClients().crossEx.listCrossexAccountBook({
-              statementType: 'FUNDING_FEE',
-              from: sinceSec * 1000 - 3_600_000,
-              limit: PAGE_LIMIT,
-              page,
-            });
-            rows.push(...(body as typeof rows));
-            if ((body as unknown[]).length < PAGE_LIMIT) {
-              capped = false;
-              break;
+          await readCrossEx(deps, async (crossEx) => {
+            for (let page = 1; page <= 25; page += 1) {
+              const { body } = await crossEx.listCrossexAccountBook({
+                statementType: 'FUNDING_FEE',
+                from: sinceSec * 1000 - 3_600_000,
+                limit: PAGE_LIMIT,
+                page,
+              });
+              rows.push(...(body as typeof rows));
+              if ((body as unknown[]).length < PAGE_LIMIT) {
+                capped = false;
+                break;
+              }
             }
-          }
+          });
           const byPosition = new Map<string, number>();
           for (const r of rows) {
             const pid = String(r.businessId ?? '').split('_')[0];
@@ -929,33 +938,33 @@ export function createAssetViewBuilder(deps: AppDeps) {
           }
           return { byPosition, capped };
         },
-        { fresh },
       ) : null;
     const feesWindowRead = windowed ? deps.cache.get(
         `crossex:fees-window:${Math.floor(sinceSec / 3600)}`,
-        TTL.boros,
+        TTL.fills,
         async () => {
           const bySymbol = new Map<string, number>();
           let capped = true;
-          for (let page = 1; page <= 25; page += 1) {
-            const { body } = await deps.getClients().crossEx.listCrossexHistoryTrades({
-              page,
-              limit: PAGE_LIMIT,
-              from: sinceSec * 1000,
-            });
-            for (const f of body as Array<{ symbol?: string; fee?: string }>) {
-              const sym = String(f.symbol ?? '');
-              if (!sym) continue;
-              bySymbol.set(sym, (bySymbol.get(sym) ?? 0) + Math.abs(Number(f.fee) || 0));
+          await readCrossEx(deps, async (crossEx) => {
+            for (let page = 1; page <= 25; page += 1) {
+              const { body } = await crossEx.listCrossexHistoryTrades({
+                page,
+                limit: PAGE_LIMIT,
+                from: sinceSec * 1000,
+              });
+              for (const f of body as Array<{ symbol?: string; fee?: string }>) {
+                const sym = String(f.symbol ?? '');
+                if (!sym) continue;
+                bySymbol.set(sym, (bySymbol.get(sym) ?? 0) + Math.abs(Number(f.fee) || 0));
+              }
+              if ((body as unknown[]).length < PAGE_LIMIT) {
+                capped = false;
+                break;
+              }
             }
-            if ((body as unknown[]).length < PAGE_LIMIT) {
-              capped = false;
-              break;
-            }
-          }
+          });
           return { bySymbol, capped };
         },
-        { fresh },
       ) : null;
     /**
      * TRAILING funding, per position: what each open perp actually collected
@@ -970,26 +979,27 @@ export function createAssetViewBuilder(deps: AppDeps) {
         `crossex:funding-7d:${Math.floor(nowSec / 3600)}`,
         TTL.fills,
         async () => {
-          const byPosition = new Map<string, number>();
-          for (let page = 1; page <= 25; page += 1) {
-            const { body } = await deps.getClients().crossEx.listCrossexAccountBook({
-              statementType: 'FUNDING_FEE',
-              from: trailingFromSec * 1000,
-              limit: PAGE_LIMIT,
-              page,
-            });
-            for (const r of body as Array<{ businessId?: string; change?: string; createTime?: string }>) {
-              const pid = String(r.businessId ?? '').split('_')[0];
-              const usd = Number(r.change);
-              if (!pid || !Number.isFinite(usd) || epochToSec(fin(r.createTime)) < trailingFromSec) continue;
-              byPosition.set(pid, (byPosition.get(pid) ?? 0) + usd);
+          return await readCrossEx(deps, async (crossEx) => {
+            const byPosition = new Map<string, number>();
+            for (let page = 1; page <= 25; page += 1) {
+              const { body } = await crossEx.listCrossexAccountBook({
+                statementType: 'FUNDING_FEE',
+                from: trailingFromSec * 1000,
+                limit: PAGE_LIMIT,
+                page,
+              });
+              for (const r of body as Array<{ businessId?: string; change?: string; createTime?: string }>) {
+                const pid = String(r.businessId ?? '').split('_')[0];
+                const usd = Number(r.change);
+                if (!pid || !Number.isFinite(usd) || epochToSec(fin(r.createTime)) < trailingFromSec) continue;
+                byPosition.set(pid, (byPosition.get(pid) ?? 0) + usd);
+              }
+              if ((body as unknown[]).length < PAGE_LIMIT) return byPosition;
             }
-            if ((body as unknown[]).length < PAGE_LIMIT) return byPosition;
-          }
-          // Capped: an undercounted week would state a rate nobody earned.
-          return null;
+            // Capped: an undercounted week would state a rate nobody earned.
+            return null;
+          });
         },
-        { fresh },
       ) : null;
     for (const read of [fundingWindowRead, feesWindowRead, funding7dRead]) read?.catch(() => {}); // awaited below
     if (windowed) {

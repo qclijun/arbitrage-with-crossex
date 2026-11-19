@@ -8,6 +8,7 @@ import Fastify, { type FastifyInstance, type FastifyReply } from 'fastify';
 import type { FetchLike } from '../core/boros/client';
 import type { BorosOrderClient } from '../core/boros/orders';
 import type { Clients } from '../core/clients';
+import type { CrossExApi } from 'gate-api';
 import { classifyGateError } from '../core/errors';
 import type { Store } from '../engine/db';
 import type { Clock, VenuePort } from '../engine/types';
@@ -60,6 +61,9 @@ import type { TelegramSync } from './telegram/sync';
 
 export interface AppDeps {
   getClients(): Clients;
+  /** Optional read-only Gate CrossEx transport (reuses keep-alive proxy tunnels).
+   * Falls back to `getClients().crossEx` when absent; order writes/queries/cancels stay on `getClients()`. */
+  withReadClient?: <T>(fn: (client: CrossExApi) => Promise<T>) => Promise<T>;
   cache: TtlCache;
   dataDir: string;
   /** The execution engine's store + venue port + clock. Absent in public mode.
@@ -156,6 +160,13 @@ const CONTENT_SECURITY_POLICY = [
   "frame-ancestors 'none'",
   "object-src 'none'",
 ].join('; ');
+
+export function readCrossEx<T>(
+  deps: Pick<AppDeps, 'getClients' | 'withReadClient'>,
+  fn: (client: CrossExApi) => Promise<T>,
+): Promise<T> {
+  return deps.withReadClient ? deps.withReadClient(fn) : fn(deps.getClients().crossEx);
+}
 
 export function buildApp(deps: AppDeps): FastifyInstance {
   const app = Fastify({ logger: false });

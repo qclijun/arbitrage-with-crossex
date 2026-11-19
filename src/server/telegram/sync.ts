@@ -4,6 +4,7 @@ import { isSupportedCoin } from '../../core/coins';
 import { buildTriggerCoins, type TriggerCoin, type TriggerRoll } from '../../core/alerts/triggers';
 import type { Clients } from '../../core/clients';
 import { computeExposure } from '../../core/positions';
+import { readCrossEx, type AppDeps } from '../app';
 import { TTL, type TtlCache } from '../cache';
 import { marginTiersFor } from '../routes/positions';
 import { readOwnerJson, writeOwnerOnlyJson } from '../secretFile';
@@ -60,11 +61,10 @@ export interface TelegramSyncOptions {
   wallet?: () => string | null;
 }
 
-export async function readTriggerCoins(deps: { cache: TtlCache; getClients: () => Clients }): Promise<TriggerCoin[]> {
-  const crossEx = deps.getClients().crossEx;
+export async function readTriggerCoins(deps: Pick<AppDeps, 'cache' | 'getClients' | 'withReadClient'>): Promise<TriggerCoin[]> {
   const [account, positions] = await Promise.all([
-    deps.cache.get('account', TTL.live, async () => (await crossEx.getCrossexAccount()).body, { fresh: true }),
-    deps.cache.get('positions', TTL.live, async () => (await crossEx.listCrossexPositions()).body, { fresh: true }),
+    deps.cache.get('account', TTL.live, () => readCrossEx(deps, async (c) => (await c.getCrossexAccount()).body), { fresh: true }),
+    deps.cache.get('positions', TTL.live, () => readCrossEx(deps, async (c) => (await c.listCrossexPositions()).body), { fresh: true }),
   ]);
   const rows = positions.value as unknown as CrossexPosition[];
   const tiers = await marginTiersFor(

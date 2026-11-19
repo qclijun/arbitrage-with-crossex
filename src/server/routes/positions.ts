@@ -3,7 +3,7 @@ import type { MarginTiers } from '../../../web/src/lib/liquidation';
 import { loadMarginTiers } from '../../core/marginTiers';
 import { rememberMarks } from '../../core/marks';
 import { computeExposure } from '../../core/positions';
-import type { AppDeps } from '../app';
+import { readCrossEx, type AppDeps } from '../app';
 import { TTL, type TtlCache } from '../cache';
 
 export async function marginTiersFor(
@@ -30,7 +30,7 @@ export function positionsRoutes(deps: AppDeps) {
       const { value, stale, observedAt } = await deps.cache.get(
         'positions',
         TTL.live,
-        async () => (await deps.getClients().crossEx.listCrossexPositions()).body,
+        () => readCrossEx(deps, async (c) => (await c.listCrossexPositions()).body),
         { fresh },
       );
       const { rows } = rememberMarks(value ?? []);
@@ -43,7 +43,7 @@ export function positionsRoutes(deps: AppDeps) {
       if (rows.length) {
         try {
           const rules = await deps.cache.get('rules:all', TTL.static,
-            async () => (await deps.getClients().crossEx.listCrossexRuleSymbols()).body);
+            () => readCrossEx(deps, async (c) => (await c.listCrossexRuleSymbols()).body));
           if (!rules.stale) for (const row of rows) {
             const matches = rules.value.filter(r => r.symbol === row.symbol && r.businessType === 'FUTURE' && r.state === 'live'
               && Number(r.delistTime ?? '0') === 0);

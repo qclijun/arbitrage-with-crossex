@@ -36,7 +36,8 @@ it('funding reads use their own 8-socket pool; a credential commit retires both 
   }
   await expect(transports.fundingReads.reads.account()).rejects.toThrow(/closed/);
   await expect(engineRead()).rejects.toThrow(/closed/);
-  for (const pool of [transports.fundingReads.transport, transports.engine]) {
+  await expect(transports.readOnly.use((c) => c.getCrossexAccount())).rejects.toThrow(/closed/);
+  for (const pool of [transports.fundingReads.transport, transports.engine, transports.readOnly]) {
     expect(pool.stats()).toMatchObject({ maxSockets: null, retiringSessions: 0 });
   }
 });

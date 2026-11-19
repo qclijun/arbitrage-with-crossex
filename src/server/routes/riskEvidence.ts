@@ -8,6 +8,7 @@ import { resolveBorosFetch } from '../../core/boros/client';
 import { readAgentApproval } from '../borosAgentApproval';
 import { credentialIdentity } from '../readScope';
 import { sameRiskTerminal } from '../riskTerminal';
+import { consumeSharedAssetSnapshot } from '../riskAssetSnapshot';
 import { rolloverEvidence } from '../rolloverEvidence';
 import { canonicalRiskIdentity, contracts, rules, validMetric, type Condition, type MetricEvidence, type RiskScope, type RiskBaseline, type RiskSupplement } from '../../core/risk';
 
@@ -90,9 +91,16 @@ export function riskEvidenceRoutes(deps: AppDeps) {
           obs.coverage_complete === true, finite(obs.ttl_seconds) ? obs.ttl_seconds : 0);
         if (obs.unit !== undefined && obs.unit !== contracts[id].unit) metrics[id].unit = String(obs.unit);
       }
-      const rollover = await deps.cache.get(`risk:rollover:${scope.credentialId}:${address}:${accountId}`, 30_000,
-        () => rolloverEvidence(app, deps, scope, { host: req.headers.host ?? 'localhost:6688',
-          'x-arb-token': String(req.headers['x-arb-token'] ?? '') }));
+      const evidenceHeaders = { host: req.headers.host ?? 'localhost:6688',
+        'x-arb-token': String(req.headers['x-arb-token'] ?? '') };
+      const snapshotHeader = req.headers['x-risk-asset-snapshot'];
+      const sharedAsset = typeof snapshotHeader === 'string' && snapshotHeader
+        ? consumeSharedAssetSnapshot(deps, snapshotHeader)
+        : undefined;
+      const rollover = sharedAsset
+        ? { value: await rolloverEvidence(app, deps, scope, evidenceHeaders, sharedAsset) }
+        : await deps.cache.get(`risk:rollover:${scope.credentialId}:${address}:${accountId}`, 30_000,
+            () => rolloverEvidence(app, deps, scope, evidenceHeaders));
       Object.assign(metrics, rollover.value);
       let baseline: RiskBaseline | null = null;
       const b = record(config.baseline);

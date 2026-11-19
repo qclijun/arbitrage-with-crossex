@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import type { AppDeps } from '../app';
+import { readCrossEx, type AppDeps } from '../app';
 import { TTL } from '../cache';
 import { classifyGateError } from '../../core/errors';
 import { bucketsFrom } from '../../core/rebalance/plan';
@@ -21,8 +21,8 @@ export function accountRoutes(deps: AppDeps) {
     app.get('/account/liquidation', async (req, reply) => {
       const fresh = (req.query as { fresh?: string }).fresh === '1';
       const [account, positions] = await Promise.all([
-        deps.cache.get('account', TTL.live, async () => (await deps.getClients().crossEx.getCrossexAccount()).body, { fresh }),
-        deps.cache.get('positions', TTL.live, async () => (await deps.getClients().crossEx.listCrossexPositions()).body, { fresh }),
+        deps.cache.get('account', TTL.live, () => readCrossEx(deps, async (c) => (await c.getCrossexAccount()).body), { fresh }),
+        deps.cache.get('positions', TTL.live, () => readCrossEx(deps, async (c) => (await c.listCrossexPositions()).body), { fresh }),
       ]);
       const rows = positions.value ?? [];
       const exposure = computeExposure(rows);
@@ -42,7 +42,7 @@ export function accountRoutes(deps: AppDeps) {
     app.get('/account/interest', async (req, reply) => {
       const fresh = (req.query as { fresh?: string }).fresh === '1';
       const fetchRates = () => deps.cache.get('interest:rate', TTL.static,
-        async () => (await deps.getClients().crossEx.getCrossexInterestRate()).body, { fresh });
+        () => readCrossEx(deps, async (c) => (await c.getCrossexInterestRate()).body), { fresh });
       type RatesOutcome = { rates: Awaited<ReturnType<typeof fetchRates>> } | { ratesError: string };
       const readRates = async (): Promise<RatesOutcome> => {
         for (let attempt = 1; ; attempt += 1) {
@@ -59,7 +59,7 @@ export function accountRoutes(deps: AppDeps) {
         }
       };
       const [account, rateOutcome] = await Promise.all([
-        deps.cache.get('account', TTL.live, async () => (await deps.getClients().crossEx.getCrossexAccount()).body, { fresh }),
+        deps.cache.get('account', TTL.live, () => readCrossEx(deps, async (c) => (await c.getCrossexAccount()).body), { fresh }),
         readRates(),
       ]);
       const rates = 'rates' in rateOutcome ? rateOutcome.rates : null;
@@ -74,7 +74,7 @@ export function accountRoutes(deps: AppDeps) {
       const { value, stale, observedAt } = await deps.cache.get(
         'account',
         TTL.live,
-        async () => (await deps.getClients().crossEx.getCrossexAccount()).body,
+        () => readCrossEx(deps, async (c) => (await c.getCrossexAccount()).body),
         { fresh },
       );
       return reply.ok(value, { stale, observedAt });

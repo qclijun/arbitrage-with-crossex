@@ -1,6 +1,9 @@
+/// <reference path="./proxy-from-env.d.ts" />
 import 'dotenv/config';
 import axios, { type AxiosInstance, type AxiosProxyConfig } from 'axios';
 import { ApiClient, CrossExApi, FuturesApi, SpotApi } from 'gate-api';
+import { HttpsProxyAgent } from 'https-proxy-agent';
+import { getProxyForUrl } from 'proxy-from-env';
 import { CoreError } from './errors';
 
 /** Axios timeout on every Gate call; queue/CONNECT/TLS coverage is not a proven
@@ -94,6 +97,26 @@ export function makeClientsIfConfigured(): Clients | null {
   return makeClients();
 }
 
+export function proxyRouteOf(
+  proxy?: AxiosProxyConfig,
+  endpoint = 'https://api.gateio.ws/api/v4',
+): string | undefined {
+  if (!proxy) return getProxyForUrl(endpoint) || undefined;
+  const host = proxy.host.includes(':') && !proxy.host.startsWith('[') ? `[${proxy.host}]` : proxy.host;
+  return `${proxy.protocol}://${host}:${proxy.port}`;
+}
+
+export function keepAliveAgentOptions(maxSockets: number) {
+  return {
+    keepAlive: true,
+    maxSockets,
+    maxTotalSockets: maxSockets,
+    maxFreeSockets: Number.isFinite(maxSockets) ? maxSockets : 8,
+    scheduling: 'lifo' as const,
+    timeout: 30_000,
+  };
+}
+
 /**
  * Unsigned CrossEx client for the endpoints Gate serves PUBLICLY — the SDK
  * declares `authSettings = []` for `/crossex/rule/symbols` and
@@ -102,12 +125,43 @@ export function makeClientsIfConfigured(): Clients | null {
  * never has to gate them behind credentials (only `/crossex/fee` and the
  * account/order endpoints are genuinely per-user).
  *
- * Memoized: one ApiClient, same base path and interceptors as the signed one.
+ * Reuses a keep-alive proxy tunnel when a proxy is configured, drains in-flight
+ * calls on proxy route change, and falls back to direct Axios when unproxied.
  */
-let publicClient: CrossExApi | undefined;
+interface PublicPoolEntry {
+  route: string | undefined;
+  agent?: HttpsProxyAgent<string>;
+  client: CrossExApi;
+  inFlight: number;
+  retired: boolean;
+}
+let publicPool: PublicPoolEntry | undefined;
+function releasePublicPool(entry: PublicPoolEntry): void {
+  if (entry.retired && entry.inFlight === 0) entry.agent?.destroy();
+}
 export function publicCrossEx(): CrossExApi {
-  publicClient ??= new CrossExApi(new ApiClient(undefined, axios.create({ timeout: GATE_HTTP_TIMEOUT_MS, proxy: gateProxy() })));
-  return publicClient;
+  const route = proxyRouteOf(gateProxy());
+  if (publicPool && publicPool.route === route) return publicPool.client;
+  if (publicPool) {
+    publicPool.retired = true;
+    releasePublicPool(publicPool);
+  }
+  const agent = route ? new HttpsProxyAgent(route, keepAliveAgentOptions(8)) : undefined;
+  const http = axios.create(
+    agent ? { timeout: GATE_HTTP_TIMEOUT_MS, proxy: false, httpsAgent: agent } : { timeout: GATE_HTTP_TIMEOUT_MS },
+  );
+  const entry: PublicPoolEntry = { route, agent, client: undefined as unknown as CrossExApi, inFlight: 0, retired: false };
+  http.interceptors.request.use((config) => {
+    entry.inFlight++;
+    return config;
+  });
+  http.interceptors.response.use(
+    (res) => { entry.inFlight--; releasePublicPool(entry); return res; },
+    (err) => { entry.inFlight--; releasePublicPool(entry); return Promise.reject(err); },
+  );
+  entry.client = new CrossExApi(new ApiClient(undefined, http));
+  publicPool = entry;
+  return entry.client;
 }
 
 /** Gate for routes that need a live client while the server may be unconfigured. */

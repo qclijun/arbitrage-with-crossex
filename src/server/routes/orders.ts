@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { CoreError } from '../../core/errors';
 import { commands } from '../../engine/loop';
-import type { AppDeps } from '../app';
+import { readCrossEx, type AppDeps } from '../app';
 import { TTL } from '../cache';
 
 interface HistoryQuery {
@@ -56,9 +56,9 @@ export function ordersRoutes(deps: AppDeps) {
         async () =>
           normalizeOpenOrders(
             (
-              await deps
-                .getClients()
-                .crossEx.listCrossexOpenOrders(q.symbol ? { symbol: q.symbol } : {})
+              await readCrossEx(deps, (c) =>
+                c.listCrossexOpenOrders(q.symbol ? { symbol: q.symbol } : {}),
+              )
             ).body,
           ),
         { fresh: q.fresh === '1' },
@@ -69,9 +69,9 @@ export function ordersRoutes(deps: AppDeps) {
     app.get('/orders/history', async (req, reply) => {
       const q = req.query as HistoryQuery;
       const { page, limit, from, to } = pageParams(q);
-      const { body: orders } = await deps
-        .getClients()
-        .crossEx.listCrossexHistoryOrders({ page, limit, symbol: q.symbol, from, to });
+      const { body: orders } = await readCrossEx(deps, (c) =>
+        c.listCrossexHistoryOrders({ page, limit, symbol: q.symbol, from, to }),
+      );
       return reply.ok({ orders, page, limit, hasMore: orders.length === limit });
     });
 

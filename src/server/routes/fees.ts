@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import type { AppDeps } from '../app';
+import { readCrossEx, type AppDeps } from '../app';
 import { TTL } from '../cache';
 
 export function feesRoutes(deps: AppDeps) {
@@ -9,7 +9,7 @@ export function feesRoutes(deps: AppDeps) {
       const { value, stale } = await deps.cache.get(
         'fees',
         TTL.static,
-        async () => (await deps.getClients().crossEx.getCrossexFee()).body,
+        () => readCrossEx(deps, async (c) => (await c.getCrossexFee()).body),
         { fresh },
       );
       return reply.ok(value, { stale });

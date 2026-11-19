@@ -12,7 +12,7 @@ import { fx } from '../../engine/fx';
 import { reconcileContract } from '../../engine/slice-reconcile';
 import { SliceRefusal } from '../../engine/slices';
 import { UNKNOWN_ATTRIBUTION } from '../../engine/claim-types';
-import type { AppDeps } from '../app';
+import { readCrossEx, type AppDeps } from '../app';
 import { recordUnreconciled } from '../dealGates';
 import { refuse } from '../errorReply';
 import { readSignedPositions, signedPositions } from '../livePositions';
@@ -21,7 +21,7 @@ import { TTL } from '../cache';
 async function readPositions(deps: AppDeps, cached = false, fresh = false, evidence?: (observedAt: number, stale: boolean) => void): Promise<Map<string, string> | null> {
   try {
     if (!cached) return await readSignedPositions(deps.getClients());
-    const { value, observedAt, stale } = await deps.cache.get('positions', TTL.live, async () => (await deps.getClients().crossEx.listCrossexPositions()).body, { fresh });
+    const { value, observedAt, stale } = await deps.cache.get('positions', TTL.live, () => readCrossEx(deps, async (c) => (await c.listCrossexPositions()).body), { fresh });
     evidence?.(observedAt, stale);
     return stale ? null : signedPositions(value);
   } catch {

@@ -3,7 +3,8 @@ import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import type { AppDeps } from './app';
 import { sameRiskTerminal } from './riskTerminal';
-import { contracts, materialBorosLeg, MIN_ORDER_VALUE_USD, type MetricEvidence, type RiskScope } from '../core/risk';
+import { contracts, materialBorosLeg, MIN_ORDER_VALUE_USD, scopeKey, type MetricEvidence, type RiskScope } from '../core/risk';
+import type { SharedAssetSnapshot } from './riskAssetSnapshot';
 import type { AssetViewResponse } from '../../web/src/api/types';
 
 import { rolloverWatchProfile as profile, watchProgress, watchPreview, watchRequest, nextWatchProbe,
@@ -56,7 +57,7 @@ async function dailyDetails(dataDir: string, now: number, remaining: number, quo
  * No execute, signing, authorization, gas top-up or notification path is reachable.
  */
 export async function rolloverEvidence(app: FastifyInstance, deps: AppDeps, scope: RiskScope,
-  headers: Record<string, string>): Promise<Record<string, MetricEvidence>> {
+  headers: Record<string, string>, sharedAsset?: SharedAssetSnapshot): Promise<Record<string, MetricEvidence>> {
   if (scope.address !== WATCH_ADDRESS || scope.accountId !== 0
     || process.env.BOROS_ROOT_ADDRESS?.toLowerCase() !== WATCH_ADDRESS) return {};
   const source = 'docs/rollover_watch.md · 196/198 → 209/213 · 3.9888313 ETH · POST /api/boros/roll/simulate (read-only)';
@@ -79,7 +80,17 @@ export async function rolloverEvidence(app: FastifyInstance, deps: AppDeps, scop
         || time > Date.now() || Date.now() - time > 120000) throw new Error('Read failed, stale or unscoped source');
       return body.data;
     };
-    const asset = await read(`/asset-view/${scope.address}`) as AssetViewResponse;
+    let asset: AssetViewResponse;
+    if (sharedAsset) {
+      if (!sharedAsset.ok || !sharedAsset.data || sharedAsset.meta?.stale || (sharedAsset.data as { stale?: unknown }).stale
+        || sharedAsset.meta?.credentialId !== scope.credentialId
+        || scopeKey(sharedAsset.scope) !== scopeKey(scope)) {
+        throw new Error('Read failed, stale or unscoped source');
+      }
+      asset = sharedAsset.data;
+    } else {
+      asset = await read(`/asset-view/${scope.address}`) as AssetViewResponse;
+    }
     const risk = asset.risk;
     if (!risk || risk.address.toLowerCase() !== scope.address || risk.accountId !== scope.accountId
       || risk.version !== 2 || !risk.positionsComplete || risk.stale || !finite(risk.observedAt)
