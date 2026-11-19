@@ -136,14 +136,6 @@ function resolveHedgeSymbols(rules: RuleSymbol[]): Map<string, string> {
  * `/crossex/rule/risk_limits` need no credentials, so the market view serves the
  * real universe and the real leverage caps with or without keys.
  */
-export function ruleClient(deps: AppDeps): CrossExApi {
-  try {
-    return deps.getClients().crossEx;
-  } catch {
-    return publicCrossEx();
-  }
-}
-
 export async function withRuleClient<T>(
   deps: Pick<AppDeps, 'getClients' | 'withReadClient'>,
   fn: (client: CrossExApi) => Promise<T>,

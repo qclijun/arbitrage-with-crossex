@@ -19,3 +19,11 @@ Axios 内置代理用的是 `https-proxy-agent@5` / `agent-base@6`，每次请�
 - [ ] 未配置代理时行为不变。
 - [ ] 记录 asset-view 的 server-timing（`gate`、`ledgers`）改动前后的对照。
 - [ ] 离线验证和生产构建通过。不重启运行中的终端；上线前由用户审阅。
+
+## 验证对照记录（2026-11-20）
+
+- **合成 CONNECT 代理（100ms CONNECT 延迟，连续 2 次 `/api/asset-view/:addr?fresh=1&rebates=0`）**：
+  - 改动前（无只读复用池）：`tunnels = 9`，`r1: gate;dur=140, ledgers;dur=119, assemble;dur=113`，`r2: gate;dur=118, ledgers;dur=0, assemble;dur=113`。
+  - 改动后（`readOnly` keepAlive 池）：`tunnels = 3`（第 2 次 0 新建隧道），`r1: gate;dur=119, ledgers;dur=111, assemble;dur=2`，`r2: gate;dur=4, ledgers;dur=0, assemble;dur=3`。
+- **运行中终端（`127.0.0.1:6688`，旧代码未重启，只读采样基线）**：
+  - `#1: gate;dur=1654, ledgers;dur=2191`；`#2: gate;dur=653, ledgers;dur=4875`。新分支上线需用户审阅后重启终端生效。

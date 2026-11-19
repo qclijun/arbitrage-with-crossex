@@ -26,7 +26,7 @@ function previousReport(raw?: string): PreviousReport | null {
   } catch { throw new CoreError('Invalid prior Risk state', 'validation'); }
 }
 
-const REPORT_SOFT_BUDGET_MS = 45_000;
+const REPORT_SOFT_BUDGET_MS = 40_000;
 const OPPORTUNITIES_TIMEOUT_MS = 15_000;
 
 /** Read-only composition of existing GET routes, using the exact Risk page model. */
@@ -51,9 +51,21 @@ export function riskReportRoutes(deps: AppDeps) {
         (sources[name] ??= []).push(timing);
         let timer: ReturnType<typeof setTimeout> | undefined;
         try {
-          const pending = app.inject({ method: 'GET', url: `/api${url}`, headers: extraHeaders ? { ...headers, ...extraHeaders } : headers });
+          const controller = timeoutMs === undefined ? undefined : new AbortController();
+          const pending = app.inject({
+            method: 'GET',
+            url: `/api${url}`,
+            headers: extraHeaders ? { ...headers, ...extraHeaders } : headers,
+            ...(controller ? { signal: controller.signal } : {}),
+          });
+          pending.catch(() => undefined);
           const response = timeoutMs === undefined ? await pending : await Promise.race([pending,
-            new Promise<never>((_resolve, reject) => { timer = setTimeout(() => reject(new Error('Read timed out')), timeoutMs); }),
+            new Promise<never>((_resolve, reject) => {
+              timer = setTimeout(() => {
+                controller?.abort();
+                reject(new Error('Read timed out'));
+              }, timeoutMs);
+            }),
           ]);
           const envelope = response.json();
           if (response.statusCode !== 200 || envelope.ok !== true) throw new Error('Read failed');

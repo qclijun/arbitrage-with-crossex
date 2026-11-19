@@ -132,10 +132,12 @@ describe('risk report opportunities timeout isolation', () => {
   it('caps opportunities wait and degrades only rollover.next_net_apr to UNKNOWN on timeout', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     let releaseOpp: (() => void) | undefined;
+    let oppAborted = false;
     let oppEntered!: () => void;
     const oppStarted = new Promise<void>((resolve) => { oppEntered = resolve; });
 
-    const f = await setupExpiringFixture(async () => {
+    const f = await setupExpiringFixture(async (req: any) => {
+      req.raw.on('close', () => { oppAborted = true; });
       oppEntered();
       await new Promise<void>((done) => { releaseOpp = done; });
       return { ok: false };
@@ -148,6 +150,7 @@ describe('risk report opportunities timeout isolation', () => {
     releaseOpp?.();
 
     expect(res.statusCode).toBe(200);
+    expect(oppAborted).toBe(true);
     const envelope = res.json();
     const r = envelope.data;
     expect(r.complete).toBe(true);
@@ -178,7 +181,7 @@ print(json.dumps({'opp_status': opp['status'], 'opp_val': opp['metrics']['rollov
     expect(JSON.parse(py.stdout)).toEqual({ opp_status: 'UNKNOWN', opp_val: null, data_status: 'OK' });
   });
 
-  it('shrinks opportunities timeout to fit remaining 45s report soft budget', async () => {
+  it('shrinks opportunities timeout to fit remaining 40s report soft budget', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const startMs = NOW * 1000;
     let releaseOpp: (() => void) | undefined;
@@ -190,12 +193,12 @@ print(json.dumps({'opp_status': opp['status'], 'opp_val': opp['metrics']['rollov
       await new Promise<void>((done) => { releaseOpp = done; });
       return { ok: false };
     }, () => {
-      vi.mocked(Date.now).mockReturnValue(startMs + 38_000);
+      vi.mocked(Date.now).mockReturnValue(startMs + 33_000);
     });
 
     const pending = app!.inject({ url: f.url, headers: HOST });
     await oppStarted;
-    // Remaining budget is 45_000 - 38_000 = 7_000 ms (well below 15_000 ms)
+    // Remaining budget is 40_000 - 33_000 = 7_000 ms (well below 15_000 ms)
     await vi.advanceTimersByTimeAsync(7_001);
     const res = await pending;
     releaseOpp?.();
@@ -206,14 +209,14 @@ print(json.dumps({'opp_status': opp['status'], 'opp_val': opp['metrics']['rollov
     expect(r.checks.find((c: any) => c.id === 'rollover.next_net_apr').status).toBe('UNKNOWN');
   });
 
-  it('skips opportunities immediately when 45s report soft budget is already exhausted', async () => {
+  it('skips opportunities immediately when 40s report soft budget is already exhausted', async () => {
     const startMs = NOW * 1000;
     let oppCalled = 0;
     const f = await setupExpiringFixture(async (_req, reply) => {
       oppCalled++;
       return reply.ok({});
     }, () => {
-      vi.mocked(Date.now).mockReturnValue(startMs + 46_000);
+      vi.mocked(Date.now).mockReturnValue(startMs + 41_000);
     });
 
     const res = await app!.inject({ url: f.url, headers: HOST });

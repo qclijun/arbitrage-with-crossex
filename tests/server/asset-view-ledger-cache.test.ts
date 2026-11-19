@@ -6,7 +6,7 @@ import { borosStub } from '../helpers/boros-stub';
 import { gate, HOST, makeTestApp, mockGateGet } from './helpers/gate-nock';
 
 const ADDR = '0xB2684Cd15b0CF17050531C51d581A9dDc365f1ef';
-const BASE_NOW_SEC = 1800000100; // 100s into an hour boundary
+const BASE_NOW_SEC = 1800003550; // 50s before UTC hour boundary (1800003600)
 
 let app: FastifyInstance | undefined;
 afterEach(async () => {
@@ -159,24 +159,50 @@ describe('asset-view ledger cache under fresh=1', () => {
     expect(perp2.fundingUsd).toBe(20);
     expect(perp2.feesUsd).toBe(3.5);
     expect(perp2.fundingApr7d).toBeCloseTo(14 / 6000 / ((7 * 86400) / (365 * 86400)), 8);
+    expect(r2.data.borosMargin[0]).toMatchObject({
+      equityToken: 10,
+      equityUsd: 30000,
+      availableToken: 9,
+      availableUsd: 27000,
+    });
   });
 
-  it('rotates the hourly funding-7d key when crossing an hour boundary', async () => {
+  it('rotates the hourly funding-7d key when crossing an hour boundary within 300s TTL', async () => {
     setupApp();
+    const sinceSec = BASE_NOW_SEC - 10 * 86400;
     let bookCalls = 0;
-    mockOpenWindowGate(BASE_NOW_SEC, { onBook: () => { bookCalls++; } });
-    const r1 = (await app!.inject({ url: `/api/asset-view/${ADDR}?fresh=1&rebates=0`, headers: HOST })).json();
+    let tradeCalls = 0;
+    mockOpenWindowGate(BASE_NOW_SEC, {
+      onBook: () => { bookCalls++; },
+      onTrades: () => { tradeCalls++; },
+    });
+    const r1 = (await app!.inject({ url: `/api/asset-view/${ADDR}?since=${sinceSec}&fresh=1&rebates=0`, headers: HOST })).json();
     expect(r1.ok).toBe(true);
-    expect(bookCalls).toBe(2);
+    expect(bookCalls).toBe(2); // funding-window + funding-7d
+    expect(tradeCalls).toBe(1); // fees-window
 
-    // Advance past the hour boundary (BASE_NOW_SEC was 100s into hour -> +3505s enters next hour, within 300s? No, +3505s is next hour)
-    const nextHourSec = BASE_NOW_SEC + 3505;
+    // Advance +60s across the hour boundary (still well inside 300s TTL.fills):
+    // funding-window and fees-window stay cached; funding-7d key rotates and re-reads!
+    const nextHourSec = BASE_NOW_SEC + 60;
     vi.setSystemTime(nextHourSec * 1000);
-    mockOpenWindowGate(nextHourSec, { onBook: () => { bookCalls++; } });
-    const r2 = (await app!.inject({ url: `/api/asset-view/${ADDR}?fresh=1&rebates=0`, headers: HOST })).json();
+    mockGateGet('/positions', {
+      body: [{
+        symbol: 'HYPERLIQUID_FUTURE_ETH_USDC', position_id: 'pos-1', position_side: 'SHORT',
+        position_qty: '-2', position_value: '6000', entry_price: '3000', mark_price: '3000', leverage: '5',
+        upnl: '10', funding_fee: '999', fee: '888', initial_margin: '1200',
+        create_time: String((sinceSec - 3600) * 1000), update_time: String(nextHourSec * 1000), user_id: 'user-1',
+      }],
+    });
+    mockGateGet('/history_positions', { body: [] });
+    mockGateGet('/history_margin_interests', { body: [] });
+    gate().get('/api/v4/crossex/account_book').query(true).reply(200, () => {
+      bookCalls++;
+      return [{ business_id: 'pos-1_1', change: '14', create_time: String((nextHourSec - 3600) * 1000) }];
+    });
+    const r2 = (await app!.inject({ url: `/api/asset-view/${ADDR}?since=${sinceSec}&fresh=1&rebates=0`, headers: HOST })).json();
     expect(r2.ok).toBe(true);
-    // funding-7d key rotated on the new hour AND funding-window/fees-window expired after 300s TTL
-    expect(bookCalls).toBe(4);
+    expect(bookCalls).toBe(3);
+    expect(tradeCalls).toBe(1);
   });
 
   it('stays fail-closed when ledgers hit the 25-page cap (never treats capped 7d rate as 0)', async () => {
