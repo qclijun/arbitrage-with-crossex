@@ -15,7 +15,7 @@ it('keeps mapped candidates UNKNOWN when cadence samples are insufficient and ma
     rule('BINANCE_FUTURE_BTC_USDT'), rule('BYBIT_FUTURE_BTC_USDT'), rule('BINANCE_FUTURE_XBT_USDT'),
   ] });
   nock('https://fapi.binance.com').get('/fapi/v1/exchangeInfo').reply(200, { symbols: [
-    { symbol: 'BTCUSDT', baseAsset: 'BTC', quoteAsset: 'USDT', marginAsset: 'USDT', status: 'TRADING', contractType: 'PERPETUAL', onboardDate: 1_600_000_000_000 },
+    { symbol: 'BTCUSDT', baseAsset: 'BTC', quoteAsset: 'USDT', marginAsset: 'USDT', status: 'TRADING', contractType: 'PERPETUAL', underlyingType: 'COIN', onboardDate: 1_600_000_000_000 },
   ] });
   nock('https://api.bybit.com').get('/v5/market/instruments-info').query(true).reply(200, { retCode: 0, result: { list: [
     { symbol: 'BTCUSDT', baseCoin: 'BTC', quoteCoin: 'USDT', settleCoin: 'USDT', status: 'Trading', contractType: 'LinearPerpetual', launchTime: '1600000000000' },

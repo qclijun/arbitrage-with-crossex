@@ -26,15 +26,15 @@ Blocked by: 01
 ### 实现摘要
 
 - `src/core/funding/contract-evidence.ts`：为 `BINANCE:{BTC,ETH,SOL,XRP,DOGE}USDC` 补齐经济标的证明（Binance price 页 + USDⓈ-M Exchange Information + 当日 `exchangeInfo` 记录，证据见 [evidence/binance-usdc-perps.md](../evidence/binance-usdc-perps.md)）；`nativeFundingId` 仅对 `BINANCE` 放行 `USDT` 与 `USDC`（`ASTER`/`BYBIT` 保持 `USDT`）。
-- `src/core/funding/official-instruments.ts`：Binance/Aster 原生记录在存在 `underlyingType` 时要求为 `'COIN'`，继续拒绝非永续、保证金与报价币不一致或非 `TRADING` 合约。
-- `src/core/funding/feeds.ts`、`src/core/funding/ranking.ts`、`src/core/funding/market.ts`：`FUNDING_QUOTES.BINANCE` 改为 `['USDT', 'USDC']`（仅请求 `FUNDING_ASSETS × ['USDT', 'USDC']` 共 10 个合约，合计分钟权重 11 / 2400）；`parseBinanceStyle` 与 `binanceFunding` 按合约读取 `fundingIntervalHours`、`adjustedFundingRateCap`、`adjustedFundingRateFloor` 并存入 `CurrentFundingRate`（无记录时不沿用 USDT 值，格式非法时明确报 `INVALID_RESPONSE`）。
+- `src/core/funding/official-instruments.ts`：Binance/Aster 原生记录严格 fail-closed 要求 `underlyingType === 'COIN'`，继续拒绝缺失/非 `'COIN'`、非永续、保证金与报价币不一致或非 `TRADING` 合约。
+- `src/core/funding/feeds.ts`、`src/core/funding/ranking.ts`、`src/core/funding/market.ts`：`FUNDING_QUOTES.BINANCE` 改为 `['USDT', 'USDC']`（仅请求 `FUNDING_ASSETS × ['USDT', 'USDC']` 共 10 个合约，合计分钟权重 11 / 2400）；`parseBinanceStyle` 与 `binanceFunding` 共用 `parseBinanceInfoRow` 按合约读取并校验 `fundingIntervalHours`、`adjustedFundingRateCap`、`adjustedFundingRateFloor` 并存入 `CurrentFundingRate`（无记录时不沿用 USDT 值，格式非法时明确报 `INVALID_RESPONSE`）。
 - `src/core/funding/pair-valuation.ts`：`fundingRateEstimate` 显式禁止 `short.venue === long.venue`（Binance USDT 与 USDC 不组成任何方向配对）；允许 Binance USDC（`mark / USDC`）与其他场所（BYBIT/OKX/GATE/ASTER 的 `mark / USDT`、HL 的 `oracle / USDC`、Lighter/Deribit 的 `index / USDC`、Kraken 的 `index / USD`）组成配对并标明“费率差估算”；保持 Aster 不跨价格口径配对。
-- `src/server/funding/judge.ts`、`src/server/funding/evidence.ts`：预览阶段同样以 `same-venue-pair` 拦截同场所配对；`spreadHistoryOf` 校验 `SAMPLED_QUOTE`，避免 `BINANCE_*_USDC` 预览借用 `book-samples.sqlite` 中 Binance USDT 订单簿样本（返回 `entryMedian: unavailable`）。
+- `src/server/funding/judge.ts`、`src/server/funding/book-samples/index.ts`、`src/server/funding/evidence.ts`、`src/server/routes/fundingSpreads.ts`：预览阶段同样以 `same-venue-pair` 拦截同场所配对；`book-samples/index.ts` 导出单一真相源 `SAMPLED_BOOK_QUOTE`，`spreadHistoryOf` 据此避免 `BINANCE_*_USDC` 预览借用 `book-samples.sqlite` 中 Binance USDT 订单簿样本（返回 `entryMedian: unavailable`）；旧版 `GET /api/funding-spreads` 按 `FUNDING_QUOTES` 顺序确定性优先保留 `USDT` 报价。
 
 ### 验证
 
-- 新增离线回归：`tests/unit/funding-binance-usdc.test.ts`（16 例：五币映射与证据、未审核币种/报价/异常记录拒绝、10 合约行情与逐合约 cap/floor、正/零/负费率、缺失/非法费率或 cap 拒绝、跨场所配对与同场所排除）、`tests/unit/funding-binance-usdc-history.test.ts`（3 例：7–365d 历史采集/缺期/重复冲突/合约不符/`FUNDING_ASSETS` 范围限制）与 `tests/server/funding-binance-usdc-restore.test.ts`（4 例：预览同场所拦截、USDC 预览不借用 USDT 样本、USDT/USDC 双腿 365d 持久化与重启恢复、启动目录失败时通过 `retainedLegs` 保留并恢复）。同步更新 `tests/unit/funding-official-instruments.test.ts` 与 `tests/unit/funding-current-feeds.test.ts`。
+- 新增离线回归：共用夹具 `tests/helpers/funding-binance-usdc-fixture.ts`，覆盖 `tests/unit/funding-binance-usdc.test.ts`（16 例：五币映射与证据、未审核币种/报价/缺失或异常 `underlyingType`/异常记录拒绝、10 合约行情与逐合约 cap/floor、正/零/负费率、缺失/非法费率或 cap 拒绝、跨场所配对与同场所排除）、`tests/unit/funding-binance-usdc-history.test.ts`（3 例：7–365d 历史采集/缺期/重复冲突/合约不符/`FUNDING_ASSETS` 范围限制）、`tests/server/funding-binance-usdc-restore.test.ts`（4 例：预览同场所拦截、USDC 预览不借用 USDT 样本、USDT/USDC 双腿 365d 持久化与重启恢复、启动目录失败时通过 `retainedLegs` 保留并恢复）与 `tests/server/funding-spreads.test.ts`（补充 `BINANCE_FUTURE_*_USDC` 排在前面时仍确定性优先 `USDT`）。同步更新 `tests/unit/funding-official-instruments.test.ts` 与 `tests/server/funding-production-wiring.test.ts` 的 `underlyingType: 'COIN'` 夹具及 `tests/unit/funding-current-feeds.test.ts`。
 - 公开只读端到端检查：真实 CrossEx 规则 + Binance 公开接口映射 50 条合约（含全部 5 条 `BINANCE_FUTURE_*_USDC`，0 条被拒），生成 400 条候选（Binance USDC 80 条，同场所 Binance = 0），`FUNDING_FEEDS.BINANCE()` 返回 10 条行情（`DOGEUSDT` cap `0.004875` vs `DOGEUSDC` cap `0.00375`）。
 - `yarn sim:funding`：通过（0 违规，65.93s）。
-- `yarn verify`：通过（token budget ok 1255 文件；后端 253 文件 / 4330 通过 / 8 跳过；web 150 文件 / 2750 通过）。
+- `yarn verify`：通过（token budget ok 1256 文件；后端 253 文件 / 4331 通过 / 8 跳过；web 150 文件 / 2750 通过）。
 - `yarn --cwd web build`：通过（vite 生产构建成功）。

@@ -49,7 +49,7 @@ export async function readOfficialInstruments(venue: string, read: PublicRead): 
         // Each quote's perpetual is its own record (BTCUSDT, BTCUSDC); which quotes map is nativeFundingId's review.
         if (typeof r.symbol !== 'string' || typeof r.baseAsset !== 'string' || typeof r.quoteAsset !== 'string'
           || r.marginAsset !== r.quoteAsset || r.contractType !== 'PERPETUAL'
-          || (r.underlyingType !== undefined && r.underlyingType !== 'COIN')) continue;
+          || r.underlyingType !== 'COIN') continue;
         out.push({ venue, contractId: r.symbol, base: r.baseAsset, quote: r.quoteAsset, linear: true,
           live: r.status === 'TRADING', listing: listed(r.onboardDate, evidence), evidence });
       } else if (venue === 'OKX') {

@@ -1,6 +1,8 @@
 import type { FastifyInstance } from 'fastify';
 import nock from 'nock';
 import { afterEach, describe, expect, it } from 'vitest';
+import { FUNDING_ASSETS } from '../../src/core/coins';
+import { BINANCE_HOST, binancePremiumRow } from '../helpers/funding-binance-usdc-fixture';
 import { HOST, makeTestApp, mockGateGet } from './helpers/gate-nock';
 
 const rule = (symbol: string) => ({
@@ -73,5 +75,43 @@ describe('GET /api/funding-spreads', () => {
     });
     expect(rows[0].spreadApr).toBeCloseTo(0.0003 * 3 * 365 + 0.00001 * 8760);
     expect(rows[0].paybackDays).toBeGreaterThan(0);
+  });
+
+  it('deterministically selects BINANCE USDT over USDC even when rule/symbols lists USDC first', async () => {
+    mockGateGet('/rule/symbols', {
+      body: [
+        rule('BINANCE_FUTURE_DOGE_USDC'),
+        rule('BINANCE_FUTURE_DOGE_USDT'),
+        rule('GATE_FUTURE_DOGE_USDT'),
+      ],
+    });
+    mockGateGet('/fee', { status: 500, body: { label: 'SERVER_ERROR' } });
+    for (const c of FUNDING_ASSETS) {
+      for (const q of ['USDT', 'USDC'] as const) {
+        const symbol = `${c}${q}`;
+        nock(BINANCE_HOST).get('/fapi/v1/premiumIndex').query({ symbol }).reply(200,
+          binancePremiumRow(symbol, { lastFundingRate: symbol === 'DOGEUSDC' ? '-0.0005' : '0.0001' }));
+      }
+    }
+    nock(BINANCE_HOST).get('/fapi/v1/fundingInfo').reply(200, []);
+    nock('https://api.gateio.ws')
+      .get('/api/v4/futures/usdt/contracts')
+      .reply(200, [{ name: 'DOGE_USDT', funding_rate: '0.0003', funding_interval: 28_800, mark_price: '0.2' }]);
+
+    app = makeTestApp();
+    const res = await app.inject({ method: 'GET', url: '/api/funding-spreads', headers: HOST });
+
+    expect(res.statusCode).toBe(200);
+    const { rows } = res.json().data;
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      underlying: 'DOGE',
+      short: { venue: 'GATE', symbol: 'GATE_FUTURE_DOGE_USDT' },
+      long: { venue: 'BINANCE', symbol: 'BINANCE_FUTURE_DOGE_USDT' },
+    });
+    expect(rows[0].venues.map((v: { symbol: string }) => v.symbol)).toEqual([
+      'GATE_FUTURE_DOGE_USDT',
+      'BINANCE_FUTURE_DOGE_USDT',
+    ]);
   });
 });

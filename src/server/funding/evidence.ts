@@ -13,6 +13,7 @@ import { stableParityRates } from '../../core/funding/pair-valuation';
 import type { FxRate, Side } from '../../core/funding/scenario';
 import { parseSymbol } from '../../core/numbers';
 import { signedPositions } from '../livePositions';
+import { SAMPLED_BOOK_QUOTE } from './book-samples';
 import { readSpreadHistory, type SpreadHistory } from './book-samples/median';
 import type { BookSampleStore } from './book-samples/store';
 import type { FundingReads } from './reads';
@@ -80,16 +81,11 @@ export async function gatherEvidence(ports: FundingPorts, req: PreviewRequest, n
 // only moves once a minute: keep each pair's read for the rest of its minute, per store.
 const historyCache = new WeakMap<object, { minute: number; pairs: Map<string, SpreadHistory> }>();
 
-// book-samples.sqlite stores one quote per venue under `venue`; only previews on that sampled quote may read them.
-const SAMPLED_QUOTE: Record<string, string> = {
-  BINANCE: 'USDT', OKX: 'USDT', BYBIT: 'USDT', GATE: 'USDT', HYPERLIQUID: 'USDC', KRAKEN: 'USD', LIGHTER: 'USDC',
-};
-
 function spreadHistoryOf(store: FundingPorts['bookSamples'], req: PreviewRequest, readAt: number): SpreadHistory | null {
   if (!store) return null;
   const maker = parseSymbol(req[req.makerLeg].symbol);
   const hedge = parseSymbol(req[req.makerLeg === 'short' ? 'long' : 'short'].symbol);
-  if (SAMPLED_QUOTE[maker.exchange] !== maker.quote || SAMPLED_QUOTE[hedge.exchange] !== hedge.quote) return null;
+  if (SAMPLED_BOOK_QUOTE[maker.exchange] !== maker.quote || SAMPLED_BOOK_QUOTE[hedge.exchange] !== hedge.quote) return null;
   const minute = Math.floor(readAt / 60_000);
   let cached = historyCache.get(store);
   if (cached?.minute !== minute) historyCache.set(store, cached = { minute, pairs: new Map() });

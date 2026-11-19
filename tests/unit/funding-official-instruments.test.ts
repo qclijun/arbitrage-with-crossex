@@ -8,7 +8,7 @@ const rule = (symbol: string) => ({ symbol, exchangeType: symbol.split('_')[0]!,
 
 it('reads official listing metadata without backdating today\'s funding interval', async () => {
   nock('https://fapi.binance.com').get('/fapi/v1/exchangeInfo').reply(200, { symbols: [
-    { symbol: 'BTCUSDT', baseAsset: 'BTC', quoteAsset: 'USDT', marginAsset: 'USDT', status: 'TRADING', contractType: 'PERPETUAL', onboardDate: 1_600_000_000_000 },
+    { symbol: 'BTCUSDT', baseAsset: 'BTC', quoteAsset: 'USDT', marginAsset: 'USDT', status: 'TRADING', contractType: 'PERPETUAL', underlyingType: 'COIN', onboardDate: 1_600_000_000_000 },
   ] });
   const catalog = createOfficialFundingCatalog({ rules: async () => [rule('BINANCE_FUTURE_BTC_USDT')] });
   expect((await catalog.contracts()).listings).toMatchObject([{ contractId: 'BTCUSDT', underlying: { id: 'BTC' } }]);
@@ -17,9 +17,9 @@ it('reads official listing metadata without backdating today\'s funding interval
 
 it('keeps each quote\'s Binance perpetual its own contract; an unreviewed quote stays rejected', async () => {
   nock('https://fapi.binance.com').get('/fapi/v1/exchangeInfo').reply(200, { symbols: [
-    { symbol: 'BTCUSDC', baseAsset: 'BTC', quoteAsset: 'USDC', marginAsset: 'USDC', status: 'TRADING', contractType: 'PERPETUAL', onboardDate: 1_700_000_000_000 },
-    { symbol: 'BTCUSDT', baseAsset: 'BTC', quoteAsset: 'USDT', marginAsset: 'USDT', status: 'TRADING', contractType: 'PERPETUAL', onboardDate: 1_600_000_000_000 },
-    { symbol: 'BTCFDUSD', baseAsset: 'BTC', quoteAsset: 'FDUSD', marginAsset: 'FDUSD', status: 'TRADING', contractType: 'PERPETUAL', onboardDate: 1_710_000_000_000 },
+    { symbol: 'BTCUSDC', baseAsset: 'BTC', quoteAsset: 'USDC', marginAsset: 'USDC', status: 'TRADING', contractType: 'PERPETUAL', underlyingType: 'COIN', onboardDate: 1_700_000_000_000 },
+    { symbol: 'BTCUSDT', baseAsset: 'BTC', quoteAsset: 'USDT', marginAsset: 'USDT', status: 'TRADING', contractType: 'PERPETUAL', underlyingType: 'COIN', onboardDate: 1_600_000_000_000 },
+    { symbol: 'BTCFDUSD', baseAsset: 'BTC', quoteAsset: 'FDUSD', marginAsset: 'FDUSD', status: 'TRADING', contractType: 'PERPETUAL', underlyingType: 'COIN', onboardDate: 1_710_000_000_000 },
   ] });
   const catalog = createOfficialFundingCatalog({ rules: async () => [
     rule('BINANCE_FUTURE_BTC_USDC'), rule('BINANCE_FUTURE_BTC_USDT'), rule('BINANCE_FUTURE_BTC_FDUSD'),
@@ -37,7 +37,7 @@ it('keeps each quote\'s Binance perpetual its own contract; an unreviewed quote 
 it('corroborates venue-native ids including paged Bybit listings and rejects missing or inverse products', async () => {
   const listed = '1600000000000';
   nock('https://fapi.asterdex.com').get('/fapi/v3/exchangeInfo').reply(200, { symbols: [
-    { symbol: 'ETHUSDT', baseAsset: 'ETH', quoteAsset: 'USDT', marginAsset: 'USDT', status: 'TRADING', contractType: 'PERPETUAL' },
+    { symbol: 'ETHUSDT', baseAsset: 'ETH', quoteAsset: 'USDT', marginAsset: 'USDT', status: 'TRADING', contractType: 'PERPETUAL', underlyingType: 'COIN' },
   ] });
   nock('https://www.okx.com').get('/api/v5/public/instruments').query({ instType: 'SWAP' }).reply(200, { code: '0', data: [
     { instId: 'BTC-USDT-SWAP', instType: 'SWAP', ctType: 'linear', settleCcy: 'USDT', ctValCcy: 'BTC', state: 'live', listTime: listed },

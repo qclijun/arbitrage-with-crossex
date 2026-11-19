@@ -1,8 +1,6 @@
 import nock from 'nock';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { FUNDING_ASSETS } from '../../src/core/coins';
-import { nativeFundingId } from '../../src/core/funding/contract-evidence';
-import { mapFundingContracts } from '../../src/core/funding/contract-identity';
 import { HISTORY_DAYS, type HistoryDays } from '../../src/core/funding/history';
 import { FundingHistoryCache, legKey } from '../../src/core/funding/history-cache';
 import { createFundingHistoryRefresher } from '../../src/core/funding/history-collector';
@@ -12,39 +10,18 @@ import { createOfficialHistorySources } from '../../src/core/funding/official-hi
 import type { PublicRead } from '../../src/core/funding/official-public';
 import { enumerateFundingCandidates, rankFundingCandidates } from '../../src/core/funding/ranking';
 import { createFundingServices } from '../../src/server/funding/services';
+import {
+  BINANCE_HOST,
+  BINANCE_USDC_COINS,
+  allVenueListings,
+  binanceExRow,
+  binancePremiumRow,
+  binanceRule,
+} from '../helpers/funding-binance-usdc-fixture';
 import { run } from '../helpers/funding-history-stub';
 
 beforeEach(() => nock.disableNetConnect());
 afterEach(() => { vi.useRealTimers(); nock.cleanAll(); nock.enableNetConnect(); });
-
-const host = 'https://fapi.binance.com';
-const COINS = ['BTC', 'ETH', 'SOL', 'XRP', 'DOGE'] as const;
-const rule = (symbol: string) => ({ symbol, exchangeType: 'BINANCE', businessType: 'FUTURE', state: 'live', delistTime: '0' });
-const exRow = (base: string, quote: string, extra: Record<string, unknown> = {}) => ({
-  symbol: `${base}${quote}`, baseAsset: base, quoteAsset: quote, marginAsset: quote,
-  contractType: 'PERPETUAL', status: 'TRADING', underlyingType: 'COIN', onboardDate: 1_704_285_000_000, ...extra,
-});
-
-const allVenueListings = (coin: typeof COINS[number]) => {
-  const specs: Array<[string, string, string]> = [
-    ['BINANCE', 'USDT', `${coin}USDT`],
-    ['BINANCE', 'USDC', `${coin}USDC`],
-    ['BYBIT', 'USDT', `${coin}USDT`],
-    ['OKX', 'USDT', `${coin}-USDT-SWAP`],
-    ['GATE', 'USDT', `${coin}_USDT`],
-    ['ASTER', 'USDT', `${coin}USDT`],
-    ['HYPERLIQUID', 'USDC', coin],
-    ['LIGHTER', 'USDC', coin],
-    ['KRAKEN', 'USD', nativeFundingId('KRAKEN', coin, 'USD')!],
-    ['DERIBIT', 'USDC', `${coin}_USDC-PERPETUAL`],
-  ];
-  return mapFundingContracts(
-    specs.map(([venue, quote]) => ({ symbol: `${venue}_FUTURE_${coin}_${quote}`, exchangeType: venue, businessType: 'FUTURE', state: 'live', delistTime: '0' })),
-    specs.map(([venue, quote, contractId]) => ({
-      venue, contractId, base: coin, quote, linear: true, live: true, listing: null, evidence: 'synthetic',
-    })),
-  ).listings;
-};
 
 const H = 3_600_000;
 const D = 24 * H;
@@ -184,25 +161,25 @@ it('flags missing settlements, rate conflicts, and contract mismatches on Binanc
 });
 
 it('limits Binance USDC discovery and feeds to the five FUNDING_ASSETS', async () => {
-  nock(host).get('/fapi/v1/exchangeInfo').reply(200, { symbols: [
-    ...COINS.map((c) => exRow(c, 'USDC')),
-    exRow('ADA', 'USDC'),
+  nock(BINANCE_HOST).get('/fapi/v1/exchangeInfo').reply(200, { symbols: [
+    ...BINANCE_USDC_COINS.map((c) => binanceExRow(c, 'USDC')),
+    binanceExRow('ADA', 'USDC'),
   ] });
   for (const c of FUNDING_ASSETS) {
     for (const q of ['USDT', 'USDC'] as const) {
-      nock(host).get('/fapi/v1/premiumIndex').query({ symbol: `${c}${q}` }).reply(200, { symbol: `${c}${q}`, lastFundingRate: '0.0001' });
+      nock(BINANCE_HOST).get('/fapi/v1/premiumIndex').query({ symbol: `${c}${q}` }).reply(200, binancePremiumRow(`${c}${q}`));
     }
   }
-  nock(host).get('/fapi/v1/fundingInfo').reply(200, []);
+  nock(BINANCE_HOST).get('/fapi/v1/fundingInfo').reply(200, []);
   const catalog = createOfficialFundingCatalog({
-    rules: async () => [...COINS.map((c) => rule(`BINANCE_FUTURE_${c}_USDC`)), rule('BINANCE_FUTURE_ADA_USDC')],
+    rules: async () => [...BINANCE_USDC_COINS.map((c) => binanceRule(`BINANCE_FUTURE_${c}_USDC`)), binanceRule('BINANCE_FUTURE_ADA_USDC')],
   });
   const services = createFundingServices({ contracts: catalog.contracts });
   await services.runOnce();
   const { contracts } = services.opportunities.market.view();
   expect(contracts.state).toBe('ready');
   if (contracts.state === 'ready') {
-    expect(contracts.listings.map((l) => l.contractId)).toEqual(COINS.map((c) => `${c}USDC`));
+    expect(contracts.listings.map((l) => l.contractId)).toEqual(BINANCE_USDC_COINS.map((c) => `${c}USDC`));
     expect(contracts.rejected).toEqual([]);
   }
   expect(services.funding.legOf('BINANCE_FUTURE_ADA_USDC')).toBeNull();

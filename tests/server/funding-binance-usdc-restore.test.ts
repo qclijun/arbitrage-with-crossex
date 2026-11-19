@@ -19,19 +19,18 @@ import { run } from '../helpers/funding-history-stub';
 let w: FundingWorld | undefined;
 let dir: string | undefined;
 
+const USDC_LONG = 'BINANCE_FUTURE_ETH_USDC';
+
 afterEach(async () => {
   await w?.app.close();
   w = undefined;
+  delete LEGS[USDC_LONG];
   vi.useRealTimers();
   vi.restoreAllMocks();
   if (dir) { fs.rmSync(dir, { recursive: true, force: true }); dir = undefined; }
 });
 
-const USDC_LONG = 'BINANCE_FUTURE_ETH_USDC';
-
-it('blocks same-venue Binance USDT/USDC pairs during preview with same-venue-pair', async () => {
-  const world = fundingWorld();
-  w = world;
+function addBinanceUsdcLeg(world: FundingWorld): void {
   LEGS[USDC_LONG] = { venue: 'BINANCE', contractId: 'ETHUSDC' };
   world.state.rules.push({
     symbol: USDC_LONG, state: 'live', businessType: 'FUTURE', lotSize: '0.001',
@@ -40,17 +39,19 @@ it('blocks same-venue Binance USDT/USDC pairs during preview with same-venue-pai
   world.state.leverageMax.set(USDC_LONG, 50);
   world.state.leverage[USDC_LONG] = '10';
   world.state.books[USDC_LONG] = { book: { bids: [[2499.9, 10]], asks: [[2500.1, 10]], ts: 0 }, failure: null };
-  try {
-    const res = await world.preview({
-      short: { venue: 'BINANCE', contractId: 'ETHUSDT', symbol: 'BINANCE_FUTURE_ETH_USDT' },
-      long: { venue: 'BINANCE', contractId: 'ETHUSDC', symbol: USDC_LONG },
-    });
-    expect(res.status).toBe(200);
-    expect(res.body.data.previewId).toBeNull();
-    expect(res.body.data.blockers.map((b: { code: string }) => b.code)).toContain('same-venue-pair');
-  } finally {
-    delete LEGS[USDC_LONG];
-  }
+}
+
+it('blocks same-venue Binance USDT/USDC pairs during preview with same-venue-pair', async () => {
+  const world = fundingWorld();
+  w = world;
+  addBinanceUsdcLeg(world);
+  const res = await world.preview({
+    short: { venue: 'BINANCE', contractId: 'ETHUSDT', symbol: 'BINANCE_FUTURE_ETH_USDT' },
+    long: { venue: 'BINANCE', contractId: 'ETHUSDC', symbol: USDC_LONG },
+  });
+  expect(res.status).toBe(200);
+  expect(res.body.data.previewId).toBeNull();
+  expect(res.body.data.blockers.map((b: { code: string }) => b.code)).toContain('same-venue-pair');
 });
 
 it('does not borrow BINANCE USDT book samples when previewing a BINANCE USDC leg', async () => {
@@ -64,29 +65,24 @@ it('does not borrow BINANCE USDT book samples when previewing a BINANCE USDC leg
   };
   const world = fundingWorld({ bookSamples });
   w = world;
-  LEGS[USDC_LONG] = { venue: 'BINANCE', contractId: 'ETHUSDC' };
-  world.state.rules.push({
-    symbol: USDC_LONG, state: 'live', businessType: 'FUTURE', lotSize: '0.001',
-    minSize: '0.001', minNotional: '5', tickSize: '0.01', maxMarketSize: '100', maxLimitSize: '100',
+  addBinanceUsdcLeg(world);
+  const res = await world.preview({
+    short: { venue: 'OKX', contractId: 'ETH-USDT-SWAP', symbol: 'OKX_FUTURE_ETH_USDT' },
+    long: { venue: 'BINANCE', contractId: 'ETHUSDC', symbol: USDC_LONG },
   });
-  world.state.leverageMax.set(USDC_LONG, 50);
-  world.state.leverage[USDC_LONG] = '10';
-  world.state.books[USDC_LONG] = { book: { bids: [[2499.9, 10]], asks: [[2500.1, 10]], ts: 0 }, failure: null };
-  try {
-    const res = await world.preview({
-      short: { venue: 'OKX', contractId: 'ETH-USDT-SWAP', symbol: 'OKX_FUTURE_ETH_USDT' },
-      long: { venue: 'BINANCE', contractId: 'ETHUSDC', symbol: USDC_LONG },
-    });
-    expect(res.status).toBe(200);
-    expect(res.body.data.blockers).toEqual([]);
-    expect(res.body.data.content).toMatchObject({
-      currency: 'USDT',
-      fx: 'parity:USDC=USDT',
-      entryMedian: { status: 'none', reason: 'unavailable' },
-    });
-  } finally {
-    delete LEGS[USDC_LONG];
-  }
+  expect(res.status).toBe(200);
+  expect(res.body.data.blockers).toEqual([]);
+  expect(res.body.data.content).toMatchObject({
+    currency: 'USDT',
+    fx: 'parity:USDC=USDT',
+    entryMedian: { status: 'none', reason: 'unavailable' },
+  });
+});
+
+const binanceSources = (read: PublicRead) => createOfficialHistorySources({
+  read,
+  now: Date.now,
+  context: () => ({ listing: { at: CUTOFF - 400 * D, evidence: 'official onboardDate', kind: 'listed-at' }, rules: [] }),
 });
 
 function binanceHistoryReader(cutoff: number): { read: PublicRead; requests: string[] } {
@@ -118,15 +114,10 @@ async function seedBinanceHistoryFile(tempDir: string): Promise<string> {
   const store = openFundingHistoryStore(file);
   await store.load();
   const { read } = binanceHistoryReader(CUTOFF);
-  const sources = createOfficialHistorySources({
-    read,
-    now: Date.now,
-    context: () => ({ listing: { at: CUTOFF - 400 * D, evidence: 'official onboardDate', kind: 'listed-at' }, rules: [] }),
-  });
   let saved: PersistedHistory | null = null;
   await run(createFundingHistoryRefresher({
     cache: new FundingHistoryCache(),
-    sources,
+    sources: binanceSources(read),
     legs: async () => [btcUsdt, btcUsdc],
     inferCadence: true,
     persist: (snapshot) => { saved = captureHistory(snapshot); },
@@ -157,12 +148,7 @@ it('restores Binance USDT and USDC 365d history distinctly across restart and co
 
   vi.setSystemTime(NOW + 10 * 60_000);
   const { read, requests } = binanceHistoryReader(CUTOFF);
-  const sources = createOfficialHistorySources({
-    read,
-    now: Date.now,
-    context: () => ({ listing: { at: CUTOFF - 400 * D, evidence: 'official onboardDate', kind: 'listed-at' }, rules: [] }),
-  });
-  await run(createFundingHistoryRefresher({ cache, sources, legs: async () => [btcUsdt, btcUsdc], inferCadence: true }));
+  await run(createFundingHistoryRefresher({ cache, sources: binanceSources(read), legs: async () => [btcUsdt, btcUsdc], inferCadence: true }));
   // Only one incremental read per leg; no 365d backfill re-fetch.
   expect(requests).toHaveLength(2);
   expect(evaluateLeg(cache, btcUsdc, 365)).toMatchObject({ coverage: 'complete', historyEligible: true });
@@ -176,16 +162,11 @@ it('retains restored Binance USDC and USDT history across boot catalog failure, 
 
   vi.spyOn(FUNDING_FEEDS, 'BINANCE').mockResolvedValue([]);
   const { read, requests } = binanceHistoryReader(CUTOFF);
-  const sources = createOfficialHistorySources({
-    read,
-    now: Date.now,
-    context: () => ({ listing: { at: CUTOFF - 400 * D, evidence: 'official onboardDate', kind: 'listed-at' }, rules: [] }),
-  });
   let ready = false;
   const store = openFundingHistoryStore(file);
   const services = createFundingServices({
     persistence: store,
-    sources,
+    sources: binanceSources(read),
     contracts: async () => ({
       listings: ready ? [
         { ...live('BINANCE', 'BTCUSDT', 'BTC'), symbol: 'BINANCE_FUTURE_BTC_USDT' },

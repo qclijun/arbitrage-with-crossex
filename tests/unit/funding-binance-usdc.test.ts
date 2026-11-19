@@ -2,38 +2,37 @@ import nock from 'nock';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { FUNDING_ASSETS } from '../../src/core/coins';
 import { nativeFundingId } from '../../src/core/funding/contract-evidence';
-import { mapFundingContracts } from '../../src/core/funding/contract-identity';
 import { FUNDING_FEEDS, parseBinanceStyle } from '../../src/core/funding/feeds';
 import { legKey } from '../../src/core/funding/history-cache';
 import { createFundingMarket } from '../../src/core/funding/market';
 import { createOfficialFundingCatalog } from '../../src/core/funding/official-catalog';
 import { fundingRateEstimate } from '../../src/core/funding/pair-valuation';
 import { enumerateFundingCandidates } from '../../src/core/funding/ranking';
+import {
+  BINANCE_HOST,
+  BINANCE_USDC_COINS,
+  allVenueListings,
+  binanceExRow,
+  binancePremiumRow,
+  binanceRule,
+} from '../helpers/funding-binance-usdc-fixture';
 
 beforeEach(() => nock.disableNetConnect());
 afterEach(() => { nock.cleanAll(); nock.enableNetConnect(); });
 
-const host = 'https://fapi.binance.com';
-const COINS = ['BTC', 'ETH', 'SOL', 'XRP', 'DOGE'] as const;
-const rule = (symbol: string) => ({ symbol, exchangeType: 'BINANCE', businessType: 'FUTURE', state: 'live', delistTime: '0' });
-const exRow = (base: string, quote: string, extra: Record<string, unknown> = {}) => ({
-  symbol: `${base}${quote}`, baseAsset: base, quoteAsset: quote, marginAsset: quote,
-  contractType: 'PERPETUAL', status: 'TRADING', underlyingType: 'COIN', onboardDate: 1_704_285_000_000, ...extra,
-});
-
 it('maps the five Binance USDC perpetuals with economic proof, mark basis, and own listing dates', async () => {
-  nock(host).get('/fapi/v1/exchangeInfo').reply(200, { symbols: [
-    ...COINS.map((c, i) => exRow(c, 'USDC', { onboardDate: 1_704_285_000_000 + i * 300_000 })),
-    exRow('BTC', 'USDT', { onboardDate: 1_567_965_300_000 }),
+  nock(BINANCE_HOST).get('/fapi/v1/exchangeInfo').reply(200, { symbols: [
+    ...BINANCE_USDC_COINS.map((c, i) => binanceExRow(c, 'USDC', { onboardDate: 1_704_285_000_000 + i * 300_000 })),
+    binanceExRow('BTC', 'USDT', { onboardDate: 1_567_965_300_000 }),
   ] });
   const catalog = createOfficialFundingCatalog({ rules: async () => [
-    ...COINS.map((c) => rule(`BINANCE_FUTURE_${c}_USDC`)),
-    rule('BINANCE_FUTURE_BTC_USDT'),
+    ...BINANCE_USDC_COINS.map((c) => binanceRule(`BINANCE_FUTURE_${c}_USDC`)),
+    binanceRule('BINANCE_FUTURE_BTC_USDT'),
   ] });
   const { listings, rejected } = await catalog.contracts();
   expect(rejected).toEqual([]);
   expect(listings.filter((l) => l.contractId.endsWith('USDC')).map((l) => [l.symbol, l.contractId, l.underlying?.id, l.rateBasis?.id])).toEqual(
-    COINS.map((c) => [`BINANCE_FUTURE_${c}_USDC`, `${c}USDC`, c, 'linear-mark-notional-fraction']),
+    BINANCE_USDC_COINS.map((c) => [`BINANCE_FUTURE_${c}_USDC`, `${c}USDC`, c, 'linear-mark-notional-fraction']),
   );
   for (const l of listings) {
     expect(l.underlying?.evidence).toContain('binance.com/en/price/');
@@ -45,23 +44,26 @@ it('maps the five Binance USDC perpetuals with economic proof, mark basis, and o
 });
 
 it('keeps unreviewed coins unpaired and rejects unreviewed quotes or invalid instrument records', async () => {
-  nock(host).get('/fapi/v1/exchangeInfo').reply(200, { symbols: [
-    exRow('ADA', 'USDC'),
-    exRow('BTC', 'FDUSD'),
-    exRow('ETH', 'USDC', { marginAsset: 'USDT' }),
-    exRow('SOL', 'USDC', { contractType: 'CURRENT_QUARTER' }),
-    exRow('XRP', 'USDC', { status: 'BREAK' }),
-    exRow('DOGE', 'USDC', { underlyingType: 'INDEX' }),
-    exRow('XBT', 'USDC', { symbol: 'BTCUSDC' }),
+  const { underlyingType: _omit, ...noUnderlyingType } = binanceExRow('LTC', 'USDC');
+  nock(BINANCE_HOST).get('/fapi/v1/exchangeInfo').reply(200, { symbols: [
+    binanceExRow('ADA', 'USDC'),
+    binanceExRow('BTC', 'FDUSD'),
+    binanceExRow('ETH', 'USDC', { marginAsset: 'USDT' }),
+    binanceExRow('SOL', 'USDC', { contractType: 'CURRENT_QUARTER' }),
+    binanceExRow('XRP', 'USDC', { status: 'BREAK' }),
+    binanceExRow('DOGE', 'USDC', { underlyingType: 'INDEX' }),
+    binanceExRow('XBT', 'USDC', { symbol: 'BTCUSDC' }),
+    noUnderlyingType,
   ] });
   const catalog = createOfficialFundingCatalog({ rules: async () => [
-    rule('BINANCE_FUTURE_ADA_USDC'),
-    rule('BINANCE_FUTURE_BTC_FDUSD'),
-    rule('BINANCE_FUTURE_ETH_USDC'),
-    rule('BINANCE_FUTURE_SOL_USDC'),
-    rule('BINANCE_FUTURE_XRP_USDC'),
-    rule('BINANCE_FUTURE_DOGE_USDC'),
-    rule('BINANCE_FUTURE_BTC_USDC'),
+    binanceRule('BINANCE_FUTURE_ADA_USDC'),
+    binanceRule('BINANCE_FUTURE_BTC_FDUSD'),
+    binanceRule('BINANCE_FUTURE_ETH_USDC'),
+    binanceRule('BINANCE_FUTURE_SOL_USDC'),
+    binanceRule('BINANCE_FUTURE_XRP_USDC'),
+    binanceRule('BINANCE_FUTURE_DOGE_USDC'),
+    binanceRule('BINANCE_FUTURE_BTC_USDC'),
+    binanceRule('BINANCE_FUTURE_LTC_USDC'),
   ] });
   const { listings, rejected } = await catalog.contracts();
   expect(listings.map((l) => [l.contractId, l.underlying])).toEqual([['ADAUSDC', null]]);
@@ -75,13 +77,14 @@ it('keeps unreviewed coins unpaired and rejects unreviewed quotes or invalid ins
     { symbol: 'BINANCE_FUTURE_XRP_USDC', reason: 'native-contract-unverified' },
     { symbol: 'BINANCE_FUTURE_DOGE_USDC', reason: 'native-contract-unverified' },
     { symbol: 'BINANCE_FUTURE_BTC_USDC', reason: 'native-contract-unverified' },
+    { symbol: 'BINANCE_FUTURE_LTC_USDC', reason: 'native-contract-unverified' },
   ]);
 });
 
 it('reports a Binance exchangeInfo failure as native-source-failed', async () => {
-  nock(host).get('/fapi/v1/exchangeInfo').reply(503, 'down');
+  nock(BINANCE_HOST).get('/fapi/v1/exchangeInfo').reply(503, 'down');
   const { listings, rejected, failures } = await createOfficialFundingCatalog({
-    rules: async () => [rule('BINANCE_FUTURE_BTC_USDC')],
+    rules: async () => [binanceRule('BINANCE_FUTURE_BTC_USDC')],
   }).contracts();
   expect(listings).toEqual([]);
   expect(rejected).toEqual([{ symbol: 'BINANCE_FUTURE_BTC_USDC', reason: 'native-source-failed' }]);
@@ -101,13 +104,13 @@ it('fetches current funding, interval, and caps strictly per Binance contract ac
   for (const c of FUNDING_ASSETS) {
     for (const q of ['USDT', 'USDC'] as const) {
       const symbol = `${c}${q}`;
-      nock(host).get('/fapi/v1/premiumIndex').query({ symbol }).reply(200, () => {
+      nock(BINANCE_HOST).get('/fapi/v1/premiumIndex').query({ symbol }).reply(200, () => {
         requested.push(symbol);
-        return { symbol, lastFundingRate: rateBySymbol[symbol] ?? '0.0001', markPrice: '100', nextFundingTime: 2_000_000 };
+        return binancePremiumRow(symbol, { lastFundingRate: rateBySymbol[symbol] ?? '0.0001' });
       });
     }
   }
-  nock(host).get('/fapi/v1/fundingInfo').reply(200, info);
+  nock(BINANCE_HOST).get('/fapi/v1/fundingInfo').reply(200, info);
 
   const rates = await FUNDING_FEEDS.BINANCE!();
   expect(requested.sort()).toEqual(FUNDING_ASSETS.flatMap((c) => [`${c}USDT`, `${c}USDC`]).sort());
@@ -126,12 +129,11 @@ it('fetches current funding, interval, and caps strictly per Binance contract ac
   for (const c of FUNDING_ASSETS) {
     for (const q of ['USDT', 'USDC'] as const) {
       const symbol = `${c}${q}`;
-      nock(host).get('/fapi/v1/premiumIndex').query({ symbol }).reply(200, {
-        symbol, lastFundingRate: rateBySymbol[symbol] ?? '0.0001', nextFundingTime: 2_000_000,
-      });
+      nock(BINANCE_HOST).get('/fapi/v1/premiumIndex').query({ symbol }).reply(200,
+        binancePremiumRow(symbol, { lastFundingRate: rateBySymbol[symbol] ?? '0.0001' }));
     }
   }
-  nock(host).get('/fapi/v1/fundingInfo').reply(200, info);
+  nock(BINANCE_HOST).get('/fapi/v1/fundingInfo').reply(200, info);
   const market = createFundingMarket({
     contracts: async () => [
       { venue: 'BINANCE', contractId: 'DOGEUSDT', symbol: 'BINANCE_FUTURE_DOGE_USDT',
@@ -152,21 +154,23 @@ it('fetches current funding, interval, and caps strictly per Binance contract ac
   });
 });
 
+const { lastFundingRate: _omitRate, ...missingRateRow } = binancePremiumRow('BTCUSDC');
+
 it.each([
-  ['missing rate', { symbol: 'BTCUSDC' }, []],
-  ['null rate', { symbol: 'BTCUSDC', lastFundingRate: null }, []],
-  ['non-numeric rate', { symbol: 'BTCUSDC', lastFundingRate: 'n/a' }, []],
-  ['bad cap', { symbol: 'BTCUSDC', lastFundingRate: '0.0001' }, [{ symbol: 'BTCUSDC', fundingIntervalHours: 8, adjustedFundingRateCap: '-0.001' }]],
-  ['bad floor', { symbol: 'BTCUSDC', lastFundingRate: '0.0001' }, [{ symbol: 'BTCUSDC', fundingIntervalHours: 8, adjustedFundingRateFloor: '0.001' }]],
+  ['missing rate', missingRateRow, []],
+  ['null rate', binancePremiumRow('BTCUSDC', { lastFundingRate: null }), []],
+  ['non-numeric rate', binancePremiumRow('BTCUSDC', { lastFundingRate: 'n/a' }), []],
+  ['bad cap', binancePremiumRow('BTCUSDC'), [{ symbol: 'BTCUSDC', fundingIntervalHours: 8, adjustedFundingRateCap: '-0.001' }]],
+  ['bad floor', binancePremiumRow('BTCUSDC'), [{ symbol: 'BTCUSDC', fundingIntervalHours: 8, adjustedFundingRateFloor: '0.001' }]],
 ])('rejects Binance feed on %s instead of defaulting', async (_, btcUsdcRow, infoRows) => {
   for (const c of FUNDING_ASSETS) {
     for (const q of ['USDT', 'USDC'] as const) {
       const symbol = `${c}${q}`;
-      nock(host).get('/fapi/v1/premiumIndex').query({ symbol }).reply(200,
-        symbol === 'BTCUSDC' ? btcUsdcRow : { symbol, lastFundingRate: '0.0001' });
+      nock(BINANCE_HOST).get('/fapi/v1/premiumIndex').query({ symbol }).reply(200,
+        symbol === 'BTCUSDC' ? btcUsdcRow : binancePremiumRow(symbol));
     }
   }
-  nock(host).get('/fapi/v1/fundingInfo').reply(200, infoRows);
+  nock(BINANCE_HOST).get('/fapi/v1/fundingInfo').reply(200, infoRows);
   await expect(FUNDING_FEEDS.BINANCE!()).rejects.toMatchObject({ details: { code: 'INVALID_RESPONSE' } });
 });
 
@@ -182,28 +186,7 @@ it('parses caps and floors per exact symbol in parseBinanceStyle without leaking
   ]);
 });
 
-const allVenueListings = (coin: typeof COINS[number]) => {
-  const specs: Array<[string, string, string]> = [
-    ['BINANCE', 'USDT', `${coin}USDT`],
-    ['BINANCE', 'USDC', `${coin}USDC`],
-    ['BYBIT', 'USDT', `${coin}USDT`],
-    ['OKX', 'USDT', `${coin}-USDT-SWAP`],
-    ['GATE', 'USDT', `${coin}_USDT`],
-    ['ASTER', 'USDT', `${coin}USDT`],
-    ['HYPERLIQUID', 'USDC', coin],
-    ['LIGHTER', 'USDC', coin],
-    ['KRAKEN', 'USD', nativeFundingId('KRAKEN', coin, 'USD')!],
-    ['DERIBIT', 'USDC', `${coin}_USDC-PERPETUAL`],
-  ];
-  return mapFundingContracts(
-    specs.map(([venue, quote]) => ({ symbol: `${venue}_FUTURE_${coin}_${quote}`, exchangeType: venue, businessType: 'FUTURE', state: 'live', delistTime: '0' })),
-    specs.map(([venue, quote, contractId]) => ({
-      venue, contractId, base: coin, quote, linear: true, live: true, listing: null, evidence: 'synthetic',
-    })),
-  ).listings;
-};
-
-it.each(COINS)('pairs Binance %s USDC with every other venue and excludes same-venue Binance USDT/USDC pairing', (coin) => {
+it.each(BINANCE_USDC_COINS)('pairs Binance %s USDC with every other venue and excludes same-venue Binance USDT/USDC pairing', (coin) => {
   const all = allVenueListings(coin);
   const { candidates, unpaired } = enumerateFundingCandidates(all);
   expect(unpaired).toEqual([]);

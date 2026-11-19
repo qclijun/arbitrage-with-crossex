@@ -17,6 +17,11 @@ async function readBook(venue: string, base: string, quote: string): Promise<Nor
 
 export interface BookSampling { store: BookSampleStore; start(): void; stop(): void }
 
+/** Quote each venue's book-samples.sqlite rows belong to (one contract per venue/base). */
+export const SAMPLED_BOOK_QUOTE: Readonly<Record<string, string>> = {
+  OKX: 'USDT', HYPERLIQUID: 'USDC', BINANCE: 'USDT', BYBIT: 'USDT', GATE: 'USDT', KRAKEN: 'USD', LIGHTER: 'USDC',
+};
+
 /** Null when the file cannot be opened: the server runs on without a median. */
 export function openBookSampling(file: string, log: (message: string) => void): BookSampling | null {
   let store: BookSampleStore;
@@ -30,7 +35,7 @@ export function openBookSampling(file: string, log: (message: string) => void): 
     feeds: [okxFeed(venueSizeMultiplier), hyperliquidFeed(), binanceFeed(), bybitFeed(), gateFeed(venueSizeMultiplier)],
     bases: FUNDING_ASSETS,
     store,
-    polls: [['KRAKEN', 'USD'], ['LIGHTER', 'USDC']].map(([venue, quote]) => ({ venue: venue!, read: (base: string) => readBook(venue!, base, quote!) })),
+    polls: (['KRAKEN', 'LIGHTER'] as const).map((venue) => ({ venue, read: (base: string) => readBook(venue, base, SAMPLED_BOOK_QUOTE[venue]!) })),
     connect: (url) => new WebSocket(url, { agent: bookRequestOptions().httpsAgent, handshakeTimeout: 10_000 }),
     log,
   });

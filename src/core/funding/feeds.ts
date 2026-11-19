@@ -61,6 +61,15 @@ function decimalText(v: unknown): string | null {
   return `${m[1]}${digits.slice(0, point)}.${digits.slice(point)}`;
 }
 
+interface RateBounds {
+  rateCap?: string;
+  rateFloor?: string;
+}
+
+interface BinanceFundingMeta extends RateBounds {
+  hours?: number;
+}
+
 /** Exact decimal text within sign: non-negative cap, non-positive floor. */
 const signedBound = (v: unknown, sign: 1 | -1): string | null => {
   const text = decimalText(v);
@@ -68,33 +77,45 @@ const signedBound = (v: unknown, sign: 1 | -1): string | null => {
   return n !== null && Number.isFinite(n) && (sign > 0 ? n >= 0 : n <= 0) ? text : null;
 };
 
+/** Parses a Binance/Aster `fundingInfo` row and checks whether interval and optional bounds are valid. */
+function parseBinanceInfoRow(r: Record<string, unknown>): { meta: BinanceFundingMeta; valid: boolean } {
+  const h = positive(r.fundingIntervalHours);
+  const rateCap = signedBound(r.adjustedFundingRateCap, 1);
+  const rateFloor = signedBound(r.adjustedFundingRateFloor, -1);
+  const valid = h !== null && Number.isSafeInteger(h)
+    && (r.adjustedFundingRateCap === undefined || rateCap !== null)
+    && (r.adjustedFundingRateFloor === undefined || rateFloor !== null);
+  return {
+    valid,
+    meta: {
+      ...(h !== null ? { hours: h } : {}),
+      ...(rateCap !== null ? { rateCap } : {}),
+      ...(rateFloor !== null ? { rateFloor } : {}),
+    },
+  };
+}
+
 function push(out: VenueFundingRate[], base: string, quote: string, contractId: string, rawRate: unknown,
-  intervalHours: number | null, markPrice: unknown, next: unknown, rateCap?: string, rateFloor?: string): void {
+  intervalHours: number | null, markPrice: unknown, next: unknown, bounds?: RateBounds): void {
   const rate = num(rawRate);
   const rateText = decimalText(rawRate);
   if (!base || rate === null || rateText === null || intervalHours === null || intervalHours <= 0) return;
   out.push({
     base, quote, contractId, rate, rateText, intervalHours, markPrice: positive(markPrice), nextFundingTime: positive(next),
-    ...(rateCap !== undefined ? { rateCap } : {}),
-    ...(rateFloor !== undefined ? { rateFloor } : {}),
+    ...(bounds?.rateCap !== undefined ? { rateCap: bounds.rateCap } : {}),
+    ...(bounds?.rateFloor !== undefined ? { rateFloor: bounds.rateFloor } : {}),
   });
 }
 
 /** Binance / Aster: premiumIndex (rate, mark) + fundingInfo (interval and caps per contract; 8 h default when absent).
  * Keeps only contracts in one of `quotes`; the symbol is `${base}${quote}`. */
 export function parseBinanceStyle(premiumIndex: unknown, fundingInfo: unknown, quotes: readonly string[]): VenueFundingRate[] {
-  const info = new Map<string, { hours?: number; rateCap?: string; rateFloor?: string }>();
+  const info = new Map<string, BinanceFundingMeta>();
   for (const r of rows(fundingInfo)) {
     if (typeof r.symbol !== 'string') continue;
-    const h = positive(r.fundingIntervalHours);
-    const rateCap = signedBound(r.adjustedFundingRateCap, 1);
-    const rateFloor = signedBound(r.adjustedFundingRateFloor, -1);
-    if (h !== null || rateCap !== null || rateFloor !== null) {
-      info.set(r.symbol, {
-        ...(h !== null ? { hours: h } : {}),
-        ...(rateCap !== null ? { rateCap } : {}),
-        ...(rateFloor !== null ? { rateFloor } : {}),
-      });
+    const { meta } = parseBinanceInfoRow(r);
+    if (meta.hours !== undefined || meta.rateCap !== undefined || meta.rateFloor !== undefined) {
+      info.set(r.symbol, meta);
     }
   }
   const out: VenueFundingRate[] = [];
@@ -104,7 +125,7 @@ export function parseBinanceStyle(premiumIndex: unknown, fundingInfo: unknown, q
     if (typeof symbol !== 'string' || quote === undefined) continue;
     const meta = info.get(symbol);
     push(out, symbol.slice(0, -quote.length), quote, symbol, r.lastFundingRate,
-      meta?.hours ?? 8, r.markPrice, r.nextFundingTime, meta?.rateCap, meta?.rateFloor);
+      meta?.hours ?? 8, r.markPrice, r.nextFundingTime, meta);
   }
   return out;
 }
@@ -236,9 +257,7 @@ async function binanceFunding(): Promise<VenueFundingRate[]> {
   ]);
   if (!Array.isArray(info)) throw new FundingFeedError(infoUrl, { code: 'INVALID_RESPONSE' });
   const relevantInfo = rows(info).filter((r) => typeof r.symbol === 'string' && symbols.includes(r.symbol));
-  if (relevantInfo.some((r) => !Number.isSafeInteger(Number(r.fundingIntervalHours)) || Number(r.fundingIntervalHours) <= 0
-    || (r.adjustedFundingRateCap !== undefined && signedBound(r.adjustedFundingRateCap, 1) === null)
-    || (r.adjustedFundingRateFloor !== undefined && signedBound(r.adjustedFundingRateFloor, -1) === null))) {
+  if (relevantInfo.some((r) => !parseBinanceInfoRow(r).valid)) {
     throw new FundingFeedError(infoUrl, { code: 'INVALID_RESPONSE' });
   }
   return premium.map(({ symbol, url, data }) => {

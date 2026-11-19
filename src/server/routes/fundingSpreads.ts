@@ -31,6 +31,12 @@ export interface FundingFeedStatus {
  * not just the Boros set. A venue with no feed keeps its listings so its coins
  * read as unquoted rather than vanishing.
  */
+function quoteOrder(venue: string, quote: string): number {
+  const quotes = FUNDING_QUOTES[venue];
+  const index = quotes ? quotes.indexOf(quote) : -1;
+  return index === -1 ? Number.MAX_SAFE_INTEGER : index;
+}
+
 function listings(rules: RuleSymbol[]): CrossexListing[] {
   const out: CrossexListing[] = [];
   for (const r of rules) {
@@ -39,7 +45,7 @@ function listings(rules: RuleSymbol[]): CrossexListing[] {
     const fundingQuotes = FUNDING_QUOTES[exchange];
     if (fundingQuotes === undefined || fundingQuotes.includes(quote)) out.push({ venue: exchange, base, quote, symbol: r.symbol });
   }
-  return out;
+  return out.sort((a, b) => quoteOrder(a.venue, a.quote) - quoteOrder(b.venue, b.quote));
 }
 
 class EmptyFeedError extends Error {}
