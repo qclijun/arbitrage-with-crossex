@@ -40,6 +40,7 @@ import {
   type CrossexFeeTier,
 } from '../../core/estimate/crossexFeeTiers';
 import type { VenueFeeRow } from '../../core/estimate/fees';
+import { primaryQuote } from '../../core/funding/primary-quote';
 import { classifyGateError, CoreError } from '../../core/errors';
 import { parseSymbol } from '../../core/numbers';
 import { getPositionLimits } from '../../core/orders';
@@ -67,13 +68,6 @@ interface OpportunitiesQuery {
   exitMode?: string;
   feeTier?: string;
   fresh?: string;
-}
-
-/** Default quote for a venue's PUBLIC book when no CrossEx symbol names one. */
-function fallbackQuote(venue: string): string {
-  if (venue === 'HYPERLIQUID' || venue === 'LIGHTER' || venue === 'DERIBIT') return 'USDC';
-  if (venue === 'KRAKEN') return 'USD';
-  return 'USDT';
 }
 
 function parseNotionalUsd(raw: string | undefined): number {
@@ -386,7 +380,8 @@ export function opportunitiesRoutes(deps: AppDeps) {
             TTL.book,
             () => {
               const [venue, base] = key.split(':');
-              return fetchVenueBookWithDiagnostics(venue, base, fallbackQuote(venue));
+              // No CrossEx symbol names this book: read the venue's primary contract.
+              return fetchVenueBookWithDiagnostics(venue, base, primaryQuote(venue));
             },
             { fresh },
           );

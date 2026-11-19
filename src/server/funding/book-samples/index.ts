@@ -5,6 +5,7 @@
 import WebSocket from 'ws';
 import { FUNDING_ASSETS } from '../../../core/coins';
 import { bookRequestOptions, fetchVenueBookWithDiagnostics, venueSizeMultiplier, type NormalizedBook } from '../../../core/estimate/books';
+import { primaryQuote } from '../../../core/funding/primary-quote';
 import { binanceFeed, bybitFeed, gateFeed, hyperliquidFeed, okxFeed } from './feeds';
 import { createBookSampler, type BookPoll } from './sampler';
 import { openBookSampleStore, type BookSampleStore } from './store';
@@ -18,10 +19,14 @@ async function readBook(venue: string, base: string, quote: string): Promise<Nor
 
 export interface BookSampling { store: BookSampleStore; start(): void; stop(): void }
 
+/** Venues whose books are sampled each minute. ASTER has a funding feed but no
+ * sampled book, so a missing entry here means no samples, never a USDT default. */
+const SAMPLED_VENUES = ['OKX', 'HYPERLIQUID', 'BINANCE', 'BYBIT', 'GATE', 'KRAKEN', 'LIGHTER', 'DERIBIT'] as const;
+
 /** Quote each venue's book-samples.sqlite rows belong to (one contract per venue/base). */
-export const SAMPLED_BOOK_QUOTE: Readonly<Record<string, string>> = {
-  OKX: 'USDT', HYPERLIQUID: 'USDC', BINANCE: 'USDT', BYBIT: 'USDT', GATE: 'USDT', KRAKEN: 'USD', LIGHTER: 'USDC', DERIBIT: 'USDC',
-};
+export const SAMPLED_BOOK_QUOTE: Readonly<Record<string, string>> = Object.fromEntries(
+  SAMPLED_VENUES.map((venue) => [venue, primaryQuote(venue)]),
+);
 
 const REST_POLL_VENUES = ['KRAKEN', 'LIGHTER', 'DERIBIT'] as const;
 

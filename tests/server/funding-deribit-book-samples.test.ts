@@ -14,6 +14,7 @@ import { restBookPolls, SAMPLED_BOOK_QUOTE } from '../../src/server/funding/book
 import { MIN_MINUTES } from '../../src/server/funding/book-samples/median';
 import { createBookSampler } from '../../src/server/funding/book-samples/sampler';
 import { openBookSampleStore, type BookSampleStore } from '../../src/server/funding/book-samples/store';
+import { axiosReply } from '../helpers/axios-reply';
 import { fundingWorld, LEGS, type FundingWorld } from '../helpers/funding-intent-fixture';
 
 const MINUTE = 60_000;
@@ -59,7 +60,12 @@ describe('Deribit minute book sampler', () => {
     vi.setSystemTime(1_000 * MINUTE + 30_000);
     vi.stubEnv('GATE_PROXY', '');
 
-    expect(SAMPLED_BOOK_QUOTE.DERIBIT).toBe('USDC');
+    expect(SAMPLED_BOOK_QUOTE).toEqual({
+      OKX: 'USDT', HYPERLIQUID: 'USDC', BINANCE: 'USDT', BYBIT: 'USDT',
+      GATE: 'USDT', KRAKEN: 'USD', LIGHTER: 'USDC', DERIBIT: 'USDC',
+    });
+    // ASTER has a funding feed but no sampled book: no samples, not a USDT default.
+    expect(SAMPLED_BOOK_QUOTE.ASTER).toBeUndefined();
     const polls = restBookPolls();
     expect(polls.map((p) => p.venue)).toEqual(expect.arrayContaining(['KRAKEN', 'LIGHTER', 'DERIBIT']));
 
@@ -87,13 +93,7 @@ describe('Deribit minute book sampler', () => {
         : inst.startsWith('DOGE_')
           ? [[0.05889, 280183], [0.0589, 100000]]
           : [[101, 10], [102, 20]];
-      return {
-        data: { jsonrpc: '2.0', result: { state: 'open', instrument_name: inst, bids, asks } },
-        status: 200,
-        statusText: 'OK',
-        headers: {},
-        config,
-      };
+      return axiosReply(config, { jsonrpc: '2.0', result: { state: 'open', instrument_name: inst, bids, asks } });
     };
 
     const deribitPoll = polls.filter((p) => p.venue === 'DERIBIT');
@@ -152,46 +152,22 @@ describe('Deribit minute book sampler', () => {
             data: 'private-deribit-secret', status: 503, statusText: 'Unavailable', headers: {}, config,
           });
         }
-        return {
-          data: { jsonrpc: '2.0', result: { state: 'open', bids: [[0.05884, 6171]], asks: [[0.05889, 280183]] } },
-          status: 200,
-          statusText: 'OK',
-          headers: {},
-          config,
-        };
+        return axiosReply(config, { jsonrpc: '2.0', result: { state: 'open', bids: [[0.05884, 6171]], asks: [[0.05889, 280183]] } });
       }
       if (url.includes('futures.kraken.com')) {
-        return {
-          data: { result: 'success', orderBook: { bids: [[100, 1]], asks: [[101, 1]] } },
-          status: 200,
-          statusText: 'OK',
-          headers: {},
-          config,
-        };
+        return axiosReply(config, { result: 'success', orderBook: { bids: [[100, 1]], asks: [[101, 1]] } });
       }
       if (url.endsWith('/orderBooks')) {
-        return {
-          data: {
-            code: 200,
-            order_books: [
-              { symbol: 'BTC', market_id: 1, market_type: 'perp', status: 'active' },
-              { symbol: 'DOGE', market_id: 2, market_type: 'perp', status: 'active' },
-            ],
-          },
-          status: 200,
-          statusText: 'OK',
-          headers: {},
-          config,
-        };
+        return axiosReply(config, {
+          code: 200,
+          order_books: [
+            { symbol: 'BTC', market_id: 1, market_type: 'perp', status: 'active' },
+            { symbol: 'DOGE', market_id: 2, market_type: 'perp', status: 'active' },
+          ],
+        });
       }
       if (url.includes('/orderBookOrders')) {
-        return {
-          data: { bids: [{ price: '100', remaining_base_amount: '1' }], asks: [{ price: '101', remaining_base_amount: '1' }] },
-          status: 200,
-          statusText: 'OK',
-          headers: {},
-          config,
-        };
+        return axiosReply(config, { bids: [{ price: '100', remaining_base_amount: '1' }], asks: [{ price: '101', remaining_base_amount: '1' }] });
       }
       throw new Error(`unexpected URL ${url}`);
     };

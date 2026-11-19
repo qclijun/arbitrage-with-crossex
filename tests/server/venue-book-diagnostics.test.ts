@@ -2,6 +2,7 @@ import axios, { AxiosError } from 'axios';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fetchVenueBook, fetchVenueBookWithDiagnostics, venueSizeMultiplier, warmLighterMarkets } from '../../src/core/estimate/books';
 import diagnosticsContract from '../fixtures/venue-book-diagnostics.json';
+import { axiosReply } from '../helpers/axios-reply';
 
 const adapter = axios.defaults.adapter;
 afterEach(() => {
@@ -47,7 +48,7 @@ describe('safe public book failure diagnostics', () => {
   });
 
   it('records HTTP 200 with invalid metadata and does not fetch the book', async () => {
-    const transport = vi.fn(async (config) => ({ data: {}, status: 200, statusText: 'OK', headers: {}, config }));
+    const transport = vi.fn(async (config) => axiosReply(config, {}));
     axios.defaults.adapter = transport;
     const result = await fetchVenueBookWithDiagnostics('OKX', 'DIAGNOSTIC', 'USDT');
     expect(result.failure).toMatchObject({ category: 'invalid-response', stage: 'metadata', httpStatus: 200 });
@@ -55,7 +56,7 @@ describe('safe public book failure diagnostics', () => {
   });
 
   it('records HTTP 200 for an empty book and drops unknown error codes', async () => {
-    axios.defaults.adapter = async (config) => ({ data: { levels: [[], []] }, status: 200, statusText: 'OK', headers: {}, config });
+    axios.defaults.adapter = async (config) => axiosReply(config, { levels: [[], []] });
     expect((await fetchVenueBookWithDiagnostics('HYPERLIQUID', 'HYPE', 'USDC')).failure)
       .toMatchObject({ category: 'invalid-response', stage: 'book', httpStatus: 200 });
     axios.defaults.adapter = async (config) => { throw new AxiosError('secret', 'secret-code', config); };
@@ -71,7 +72,7 @@ describe('safe public book failure diagnostics', () => {
       const data = config.url!.endsWith('/orderBooks')
         ? { order_books: [{ symbol: 'WARMX', market_id: 42, market_type: 'perp', status: 'active' }] }
         : {};
-      return { data, status: 200, statusText: 'OK', headers: {}, config };
+      return axiosReply(config, data);
     };
     expect(await warmLighterMarkets()).toBe(1);
     const { failure } = await fetchVenueBookWithDiagnostics('LIGHTER', 'WARMX', 'USDC');
@@ -91,7 +92,7 @@ describe('safe public book failure diagnostics', () => {
       const data = config.url!.endsWith('/orderBooks')
         ? { order_books: [{ symbol: 'WAITX', market_id: 7, market_type: 'perp', status: 'active' }] }
         : {};
-      return { data, status: 200, statusText: 'OK', headers: {}, config };
+      return axiosReply(config, data);
     };
     const warm = warmLighterMarkets();
     const book = fetchVenueBookWithDiagnostics('LIGHTER', 'WAITX', 'USDC');
@@ -112,7 +113,7 @@ describe('safe public book failure diagnostics', () => {
       const data = config.url!.endsWith('/orderBooks')
         ? { order_books: [{ symbol: 'FAILX', market_id: 9, market_type: 'perp', status: 'active' }] }
         : {};
-      return { data, status: 200, statusText: 'OK', headers: {}, config };
+      return axiosReply(config, data);
     };
     const warm = warmLighterMarkets().catch(() => 'failed');
     const book = await fetchVenueBookWithDiagnostics('LIGHTER', 'FAILX', 'USDC');
@@ -129,7 +130,7 @@ describe('safe public book failure diagnostics', () => {
     const stalled = new Promise<void>((resolve) => { release = resolve; });
     axios.defaults.adapter = async (config) => {
       await stalled;
-      return { data: { order_books: [] }, status: 200, statusText: 'OK', headers: {}, config };
+      return axiosReply(config, { order_books: [] });
     };
     const warm = warmLighterMarkets().catch(() => 0);
     try {
@@ -157,7 +158,7 @@ describe('safe public book failure diagnostics', () => {
         // Only the second list knows OTHERX, so the first warm-up cannot satisfy the lookup.
         data = { order_books: nth === 0 ? [] : [{ symbol: 'OTHERX', market_id: 3, market_type: 'perp', status: 'active' }] };
       }
-      return { data, status: 200, statusText: 'OK', headers: {}, config };
+      return axiosReply(config, data);
     };
     const first = warmLighterMarkets();
     const second = warmLighterMarkets();
@@ -177,7 +178,7 @@ describe('safe public book failure diagnostics', () => {
   });
 
   it('preserves valid normalized books with no failure evidence', async () => {
-    axios.defaults.adapter = async (config) => ({ data: { levels: [[{ px: '100', sz: '2' }], [{ px: '101', sz: '3' }]] }, status: 200, statusText: 'OK', headers: {}, config });
+    axios.defaults.adapter = async (config) => axiosReply(config, { levels: [[{ px: '100', sz: '2' }], [{ px: '101', sz: '3' }]] });
     const result = await fetchVenueBookWithDiagnostics('HYPERLIQUID', 'HYPE', 'USDC');
     expect(result.book?.bids).toEqual([[100, 2]]);
     expect(result.failure).toBeNull();
@@ -191,7 +192,7 @@ describe('safe public book failure diagnostics', () => {
       const data = config.url!.includes('BTC_USDC-PERPETUAL')
         ? { jsonrpc: '2.0', result: { state: 'open', bids: [[62965.6, 2.1588]], asks: [[62965.7, 3.6246]] } }
         : { jsonrpc: '2.0', result: { state: 'open', bids: [[0.05884, 6171]], asks: [[0.05889, 280183]] } };
-      return { data, status: 200, statusText: 'OK', headers: {}, config };
+      return axiosReply(config, data);
     };
     const btc = await fetchVenueBookWithDiagnostics('DERIBIT', 'BTC', 'USDC');
     const doge = await fetchVenueBookWithDiagnostics('DERIBIT', 'DOGE', 'USDC');
@@ -207,7 +208,7 @@ describe('safe public book failure diagnostics', () => {
   });
 
   it('rejects non-USDC Deribit requests at setup as unsupported with zero HTTP requests', async () => {
-    const transport = vi.fn(async (config) => ({ data: {}, status: 200, statusText: 'OK', headers: {}, config }));
+    const transport = vi.fn(async (config) => axiosReply(config, {}));
     axios.defaults.adapter = transport;
     for (const quote of ['USDT', 'USD']) {
       const result = await fetchVenueBookWithDiagnostics('DERIBIT', 'BTC', quote);
@@ -237,10 +238,7 @@ describe('safe public book failure diagnostics', () => {
     const timedOut = await fetchVenueBookWithDiagnostics('DERIBIT', 'BTC', 'USDC');
     expect(timedOut.failure).toMatchObject({ category: 'timeout', stage: 'book', httpStatus: null, errorCode: 'ECONNABORTED' });
 
-    axios.defaults.adapter = async (config) => ({
-      data: { jsonrpc: '2.0', error: { code: 10028, message: 'private-rate-limit' } },
-      status: 200, statusText: 'OK', headers: {}, config,
-    });
+    axios.defaults.adapter = async (config) => axiosReply(config, { jsonrpc: '2.0', error: { code: 10028, message: 'private-rate-limit' } });
     const rpcErr = await fetchVenueBookWithDiagnostics('DERIBIT', 'BTC', 'USDC');
     expect(rpcErr.failure).toMatchObject({ category: 'invalid-response', stage: 'book', httpStatus: 200 });
     expect(JSON.stringify(rpcErr)).not.toContain('private-rate-limit');

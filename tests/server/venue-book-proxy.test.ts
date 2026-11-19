@@ -1,6 +1,7 @@
 import axios from 'axios';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fetchVenueBook } from '../../src/core/estimate/books';
+import { axiosReply } from '../helpers/axios-reply';
 
 const PROXY = 'http://127.0.0.1:17899';
 const levels = { bids: [['100', '2']], asks: [['101', '3']] };
@@ -27,7 +28,7 @@ function mockTransport(replies: Reply[], expectProxy = true): Reply[] {
     if (index < 0) throw new Error('unexpected request');
     const [reply] = pending.splice(index, 1);
     if (reply.fail) throw new Error('proxy unavailable');
-    return { data: reply.data, status: 200, statusText: 'OK', headers: {}, config };
+    return axiosReply(config, reply.data);
   };
   return pending;
 }
