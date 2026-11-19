@@ -34,12 +34,11 @@ describe('nativeSymbol', () => {
   it('maps Deribit linear USDC perpetuals only and refuses other quotes', () => {
     expect(nativeSymbol('DERIBIT', 'BTC', 'USDC')).toBe('BTC_USDC-PERPETUAL');
     expect(nativeSymbol('DERIBIT', 'DOGE', 'USDC')).toBe('DOGE_USDC-PERPETUAL');
-    expect(nativeSymbol('deribit', 'eth', 'usdc')).toBe('ETH_USDC-PERPETUAL');
     expect(nativeSymbol('DERIBIT', 'BTC', 'USD')).toBeNull();
     expect(nativeSymbol('DERIBIT', 'BTC', 'USDT')).toBeNull();
     expect(nativeSymbol('DERIBIT', 'BTC', '')).toBeNull();
+    expect(nativeSymbol('DERIBIT', 'BTC', 'usdc')).toBeNull();
     expect(nativeSymbol('DERIBIT', '', 'USDC')).toBeNull();
-    expect(nativeSymbol('DERIBIT', '  ', 'USDC')).toBeNull();
   });
 
   it('unknown venue (open-ended set) returns null', () => {

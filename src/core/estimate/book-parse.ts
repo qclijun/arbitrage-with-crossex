@@ -31,10 +31,8 @@ export function nativeSymbol(exchange: string, base: string, quote: string): str
     case 'KRAKEN':
       return `PF_${base === 'BTC' ? 'XBT' : base}USD`;
     // Deribit linear USDC perps only; inverse contracts (e.g. BTC-PERPETUAL) are never mapped.
-    case 'DERIBIT': {
-      const coin = base.trim().toUpperCase();
-      return coin && quote.toUpperCase() === 'USDC' ? `${coin}_USDC-PERPETUAL` : null;
-    }
+    case 'DERIBIT':
+      return base && quote === 'USDC' ? `${base}_USDC-PERPETUAL` : null;
     default:
       return null;
   }

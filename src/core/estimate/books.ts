@@ -151,8 +151,11 @@ const BOOK_SOURCES: Record<string, BookSource> = {
   },
   DERIBIT: {
     method: 'GET',
-    url: (base, quote) =>
-      `https://www.deribit.com/api/v2/public/get_order_book?instrument_name=${encodeURIComponent(nativeSymbol('DERIBIT', base, quote)!)}&depth=100`,
+    url: (base, quote) => {
+      const symbol = nativeSymbol('DERIBIT', base, quote);
+      if (!symbol) throw new Error(`Deribit has no USDC perpetual for ${base}/${quote}`);
+      return `https://www.deribit.com/api/v2/public/get_order_book?instrument_name=${encodeURIComponent(symbol)}&depth=100`;
+    },
     parse: parseDeribitBook,
   },
 };
