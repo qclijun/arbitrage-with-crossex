@@ -6,6 +6,7 @@ const HL_SPEC = 'https://hyperliquid.gitbook.io/hyperliquid-docs/trading/contrac
 const BYBIT_SPEC = 'https://www.bybit.com/en/learn/trading/trade-usdt-perpetual-futures';
 const GATE_SPEC = 'https://www.gate.com/help/futures/perpetual/22147/calculation-of-position-value';
 const LIGHTER_SPEC = 'https://docs.lighter.xyz/trading/contract-specifications';
+const KRAKEN_SPEC = 'https://support.kraken.com/articles/4844359082772-linear-multi-collateral-derivatives-contract-specifications';
 const ASTER_ASSET = 'https://fapi.asterdex.com/fapi/v3/exchangeInfo';
 const ASTER_SPEC = 'https://docs.asterdex.com/trading/perpetuals/fees-and-specs/mark-price-1';
 // Reviewed 2026-10-30. Each exact product needs BOTH a venue economic-asset
@@ -45,6 +46,13 @@ const ECONOMIC_PROOFS: Record<string, EconomicProof> = {
   'GATE:DOGE_USDT': { id: 'DOGE', name: 'Dogecoin', asset: 'https://www.gate.com/price/dogecoin-doge', product: GATE_SPEC },
   'HYPERLIQUID:DOGE': { id: 'DOGE', name: 'Dogecoin', asset: 'https://app.hyperliquid.xyz/trade/DOGE', product: HL_SPEC },
   'LIGHTER:DOGE': { id: 'DOGE', name: 'Dogecoin', asset: 'https://app.lighter.xyz/trade/DOGE', product: LIGHTER_SPEC },
+  // Reviewed 2026-11-19: linear multi-collateral PF_ perps, one unit of the coin, USD-settled. Kraken's spec
+  // lists PF_XBTUSD as "Bitcoin (BTC)" ("XBT is used on the API") and its instrument record writes base BTC.
+  'KRAKEN:PF_XBTUSD': { id: 'BTC', name: 'Bitcoin', asset: 'https://www.kraken.com/prices/bitcoin', product: KRAKEN_SPEC },
+  'KRAKEN:PF_ETHUSD': { id: 'ETH', name: 'Ethereum', asset: 'https://www.kraken.com/prices/ethereum', product: KRAKEN_SPEC },
+  'KRAKEN:PF_SOLUSD': { id: 'SOL', name: 'Solana', asset: 'https://www.kraken.com/prices/solana', product: KRAKEN_SPEC },
+  'KRAKEN:PF_XRPUSD': { id: 'XRP', name: 'XRP', asset: 'https://www.kraken.com/prices/xrp', product: KRAKEN_SPEC },
+  'KRAKEN:PF_DOGEUSD': { id: 'DOGE', name: 'Dogecoin', asset: 'https://www.kraken.com/prices/dogecoin', product: KRAKEN_SPEC },
   // Exception approved 2026-11-15: Aster publishes no page naming the asset. Proof is the official
   // instrument record (baseAsset, PERPETUAL, USDT margin, underlyingType=COIN) plus the documented
   // spot-market index (Binance, Huobi, Kraken). Not a template for other venues.
@@ -63,9 +71,15 @@ const FUNDING_SPECS: Record<string, string> = {
   GATE: 'https://www.gate.com/help/futures/futures-logic/27569/funding-rate-and-funding-fee',
   // Paid on position × index price, not mark or another venue's oracle.
   LIGHTER: 'https://docs.lighter.xyz/trading/funding',
+  // Hourly; paid on contracts × relative rate × spot price, the index the rate was set against.
+  KRAKEN: KRAKEN_SPEC,
 };
 const RATE_BASIS: Record<string, string> = {
-  HYPERLIQUID: 'linear-oracle-notional-fraction', LIGHTER: 'linear-index-notional-fraction',
+  HYPERLIQUID: 'linear-oracle-notional-fraction', LIGHTER: 'linear-index-notional-fraction', KRAKEN: 'linear-index-notional-fraction',
+};
+/** Kraken's own reviewed product codes, one per coin: no XBT/XDG rewriting rule, no case folding (PF_TSLAXUSD is base TSLAx). */
+const KRAKEN_PERPS: Record<string, string> = {
+  BTC: 'PF_XBTUSD', ETH: 'PF_ETHUSD', SOL: 'PF_SOLUSD', XRP: 'PF_XRPUSD', DOGE: 'PF_DOGEUSD',
 };
 
 /** Exact product encoding, corroborated with the official instrument record.
@@ -75,6 +89,7 @@ export function nativeFundingId(venue: string, base: string, quote: string): str
   if (['BINANCE', 'ASTER', 'BYBIT'].includes(venue) && quote === 'USDT') return `${base}USDT`;
   if (venue === 'OKX' && quote === 'USDT') return `${base}-USDT-SWAP`;
   if (venue === 'GATE' && quote === 'USDT') return `${base}_USDT`;
+  if (venue === 'KRAKEN' && quote === 'USD') return Object.hasOwn(KRAKEN_PERPS, base) ? KRAKEN_PERPS[base]! : null;
   if ((venue === 'HYPERLIQUID' || venue === 'LIGHTER') && quote === 'USDC' && !base.includes(':') && !base.includes('/')) return base;
   return null;
 }

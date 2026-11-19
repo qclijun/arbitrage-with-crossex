@@ -14,7 +14,7 @@ function listed(value: unknown, evidence: string): NativeFundingContract['listin
   return Number.isSafeInteger(at) && at > 0 ? { at, evidence } : null;
 }
 
-export const OFFICIAL_INSTRUMENT_VENUES = ['BINANCE', 'ASTER', 'OKX', 'BYBIT', 'HYPERLIQUID', 'GATE', 'LIGHTER'];
+export const OFFICIAL_INSTRUMENT_VENUES = ['BINANCE', 'ASTER', 'OKX', 'BYBIT', 'HYPERLIQUID', 'GATE', 'LIGHTER', 'KRAKEN'];
 const INSTRUMENT_TIMEOUT_MS = 10_000;
 export async function readOfficialInstruments(venue: string, read: PublicRead): Promise<NativeFundingContract[]> {
   let url: string;
@@ -26,6 +26,7 @@ export async function readOfficialInstruments(venue: string, read: PublicRead): 
     case 'HYPERLIQUID': url = 'https://api.hyperliquid.xyz/info'; break;
     case 'GATE': url = 'https://api.gateio.ws/api/v4/futures/usdt/contracts'; break;
     case 'LIGHTER': url = 'https://mainnet.zklighter.elliot.ai/api/v1/orderBooks'; break;
+    case 'KRAKEN': url = 'https://futures.kraken.com/derivatives/api/v3/instruments'; break;
     default: throw new Error('no-official-instrument-source');
   }
   const out: NativeFundingContract[] = [];
@@ -35,10 +36,10 @@ export async function readOfficialInstruments(venue: string, read: PublicRead): 
     const data = await read(venue, url, AbortSignal.timeout(INSTRUMENT_TIMEOUT_MS), body) as any;
     const evidence = `${body ? 'POST' : 'GET'} ${url}${body ? ` ${JSON.stringify(body)}` : ''}#${createHash('sha256').update(JSON.stringify(data)).digest('hex')}`;
     if ((venue === 'OKX' && data?.code !== '0') || (venue === 'BYBIT' && data?.retCode !== 0)
-      || (venue === 'LIGHTER' && data?.code !== 200)) throw new Error('instrument-api-error');
+      || (venue === 'LIGHTER' && data?.code !== 200) || (venue === 'KRAKEN' && data?.result !== 'success')) throw new Error('instrument-api-error');
     const records = rows(venue === 'OKX' ? data.data : venue === 'BYBIT' ? data.result?.list
       : venue === 'HYPERLIQUID' ? data?.universe : venue === 'GATE' ? data
-        : venue === 'LIGHTER' ? data?.order_books : data?.symbols);
+        : venue === 'LIGHTER' ? data?.order_books : venue === 'KRAKEN' ? data?.instruments : data?.symbols);
     if (!records.length && page === 0) throw new Error('empty-instrument-response');
     for (const r of records) {
       if (venue === 'BINANCE' || venue === 'ASTER') {
@@ -71,6 +72,14 @@ export async function readOfficialInstruments(venue: string, read: PublicRead): 
         if (typeof r.symbol !== 'string' || r.symbol.includes('/') || r.market_type !== 'perp') continue;
         out.push({ venue, contractId: r.symbol, base: r.symbol, quote: 'USDC', linear: true,
           live: r.status === 'active' && r.is_frozen !== true, listing: listed(r.created_at, evidence), evidence });
+      } else if (venue === 'KRAKEN') {
+        // PF_ perps are linear multi-collateral, one base unit, margined and settled in USD. The record
+        // names the base as listed (PF_XBTUSD writes base BTC); `tradeable` alone includes past markets.
+        if (typeof r.symbol !== 'string' || !r.symbol.startsWith('PF_') || r.type !== 'flexible_futures'
+          || typeof r.base !== 'string' || r.quote !== 'USD' || r.contractSize !== 1) continue;
+        out.push({ venue, contractId: r.symbol, base: r.base, quote: 'USD', linear: true,
+          live: r.tradeable === true && r.suspended === false,
+          listing: listed(typeof r.openingDate === 'string' ? Date.parse(r.openingDate) : null, evidence), evidence });
       }
     }
     const next: unknown = venue === 'BYBIT' ? data.result?.nextPageCursor : '';
