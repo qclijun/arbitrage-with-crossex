@@ -15,6 +15,10 @@ Status: needs-triage
 
 注意：`FUNDING_QUOTES` 是"可交易报价集合"，主报价是"单值"，两者语义不同，不能直接取 `[0]` 代替而不写明。`SAMPLED_BOOK_QUOTE` 不含 ASTER，`fallbackQuote` 对未知场所默认 USDT——合并后这两点行为要保持或显式决定。
 
-- [ ] 一张主报价表（建议放 `core/funding` 或 `core/estimate`，与 `FUNDING_QUOTES` 相邻），`fallbackQuote` 与 `SAMPLED_BOOK_QUOTE` 都从它读。
-- [ ] 现有每个场所的主报价、未知场所默认值、采样覆盖范围不变（测试断言当前映射）。
-- [ ] 纯重构，无行为变化；`tests/server` 与 `tests/unit` 相关用例全过。
+- [x] 一张主报价表（建议放 `core/funding` 或 `core/estimate`，与 `FUNDING_QUOTES` 相邻），`fallbackQuote` 与 `SAMPLED_BOOK_QUOTE` 都从它读。
+- [x] 现有每个场所的主报价、未知场所默认值、采样覆盖范围不变（测试断言当前映射）。
+- [x] 纯重构，无行为变化；`tests/server` 与 `tests/unit` 相关用例全过。
+
+## Comments
+
+- 2026-11-20：`src/core/funding/primary-quote.ts` 建表；`opportunities.ts` 的 `fallbackQuote` 删除改调 `primaryQuote()`，`book-samples/index.ts` 用 `SAMPLED_VENUES` 从表派生 `SAMPLED_BOOK_QUOTE`（不含 ASTER）。`FUNDING_QUOTES` 未动；单测 `tests/unit/funding-primary-quote.test.ts` 断言映射、USDT 默认、与 feed 报价集的一致性。commit 6e0a046。
