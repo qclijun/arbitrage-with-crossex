@@ -1,0 +1,2045 @@
+{
+ "capturedAt": 1795040750099,
+ "coins": {
+  "BTC": {
+   "ticker": {
+    "jsonrpc": "2.0",
+    "result": {
+     "timestamp": 1795040750798,
+     "state": "open",
+     "stats": {
+      "high": 65210.8,
+      "low": 62211.2,
+      "price_change": -3.1814,
+      "volume": 55497.2927,
+      "volume_delayed": 0.0,
+      "volume_realtime": 55497.2927,
+      "volume_delayed_usd": 0.0,
+      "volume_realtime_usd": 3530170328.17,
+      "volume_usd": 3530170328.17,
+      "volume_delayed_notional": 0.0,
+      "volume_notional": 3530832009.3134,
+      "volume_realtime_notional": 3530832009.3134
+     },
+     "index_price": 62453.36,
+     "instrument_name": "BTC_USDC-PERPETUAL",
+     "last_price": 62468.8,
+     "settlement_price": 64796.45,
+     "min_price": 61532.0,
+     "max_price": 63406.2,
+     "open_interest": 2094.9854,
+     "mark_price": 62469.12,
+     "interest_value": 8319758.298530002,
+     "best_ask_price": 62468.8,
+     "best_bid_price": 62468.7,
+     "current_funding": 2.35e-06,
+     "estimated_delivery_price": 62453.36,
+     "funding_8h": 3.61e-06,
+     "best_ask_amount": 2.4301,
+     "best_bid_amount": 4.0785
+    },
+    "usIn": 1795040750808478,
+    "usOut": 1795040750808871,
+    "usDiff": 393,
+    "testnet": false
+   },
+   "history": {
+    "jsonrpc": "2.0",
+    "result": [
+     {
+      "timestamp": 1794870000000,
+      "index_price": 65262.52,
+      "interest_8h": 3.237172258995154e-05,
+      "interest_1h": 2.8816280221137212e-06,
+      "prev_index_price": 65246.45
+     },
+     {
+      "timestamp": 1794873600000,
+      "index_price": 64821.36,
+      "interest_8h": 2.0158901766822875e-05,
+      "interest_1h": 4.976111949449378e-06,
+      "prev_index_price": 65262.52
+     },
+     {
+      "timestamp": 1794877200000,
+      "index_price": 64572.75,
+      "interest_8h": 1.6126442846510755e-05,
+      "interest_1h": 6.605912281689398e-07,
+      "prev_index_price": 64821.36
+     },
+     {
+      "timestamp": 1794880800000,
+      "index_price": 64686.75,
+      "interest_8h": 1.6699461740758246e-05,
+      "interest_1h": 1.48591487865169e-06,
+      "prev_index_price": 64572.75
+     },
+     {
+      "timestamp": 1794884400000,
+      "index_price": 64444.75,
+      "interest_8h": 2.206819232061287e-05,
+      "interest_1h": 5.4317971084647715e-06,
+      "prev_index_price": 64686.75
+     },
+     {
+      "timestamp": 1794888000000,
+      "index_price": 64993.23,
+      "interest_8h": 2.444089665209558e-05,
+      "interest_1h": 5.68425820519583e-06,
+      "prev_index_price": 64444.75
+     },
+     {
+      "timestamp": 1794891600000,
+      "index_price": 64984.43,
+      "interest_8h": 2.4215099566107418e-05,
+      "interest_1h": 1.8589442877757218e-06,
+      "prev_index_price": 64993.23
+     },
+     {
+      "timestamp": 1794895200000,
+      "index_price": 64748.54,
+      "interest_8h": 2.3051737094247726e-05,
+      "interest_1h": 2.1543131830271479e-07,
+      "prev_index_price": 64984.43
+     },
+     {
+      "timestamp": 1794898800000,
+      "index_price": 64494.96,
+      "interest_8h": 2.01651424595547e-05,
+      "interest_1h": 0.0,
+      "prev_index_price": 64748.54
+     },
+     {
+      "timestamp": 1794902400000,
+      "index_price": 64681.88,
+      "interest_8h": 1.5292403729979724e-05,
+      "interest_1h": 0.0,
+      "prev_index_price": 64494.96
+     },
+     {
+      "timestamp": 1794906000000,
+      "index_price": 64276.68,
+      "interest_8h": 1.4688146093086907e-05,
+      "interest_1h": 0.0,
+      "prev_index_price": 64681.88
+     },
+     {
+      "timestamp": 1794909600000,
+      "index_price": 64302.22,
+      "interest_8h": 1.3178964403868205e-05,
+      "interest_1h": 0.0,
+      "prev_index_price": 64276.68
+     },
+     {
+      "timestamp": 1794913200000,
+      "index_price": 64039.06,
+      "interest_8h": 7.776259106380863e-06,
+      "interest_1h": 0.0,
+      "prev_index_price": 64302.22
+     },
+     {
+      "timestamp": 1794916800000,
+      "index_price": 64927.73,
+      "interest_8h": 2.0743464369541895e-06,
+      "interest_1h": 0.0,
+      "prev_index_price": 64039.06
+     },
+     {
+      "timestamp": 1794920400000,
+      "index_price": 65002.73,
+      "interest_8h": 2.154313183027148e-07,
+      "interest_1h": 0.0,
+      "prev_index_price": 64927.73
+     },
+     {
+      "timestamp": 1794924000000,
+      "index_price": 65088.23,
+      "interest_8h": 4.694302931972635e-08,
+      "interest_1h": 4.67594608969487e-08,
+      "prev_index_price": 65002.73
+     },
+     {
+      "timestamp": 1794927600000,
+      "index_price": 64952.34,
+      "interest_8h": 8.621277641132279e-07,
+      "interest_1h": 8.07571554023552e-07,
+      "prev_index_price": 65088.23
+     },
+     {
+      "timestamp": 1794931200000,
+      "index_price": 64051.04,
+      "interest_8h": 1.7685947421124958e-06,
+      "interest_1h": 9.051735043969025e-07,
+      "prev_index_price": 64952.34
+     },
+     {
+      "timestamp": 1794934800000,
+      "index_price": 63673.84,
+      "interest_8h": 2.147230956102166e-06,
+      "interest_1h": 3.687815868957252e-07,
+      "prev_index_price": 64051.04
+     },
+     {
+      "timestamp": 1794938400000,
+      "index_price": 63760.15,
+      "interest_8h": 3.931492492417416e-06,
+      "interest_1h": 1.8027312020807923e-06,
+      "prev_index_price": 63673.84
+     },
+     {
+      "timestamp": 1794942000000,
+      "index_price": 63701.69,
+      "interest_8h": 4.612135392641446e-06,
+      "interest_1h": 6.673936614282766e-07,
+      "prev_index_price": 63760.15
+     },
+     {
+      "timestamp": 1794945600000,
+      "index_price": 63679.93,
+      "interest_8h": 4.8284195217148e-06,
+      "interest_1h": 2.848627053107981e-07,
+      "prev_index_price": 63701.69
+     },
+     {
+      "timestamp": 1794949200000,
+      "index_price": 63914.99,
+      "interest_8h": 6.263416214337996e-06,
+      "interest_1h": 1.4704177937142205e-06,
+      "prev_index_price": 63679.93
+     },
+     {
+      "timestamp": 1794952800000,
+      "index_price": 64294.27,
+      "interest_8h": 6.411001961720519e-06,
+      "interest_1h": 2.0622876993818412e-07,
+      "prev_index_price": 63914.99
+     },
+     {
+      "timestamp": 1794956400000,
+      "index_price": 64662.99,
+      "interest_8h": 5.615444876583551e-06,
+      "interest_1h": 2.715279957431348e-10,
+      "prev_index_price": 64294.27
+     },
+     {
+      "timestamp": 1794960000000,
+      "index_price": 64880.47,
+      "interest_8h": 4.779381069165388e-06,
+      "interest_1h": 2.824496570438102e-09,
+      "prev_index_price": 64662.99
+     },
+     {
+      "timestamp": 1794963600000,
+      "index_price": 64727.1,
+      "interest_8h": 4.436727608431241e-06,
+      "interest_1h": 0.0,
+      "prev_index_price": 64880.47
+     },
+     {
+      "timestamp": 1794967200000,
+      "index_price": 64238.2,
+      "interest_8h": 2.630430852790237e-06,
+      "interest_1h": 0.0,
+      "prev_index_price": 64727.1
+     },
+     {
+      "timestamp": 1794970800000,
+      "index_price": 64252.86,
+      "interest_8h": 2.074794157527463e-06,
+      "interest_1h": 1.0903712214551971e-07,
+      "prev_index_price": 64238.2
+     },
+     {
+      "timestamp": 1794974400000,
+      "index_price": 64384.07,
+      "interest_8h": 1.7954468523201845e-06,
+      "interest_1h": 4.860038667755725e-09,
+      "prev_index_price": 64252.86
+     },
+     {
+      "timestamp": 1794978000000,
+      "index_price": 64354.41,
+      "interest_8h": 8.278895275447574e-07,
+      "interest_1h": 5.00628639178508e-07,
+      "prev_index_price": 64384.07
+     },
+     {
+      "timestamp": 1794981600000,
+      "index_price": 64599.82,
+      "interest_8h": 7.850141050132272e-07,
+      "interest_1h": 1.6661921911758055e-07,
+      "prev_index_price": 64354.41
+     },
+     {
+      "timestamp": 1794985200000,
+      "index_price": 64540.85,
+      "interest_8h": 8.430172862471775e-07,
+      "interest_1h": 6.281303161694767e-08,
+      "prev_index_price": 64599.82
+     },
+     {
+      "timestamp": 1794988800000,
+      "index_price": 64809.19,
+      "interest_8h": 8.374476147479325e-07,
+      "interest_1h": 6.93138585411498e-11,
+      "prev_index_price": 64540.85
+     },
+     {
+      "timestamp": 1794992400000,
+      "index_price": 64612.57,
+      "interest_8h": 1.1516366564042491e-06,
+      "interest_1h": 3.118092692952756e-07,
+      "prev_index_price": 64809.19
+     },
+     {
+      "timestamp": 1794996000000,
+      "index_price": 64555.12,
+      "interest_8h": 1.7265551005608354e-06,
+      "interest_1h": 5.62873305273317e-07,
+      "prev_index_price": 64612.57
+     },
+     {
+      "timestamp": 1794999600000,
+      "index_price": 64292.02,
+      "interest_8h": 1.6419095817952793e-06,
+      "interest_1h": 2.464472362086689e-08,
+      "prev_index_price": 64555.12
+     },
+     {
+      "timestamp": 1795003200000,
+      "index_price": 64157.6,
+      "interest_8h": 1.6348130490383077e-06,
+      "interest_1h": 1.1012669777539534e-09,
+      "prev_index_price": 64292.02
+     },
+     {
+      "timestamp": 1795006800000,
+      "index_price": 64012.31,
+      "interest_8h": 1.1347071387543144e-06,
+      "interest_1h": 0.0,
+      "prev_index_price": 64157.6
+     },
+     {
+      "timestamp": 1795010400000,
+      "index_price": 63866.98,
+      "interest_8h": 9.644102243063435e-07,
+      "interest_1h": 0.0,
+      "prev_index_price": 64012.31
+     },
+     {
+      "timestamp": 1795014000000,
+      "index_price": 63600.91,
+      "interest_8h": 9.024209684291467e-07,
+      "interest_1h": 0.0,
+      "prev_index_price": 63866.98
+     },
+     {
+      "timestamp": 1795017600000,
+      "index_price": 63054.77,
+      "interest_8h": 8.986155016733466e-07,
+      "interest_1h": 0.0,
+      "prev_index_price": 63600.91
+     },
+     {
+      "timestamp": 1795021200000,
+      "index_price": 62694.64,
+      "interest_8h": 5.885919196121523e-07,
+      "interest_1h": 0.0,
+      "prev_index_price": 63054.77
+     },
+     {
+      "timestamp": 1795024800000,
+      "index_price": 63037.35,
+      "interest_8h": 2.574150228937679e-08,
+      "interest_1h": 0.0,
+      "prev_index_price": 62694.64
+     },
+     {
+      "timestamp": 1795028400000,
+      "index_price": 63111.92,
+      "interest_8h": 1.1012669777539534e-09,
+      "interest_1h": 0.0,
+      "prev_index_price": 63037.35
+     },
+     {
+      "timestamp": 1795032000000,
+      "index_price": 62666.2,
+      "interest_8h": 7.284638302179749e-07,
+      "interest_1h": 7.405335003845985e-07,
+      "prev_index_price": 63111.92
+     },
+     {
+      "timestamp": 1795035600000,
+      "index_price": 62542.22,
+      "interest_8h": 2.3879769412182808e-06,
+      "interest_1h": 1.6934715875627305e-06,
+      "prev_index_price": 62666.2
+     },
+     {
+      "timestamp": 1795039200000,
+      "index_price": 62265.82,
+      "interest_8h": 3.37811149177268e-06,
+      "interest_1h": 1.0055584667237529e-06,
+      "prev_index_price": 62542.22
+     }
+    ],
+    "usIn": 1795040751659766,
+    "usOut": 1795040751690895,
+    "usDiff": 31129,
+    "testnet": false
+   },
+   "value_last_hour": {
+    "jsonrpc": "2.0",
+    "result": 1.0055584667237527e-06,
+    "usIn": 1795040752643920,
+    "usOut": 1795040752645150,
+    "usDiff": 1230,
+    "testnet": false
+   },
+   "value_last_8h": {
+    "jsonrpc": "2.0",
+    "result": 3.37811149177268e-06,
+    "usIn": 1795040753483135,
+    "usOut": 1795040753485999,
+    "usDiff": 2864,
+    "testnet": false
+   },
+   "value_window": [
+    1795010400000,
+    1795039200000
+   ]
+  },
+  "ETH": {
+   "ticker": {
+    "jsonrpc": "2.0",
+    "result": {
+     "timestamp": 1795040754621,
+     "state": "open",
+     "stats": {
+      "high": 1834.19,
+      "low": 1730.41,
+      "price_change": -2.3941,
+      "volume": 959056.8154,
+      "volume_delayed": 0.0,
+      "volume_realtime": 959056.8154,
+      "volume_delayed_usd": 0.0,
+      "volume_realtime_usd": 1712140996.34,
+      "volume_usd": 1712140996.34,
+      "volume_delayed_notional": 0.0,
+      "volume_notional": 1712476939.4622035,
+      "volume_realtime_notional": 1712476939.4622033
+     },
+     "index_price": 1762.61,
+     "instrument_name": "ETH_USDC-PERPETUAL",
+     "last_price": 1762.85,
+     "settlement_price": 1814.3,
+     "min_price": 1736.33,
+     "max_price": 1789.23,
+     "open_interest": 31501.3398,
+     "mark_price": 1762.78,
+     "interest_value": -1694374.2091474999,
+     "best_ask_price": 1762.75,
+     "best_bid_price": 1762.74,
+     "current_funding": 0.0,
+     "estimated_delivery_price": 1762.61,
+     "funding_8h": -2e-05,
+     "best_ask_amount": 13.0998,
+     "best_bid_amount": 11.5365
+    },
+    "usIn": 1795040754626331,
+    "usOut": 1795040754626592,
+    "usDiff": 261,
+    "testnet": false
+   },
+   "history": {
+    "jsonrpc": "2.0",
+    "result": [
+     {
+      "timestamp": 1794870000000,
+      "index_price": 1826.69,
+      "interest_8h": -3.825708441733797e-06,
+      "interest_1h": 0.0,
+      "prev_index_price": 1827.88
+     },
+     {
+      "timestamp": 1794873600000,
+      "index_price": 1819.08,
+      "interest_8h": 0.0,
+      "interest_1h": 0.0,
+      "prev_index_price": 1826.69
+     },
+     {
+      "timestamp": 1794877200000,
+      "index_price": 1813.19,
+      "interest_8h": 0.0,
+      "interest_1h": 0.0,
+      "prev_index_price": 1819.08
+     },
+     {
+      "timestamp": 1794880800000,
+      "index_price": 1818.76,
+      "interest_8h": 0.0,
+      "interest_1h": 0.0,
+      "prev_index_price": 1813.19
+     },
+     {
+      "timestamp": 1794884400000,
+      "index_price": 1813.0,
+      "interest_8h": 0.0,
+      "interest_1h": 0.0,
+      "prev_index_price": 1818.76
+     },
+     {
+      "timestamp": 1794888000000,
+      "index_price": 1831.01,
+      "interest_8h": 0.0,
+      "interest_1h": 0.0,
+      "prev_index_price": 1813.0
+     },
+     {
+      "timestamp": 1794891600000,
+      "index_price": 1833.41,
+      "interest_8h": 0.0,
+      "interest_1h": 0.0,
+      "prev_index_price": 1831.01
+     },
+     {
+      "timestamp": 1794895200000,
+      "index_price": 1832.41,
+      "interest_8h": 0.0,
+      "interest_1h": 0.0,
+      "prev_index_price": 1833.41
+     },
+     {
+      "timestamp": 1794898800000,
+      "index_price": 1824.59,
+      "interest_8h": 0.0,
+      "interest_1h": 0.0,
+      "prev_index_price": 1832.41
+     },
+     {
+      "timestamp": 1794902400000,
+      "index_price": 1830.58,
+      "interest_8h": 0.0,
+      "interest_1h": 0.0,
+      "prev_index_price": 1824.59
+     },
+     {
+      "timestamp": 1794906000000,
+      "index_price": 1818.36,
+      "interest_8h": 0.0,
+      "interest_1h": 0.0,
+      "prev_index_price": 1830.58
+     },
+     {
+      "timestamp": 1794909600000,
+      "index_price": 1810.45,
+      "interest_8h": 0.0,
+      "interest_1h": 0.0,
+      "prev_index_price": 1818.36
+     },
+     {
+      "timestamp": 1794913200000,
+      "index_price": 1786.9,
+      "interest_8h": -4.2514461192686943e-08,
+      "interest_1h": -4.257434236921248e-08,
+      "prev_index_price": 1810.45
+     },
+     {
+      "timestamp": 1794916800000,
+      "index_price": 1820.58,
+      "interest_8h": -4.209628464199619e-08,
+      "interest_1h": 0.0,
+      "prev_index_price": 1786.9
+     },
+     {
+      "timestamp": 1794920400000,
+      "index_price": 1821.89,
+      "interest_8h": -4.204117908287913e-08,
+      "interest_1h": 0.0,
+      "prev_index_price": 1820.58
+     },
+     {
+      "timestamp": 1794924000000,
+      "index_price": 1827.75,
+      "interest_8h": -4.259335009214504e-08,
+      "interest_1h": -5.322837822298011e-10,
+      "prev_index_price": 1821.89
+     },
+     {
+      "timestamp": 1794927600000,
+      "index_price": 1813.45,
+      "interest_8h": -5.78717899894646e-07,
+      "interest_1h": -5.35015408193913e-07,
+      "prev_index_price": 1827.75
+     },
+     {
+      "timestamp": 1794931200000,
+      "index_price": 1782.18,
+      "interest_8h": -4.037599040596983e-06,
+      "interest_1h": -3.493465581497837e-06,
+      "prev_index_price": 1813.45
+     },
+     {
+      "timestamp": 1794934800000,
+      "index_price": 1775.02,
+      "interest_8h": -1.6480366858592256e-05,
+      "interest_1h": -1.2667683303175768e-05,
+      "prev_index_price": 1782.18
+     },
+     {
+      "timestamp": 1794938400000,
+      "index_price": 1786.01,
+      "interest_8h": -1.684045554248534e-05,
+      "interest_1h": -2.9383491786163953e-07,
+      "prev_index_price": 1775.02
+     },
+     {
+      "timestamp": 1794942000000,
+      "index_price": 1788.23,
+      "interest_8h": -1.7019264658766715e-05,
+      "interest_1h": 0.0,
+      "prev_index_price": 1786.01
+     },
+     {
+      "timestamp": 1794945600000,
+      "index_price": 1789.05,
+      "interest_8h": -1.670441508681313e-05,
+      "interest_1h": 0.0,
+      "prev_index_price": 1788.23
+     },
+     {
+      "timestamp": 1794949200000,
+      "index_price": 1798.31,
+      "interest_8h": -1.6692404052248073e-05,
+      "interest_1h": 0.0,
+      "prev_index_price": 1789.05
+     },
+     {
+      "timestamp": 1794952800000,
+      "index_price": 1804.34,
+      "interest_8h": -1.6638355495144432e-05,
+      "interest_1h": 0.0,
+      "prev_index_price": 1798.31
+     },
+     {
+      "timestamp": 1794956400000,
+      "index_price": 1812.47,
+      "interest_8h": -1.6267011669745633e-05,
+      "interest_1h": -3.687357625303781e-08,
+      "prev_index_price": 1804.34
+     },
+     {
+      "timestamp": 1794960000000,
+      "index_price": 1823.01,
+      "interest_8h": -1.29964569509656e-05,
+      "interest_1h": 1.192574145276596e-09,
+      "prev_index_price": 1812.47
+     },
+     {
+      "timestamp": 1794963600000,
+      "index_price": 1818.83,
+      "interest_8h": -3.3009984091338927e-07,
+      "interest_1h": 0.0,
+      "prev_index_price": 1823.01
+     },
+     {
+      "timestamp": 1794967200000,
+      "index_price": 1801.09,
+      "interest_8h": -3.6041771163272757e-08,
+      "interest_1h": 0.0,
+      "prev_index_price": 1818.83
+     },
+     {
+      "timestamp": 1794970800000,
+      "index_price": 1801.97,
+      "interest_8h": -3.599702706884281e-08,
+      "interest_1h": 0.0,
+      "prev_index_price": 1801.09
+     },
+     {
+      "timestamp": 1794974400000,
+      "index_price": 1803.19,
+      "interest_8h": -3.59805280541722e-08,
+      "interest_1h": 0.0,
+      "prev_index_price": 1801.97
+     },
+     {
+      "timestamp": 1794978000000,
+      "index_price": 1802.21,
+      "interest_8h": -3.5795254275023093e-08,
+      "interest_1h": 0.0,
+      "prev_index_price": 1803.19
+     },
+     {
+      "timestamp": 1794981600000,
+      "index_price": 1809.43,
+      "interest_8h": -3.5282709800111606e-08,
+      "interest_1h": 3.93383187632627e-10,
+      "prev_index_price": 1802.21
+     },
+     {
+      "timestamp": 1794985200000,
+      "index_price": 1807.58,
+      "interest_8h": 1.5837304759101495e-09,
+      "interest_1h": 0.0,
+      "prev_index_price": 1809.43
+     },
+     {
+      "timestamp": 1794988800000,
+      "index_price": 1815.3,
+      "interest_8h": 1.1552036848237136e-05,
+      "interest_1h": 1.1650255997294835e-05,
+      "prev_index_price": 1807.58
+     },
+     {
+      "timestamp": 1794992400000,
+      "index_price": 1809.96,
+      "interest_8h": 1.157858551635105e-05,
+      "interest_1h": 0.0,
+      "prev_index_price": 1815.3
+     },
+     {
+      "timestamp": 1794996000000,
+      "index_price": 1811.37,
+      "interest_8h": 1.1692629848982993e-05,
+      "interest_1h": 0.0,
+      "prev_index_price": 1809.96
+     },
+     {
+      "timestamp": 1794999600000,
+      "index_price": 1804.73,
+      "interest_8h": 1.1686911300307934e-05,
+      "interest_1h": -8.357701016621842e-12,
+      "prev_index_price": 1811.37
+     },
+     {
+      "timestamp": 1795003200000,
+      "index_price": 1799.12,
+      "interest_8h": 1.0526057490523478e-05,
+      "interest_1h": -1.1519628695033955e-06,
+      "prev_index_price": 1804.73
+     },
+     {
+      "timestamp": 1795006800000,
+      "index_price": 1793.43,
+      "interest_8h": 6.354267599649267e-06,
+      "interest_1h": -4.18468862308969e-06,
+      "prev_index_price": 1799.12
+     },
+     {
+      "timestamp": 1795010400000,
+      "index_price": 1788.42,
+      "interest_8h": -5.408731206960492e-07,
+      "interest_1h": -6.930679035384918e-06,
+      "prev_index_price": 1793.43
+     },
+     {
+      "timestamp": 1795014000000,
+      "index_price": 1774.2,
+      "interest_8h": -8.231841255863666e-06,
+      "interest_1h": -7.772804803397968e-06,
+      "prev_index_price": 1788.42
+     },
+     {
+      "timestamp": 1795017600000,
+      "index_price": 1766.97,
+      "interest_8h": -2.501163366142773e-05,
+      "interest_1h": -5.334876131622995e-06,
+      "prev_index_price": 1774.2
+     },
+     {
+      "timestamp": 1795021200000,
+      "index_price": 1747.49,
+      "interest_8h": -3.182083452672035e-05,
+      "interest_1h": -6.899279033822308e-06,
+      "prev_index_price": 1766.97
+     },
+     {
+      "timestamp": 1795024800000,
+      "index_price": 1766.5,
+      "interest_8h": -3.1828548106026116e-05,
+      "interest_1h": -3.3670878133644685e-08,
+      "prev_index_price": 1747.49
+     },
+     {
+      "timestamp": 1795028400000,
+      "index_price": 1768.62,
+      "interest_8h": -3.194564397107802e-05,
+      "interest_1h": 0.0,
+      "prev_index_price": 1766.5
+     },
+     {
+      "timestamp": 1795032000000,
+      "index_price": 1753.99,
+      "interest_8h": -3.088970168440392e-05,
+      "interest_1h": 0.0,
+      "prev_index_price": 1768.62
+     },
+     {
+      "timestamp": 1795035600000,
+      "index_price": 1751.76,
+      "interest_8h": -2.678973982752137e-05,
+      "interest_1h": 0.0,
+      "prev_index_price": 1753.99
+     },
+     {
+      "timestamp": 1795039200000,
+      "index_price": 1762.5,
+      "interest_8h": -1.991469307905373e-05,
+      "interest_1h": 0.0,
+      "prev_index_price": 1751.76
+     }
+    ],
+    "usIn": 1795040755473749,
+    "usOut": 1795040755507506,
+    "usDiff": 33757,
+    "testnet": false
+   },
+   "value_last_hour": {
+    "jsonrpc": "2.0",
+    "result": 0.0,
+    "usIn": 1795040756404452,
+    "usOut": 1795040756406822,
+    "usDiff": 2370,
+    "testnet": false
+   },
+   "value_last_8h": {
+    "jsonrpc": "2.0",
+    "result": -1.9914693079053732e-05,
+    "usIn": 1795040757314791,
+    "usOut": 1795040757316355,
+    "usDiff": 1564,
+    "testnet": false
+   },
+   "value_window": [
+    1795010400000,
+    1795039200000
+   ]
+  },
+  "SOL": {
+   "ticker": {
+    "jsonrpc": "2.0",
+    "result": {
+     "timestamp": 1795040758438,
+     "state": "open",
+     "stats": {
+      "high": 75.712,
+      "low": 72.136,
+      "price_change": -1.2823,
+      "volume": 10032416.445,
+      "volume_delayed": 0.0,
+      "volume_realtime": 10032416.445,
+      "volume_delayed_usd": 0.0,
+      "volume_realtime_usd": 743996385.1,
+      "volume_usd": 743996385.1,
+      "volume_delayed_notional": 0.0,
+      "volume_notional": 744138098.059405,
+      "volume_realtime_notional": 744138098.059405
+     },
+     "index_price": 72.8466,
+     "instrument_name": "SOL_USDC-PERPETUAL",
+     "last_price": 72.83,
+     "settlement_price": 75.0647,
+     "min_price": 71.381,
+     "max_price": 74.296,
+     "open_interest": 315253.161,
+     "mark_price": 72.8387,
+     "interest_value": -144501.24085192583,
+     "best_ask_price": 72.83,
+     "best_bid_price": 72.829,
+     "current_funding": 0.0,
+     "estimated_delivery_price": 72.8466,
+     "funding_8h": -1.64e-06,
+     "best_ask_amount": 341.841,
+     "best_bid_amount": 1108.485
+    },
+    "usIn": 1795040758456093,
+    "usOut": 1795040758456462,
+    "usDiff": 369,
+    "testnet": false
+   },
+   "history": {
+    "jsonrpc": "2.0",
+    "result": [
+     {
+      "timestamp": 1794870000000,
+      "index_price": 71.6755,
+      "interest_8h": 2.0968746106064023e-10,
+      "interest_1h": 0.0,
+      "prev_index_price": 71.8773
+     },
+     {
+      "timestamp": 1794873600000,
+      "index_price": 71.5248,
+      "interest_8h": -1.4976836953267456e-06,
+      "interest_1h": -1.478233250247757e-06,
+      "prev_index_price": 71.6755
+     },
+     {
+      "timestamp": 1794877200000,
+      "index_price": 71.4602,
+      "interest_8h": -1.2928116685319587e-05,
+      "interest_1h": -1.14140285258673e-05,
+      "prev_index_price": 71.5248
+     },
+     {
+      "timestamp": 1794880800000,
+      "index_price": 71.7965,
+      "interest_8h": -3.237097798569726e-05,
+      "interest_1h": -1.9335973659988037e-05,
+      "prev_index_price": 71.4602
+     },
+     {
+      "timestamp": 1794884400000,
+      "index_price": 71.7293,
+      "interest_8h": -4.651698187247804e-05,
+      "interest_1h": -1.4173812029316834e-05,
+      "prev_index_price": 71.7965
+     },
+     {
+      "timestamp": 1794888000000,
+      "index_price": 72.7952,
+      "interest_8h": -5.6651134240317095e-05,
+      "interest_1h": -1.0153949823376888e-05,
+      "prev_index_price": 71.7293
+     },
+     {
+      "timestamp": 1794891600000,
+      "index_price": 72.9949,
+      "interest_8h": -5.823376310639311e-05,
+      "interest_1h": -1.4605226684498976e-06,
+      "prev_index_price": 72.7952
+     },
+     {
+      "timestamp": 1794895200000,
+      "index_price": 72.6335,
+      "interest_8h": -6.44110097335216e-05,
+      "interest_1h": -6.484190840230618e-06,
+      "prev_index_price": 72.9949
+     },
+     {
+      "timestamp": 1794898800000,
+      "index_price": 72.6163,
+      "interest_8h": -6.823754546662268e-05,
+      "interest_1h": -3.5971104266441954e-06,
+      "prev_index_price": 72.6335
+     },
+     {
+      "timestamp": 1794902400000,
+      "index_price": 72.9065,
+      "interest_8h": -6.708885689010564e-05,
+      "interest_1h": -1.860462255533267e-07,
+      "prev_index_price": 72.6163
+     },
+     {
+      "timestamp": 1794906000000,
+      "index_price": 72.3894,
+      "interest_8h": -5.7157680917443695e-05,
+      "interest_1h": -1.4041045189418734e-06,
+      "prev_index_price": 72.9065
+     },
+     {
+      "timestamp": 1794909600000,
+      "index_price": 72.6892,
+      "interest_8h": -3.815312545317665e-05,
+      "interest_1h": -5.044123399249694e-07,
+      "prev_index_price": 72.3894
+     },
+     {
+      "timestamp": 1794913200000,
+      "index_price": 72.0863,
+      "interest_8h": -2.410193002154846e-05,
+      "interest_1h": -9.882888872768984e-08,
+      "prev_index_price": 72.6892
+     },
+     {
+      "timestamp": 1794916800000,
+      "index_price": 73.4558,
+      "interest_8h": -1.3743747610126882e-05,
+      "interest_1h": 0.0,
+      "prev_index_price": 72.0863
+     },
+     {
+      "timestamp": 1794920400000,
+      "index_price": 73.6362,
+      "interest_8h": -1.2249738421647932e-05,
+      "interest_1h": 0.0,
+      "prev_index_price": 73.4558
+     },
+     {
+      "timestamp": 1794924000000,
+      "index_price": 73.744,
+      "interest_8h": -5.794116410620644e-06,
+      "interest_1h": 0.0,
+      "prev_index_price": 73.6362
+     },
+     {
+      "timestamp": 1794927600000,
+      "index_price": 73.7408,
+      "interest_8h": -2.201402015007111e-06,
+      "interest_1h": -3.816378352246215e-09,
+      "prev_index_price": 73.744
+     },
+     {
+      "timestamp": 1794931200000,
+      "index_price": 72.4212,
+      "interest_8h": -3.7839268096403743e-06,
+      "interest_1h": -1.7564927331047787e-06,
+      "prev_index_price": 73.7408
+     },
+     {
+      "timestamp": 1794934800000,
+      "index_price": 71.975,
+      "interest_8h": -2.78347046115453e-06,
+      "interest_1h": -3.8647858312054295e-07,
+      "prev_index_price": 72.4212
+     },
+     {
+      "timestamp": 1794938400000,
+      "index_price": 72.3245,
+      "interest_8h": -2.9972770834953e-06,
+      "interest_1h": -7.348388109297869e-07,
+      "prev_index_price": 71.975
+     },
+     {
+      "timestamp": 1794942000000,
+      "index_price": 72.4203,
+      "interest_8h": -4.5023442928366824e-06,
+      "interest_1h": -1.5744520996012576e-06,
+      "prev_index_price": 72.3245
+     },
+     {
+      "timestamp": 1794945600000,
+      "index_price": 72.7798,
+      "interest_8h": -9.067472264145576e-06,
+      "interest_1h": -4.715543676896003e-06,
+      "prev_index_price": 72.4203
+     },
+     {
+      "timestamp": 1794949200000,
+      "index_price": 73.0513,
+      "interest_8h": -1.1210792209672592e-05,
+      "interest_1h": -2.1910160260026616e-06,
+      "prev_index_price": 72.7798
+     },
+     {
+      "timestamp": 1794952800000,
+      "index_price": 73.4518,
+      "interest_8h": -1.2095186449961726e-05,
+      "interest_1h": -9.093238895965494e-07,
+      "prev_index_price": 73.0513
+     },
+     {
+      "timestamp": 1794956400000,
+      "index_price": 74.0118,
+      "interest_8h": -1.2432782856554043e-05,
+      "interest_1h": -3.422293191972282e-07,
+      "prev_index_price": 73.4518
+     },
+     {
+      "timestamp": 1794960000000,
+      "index_price": 75.1298,
+      "interest_8h": -1.0870824768648512e-05,
+      "interest_1h": 0.0,
+      "prev_index_price": 74.0118
+     },
+     {
+      "timestamp": 1794963600000,
+      "index_price": 74.9275,
+      "interest_8h": -1.0549342576885835e-05,
+      "interest_1h": 0.0,
+      "prev_index_price": 75.1298
+     },
+     {
+      "timestamp": 1794967200000,
+      "index_price": 74.1518,
+      "interest_8h": -9.884677690910481e-06,
+      "interest_1h": -1.135159067307516e-07,
+      "prev_index_price": 74.9275
+     },
+     {
+      "timestamp": 1794970800000,
+      "index_price": 74.4791,
+      "interest_8h": -8.557541030374662e-06,
+      "interest_1h": -2.522872544058363e-07,
+      "prev_index_price": 74.1518
+     },
+     {
+      "timestamp": 1794974400000,
+      "index_price": 74.7498,
+      "interest_8h": -1.2286078776262962e-05,
+      "interest_1h": -8.269957331045624e-06,
+      "prev_index_price": 74.4791
+     },
+     {
+      "timestamp": 1794978000000,
+      "index_price": 74.883,
+      "interest_8h": -2.384102115545564e-05,
+      "interest_1h": -1.3470282740316923e-05,
+      "prev_index_price": 74.7498
+     },
+     {
+      "timestamp": 1794981600000,
+      "index_price": 75.053,
+      "interest_8h": -3.101158356613447e-05,
+      "interest_1h": -8.048106209761145e-06,
+      "prev_index_price": 74.883
+     },
+     {
+      "timestamp": 1794985200000,
+      "index_price": 74.6162,
+      "interest_8h": -3.985406582175333e-05,
+      "interest_1h": -9.286129461996962e-06,
+      "prev_index_price": 75.053
+     },
+     {
+      "timestamp": 1794988800000,
+      "index_price": 75.1113,
+      "interest_8h": -4.840598242412585e-05,
+      "interest_1h": -9.207928432989724e-06,
+      "prev_index_price": 74.6162
+     },
+     {
+      "timestamp": 1794992400000,
+      "index_price": 74.7087,
+      "interest_8h": -6.214180364265293e-05,
+      "interest_1h": -1.356788327728155e-05,
+      "prev_index_price": 75.1113
+     },
+     {
+      "timestamp": 1794996000000,
+      "index_price": 75.1146,
+      "interest_8h": -7.571666790317356e-05,
+      "interest_1h": -1.2942303716825968e-05,
+      "prev_index_price": 74.7087
+     },
+     {
+      "timestamp": 1794999600000,
+      "index_price": 74.6408,
+      "interest_8h": -8.834690436636616e-05,
+      "interest_1h": -1.3102356452696652e-05,
+      "prev_index_price": 75.1146
+     },
+     {
+      "timestamp": 1795003200000,
+      "index_price": 74.3826,
+      "interest_8h": -9.296913468285052e-05,
+      "interest_1h": -1.320142975125934e-05,
+      "prev_index_price": 74.6408
+     },
+     {
+      "timestamp": 1795006800000,
+      "index_price": 74.215,
+      "interest_8h": -8.663673313366528e-05,
+      "interest_1h": -7.328262312883121e-06,
+      "prev_index_price": 74.3826
+     },
+     {
+      "timestamp": 1795010400000,
+      "index_price": 74.1426,
+      "interest_8h": -8.36690582159085e-05,
+      "interest_1h": -5.317815486570988e-06,
+      "prev_index_price": 74.215
+     },
+     {
+      "timestamp": 1795014000000,
+      "index_price": 74.0784,
+      "interest_8h": -7.491289458537033e-05,
+      "interest_1h": -9.513522851353753e-08,
+      "prev_index_price": 74.1426
+     },
+     {
+      "timestamp": 1795017600000,
+      "index_price": 73.4257,
+      "interest_8h": -6.530635411864734e-05,
+      "interest_1h": -3.897389245181863e-08,
+      "prev_index_price": 74.0784
+     },
+     {
+      "timestamp": 1795021200000,
+      "index_price": 72.774,
+      "interest_8h": -5.243926165985603e-05,
+      "interest_1h": -4.2934916058828226e-07,
+      "prev_index_price": 73.4257
+     },
+     {
+      "timestamp": 1795024800000,
+      "index_price": 73.4905,
+      "interest_8h": -4.0142225181427313e-05,
+      "interest_1h": -8.86316620419251e-07,
+      "prev_index_price": 72.774
+     },
+     {
+      "timestamp": 1795028400000,
+      "index_price": 73.8496,
+      "interest_8h": -2.7235248420753643e-05,
+      "interest_1h": -2.4109329949803736e-08,
+      "prev_index_price": 73.4905
+     },
+     {
+      "timestamp": 1795032000000,
+      "index_price": 73.0373,
+      "interest_8h": -1.4082533449301183e-05,
+      "interest_1h": 0.0,
+      "prev_index_price": 73.8496
+     },
+     {
+      "timestamp": 1795035600000,
+      "index_price": 72.9807,
+      "interest_8h": -6.842668522654726e-06,
+      "interest_1h": -7.432361515404164e-08,
+      "prev_index_price": 73.0373
+     },
+     {
+      "timestamp": 1795039200000,
+      "index_price": 72.8774,
+      "interest_8h": -1.5423308910061427e-06,
+      "interest_1h": -1.6239167072654384e-08,
+      "prev_index_price": 72.9807
+     }
+    ],
+    "usIn": 1795040759281751,
+    "usOut": 1795040759316134,
+    "usDiff": 34383,
+    "testnet": false
+   },
+   "value_last_hour": {
+    "jsonrpc": "2.0",
+    "result": -1.6239167072654384e-08,
+    "usIn": 1795040760190326,
+    "usOut": 1795040760193958,
+    "usDiff": 3632,
+    "testnet": false
+   },
+   "value_last_8h": {
+    "jsonrpc": "2.0",
+    "result": -1.542326730561564e-06,
+    "usIn": 1795040761093861,
+    "usOut": 1795040761095129,
+    "usDiff": 1268,
+    "testnet": false
+   },
+   "value_window": [
+    1795010400000,
+    1795039200000
+   ]
+  },
+  "XRP": {
+   "ticker": {
+    "jsonrpc": "2.0",
+    "result": {
+     "timestamp": 1795040762157,
+     "state": "open",
+     "stats": {
+      "high": 1.00655,
+      "low": 0.96082,
+      "price_change": -0.6068,
+      "volume": 19713735.0,
+      "volume_delayed": 0.0,
+      "volume_realtime": 19713735.0,
+      "volume_delayed_usd": 0.0,
+      "volume_realtime_usd": 19389473.67,
+      "volume_usd": 19389473.67,
+      "volume_delayed_notional": 0.0,
+      "volume_notional": 19393028.07331,
+      "volume_realtime_notional": 19393028.07331
+     },
+     "index_price": 0.96255,
+     "instrument_name": "XRP_USDC-PERPETUAL",
+     "last_price": 0.9632,
+     "settlement_price": 1.00077,
+     "min_price": 0.9433,
+     "max_price": 0.98182,
+     "open_interest": 7387575.0,
+     "mark_price": 0.96256,
+     "interest_value": 0.0,
+     "best_ask_price": 0.96283,
+     "best_bid_price": 0.96282,
+     "current_funding": 0.0,
+     "estimated_delivery_price": 0.96255,
+     "funding_8h": 0.0,
+     "best_ask_amount": 42.0,
+     "best_bid_amount": 519.0
+    },
+    "usIn": 1795040762279829,
+    "usOut": 1795040762280140,
+    "usDiff": 311,
+    "testnet": false
+   },
+   "history": {
+    "jsonrpc": "2.0",
+    "result": [
+     {
+      "timestamp": 1794870000000,
+      "index_price": 0.95792,
+      "interest_8h": -2.699726671824835e-06,
+      "interest_1h": -1.4455586475878629e-06,
+      "prev_index_price": 0.95822
+     },
+     {
+      "timestamp": 1794873600000,
+      "index_price": 0.9546,
+      "interest_8h": -2.373336763314564e-06,
+      "interest_1h": -4.5436293501369245e-07,
+      "prev_index_price": 0.95792
+     },
+     {
+      "timestamp": 1794877200000,
+      "index_price": 0.95291,
+      "interest_8h": -2.3624577018705496e-06,
+      "interest_1h": -1.0643671378495144e-08,
+      "prev_index_price": 0.9546
+     },
+     {
+      "timestamp": 1794880800000,
+      "index_price": 0.95745,
+      "interest_8h": -2.392525884118868e-06,
+      "interest_1h": -2.958805862510624e-08,
+      "prev_index_price": 0.95291
+     },
+     {
+      "timestamp": 1794884400000,
+      "index_price": 0.9553,
+      "interest_8h": -2.380804030237488e-06,
+      "interest_1h": 0.0,
+      "prev_index_price": 0.95745
+     },
+     {
+      "timestamp": 1794888000000,
+      "index_price": 0.9668,
+      "interest_8h": -2.3765085488581724e-06,
+      "interest_1h": 0.0,
+      "prev_index_price": 0.9553
+     },
+     {
+      "timestamp": 1794891600000,
+      "index_price": 0.96606,
+      "interest_8h": -2.3759434459393696e-06,
+      "interest_1h": 0.0,
+      "prev_index_price": 0.9668
+     },
+     {
+      "timestamp": 1794895200000,
+      "index_price": 0.96253,
+      "interest_8h": -1.9398068873978e-06,
+      "interest_1h": 0.0,
+      "prev_index_price": 0.96606
+     },
+     {
+      "timestamp": 1794898800000,
+      "index_price": 0.95826,
+      "interest_8h": -4.944030277587666e-07,
+      "interest_1h": 0.0,
+      "prev_index_price": 0.96253
+     },
+     {
+      "timestamp": 1794902400000,
+      "index_price": 0.96183,
+      "interest_8h": -4.017934804353808e-08,
+      "interest_1h": 0.0,
+      "prev_index_price": 0.95826
+     },
+     {
+      "timestamp": 1794906000000,
+      "index_price": 0.95677,
+      "interest_8h": -2.958805862510624e-08,
+      "interest_1h": 0.0,
+      "prev_index_price": 0.96183
+     },
+     {
+      "timestamp": 1794909600000,
+      "index_price": 0.95929,
+      "interest_8h": -1.6103950706719068e-08,
+      "interest_1h": -1.611539618105554e-08,
+      "prev_index_price": 0.95677
+     },
+     {
+      "timestamp": 1794913200000,
+      "index_price": 0.95576,
+      "interest_8h": -1.614019428886022e-08,
+      "interest_1h": 0.0,
+      "prev_index_price": 0.95929
+     },
+     {
+      "timestamp": 1794916800000,
+      "index_price": 0.97043,
+      "interest_8h": -1.5948208113516935e-08,
+      "interest_1h": 0.0,
+      "prev_index_price": 0.95576
+     },
+     {
+      "timestamp": 1794920400000,
+      "index_price": 0.9713,
+      "interest_8h": -1.5960424408575214e-08,
+      "interest_1h": 0.0,
+      "prev_index_price": 0.97043
+     },
+     {
+      "timestamp": 1794924000000,
+      "index_price": 0.97657,
+      "interest_8h": -1.6018957958866915e-08,
+      "interest_1h": 0.0,
+      "prev_index_price": 0.9713
+     },
+     {
+      "timestamp": 1794927600000,
+      "index_price": 0.97191,
+      "interest_8h": -1.6090338325869985e-08,
+      "interest_1h": 0.0,
+      "prev_index_price": 0.97657
+     },
+     {
+      "timestamp": 1794931200000,
+      "index_price": 0.96008,
+      "interest_8h": -5.744900427438192e-08,
+      "interest_1h": -4.0988824250270344e-08,
+      "prev_index_price": 0.97191
+     },
+     {
+      "timestamp": 1794934800000,
+      "index_price": 0.95595,
+      "interest_8h": -6.410535160689223e-08,
+      "interest_1h": -6.330619818866677e-09,
+      "prev_index_price": 0.96008
+     },
+     {
+      "timestamp": 1794938400000,
+      "index_price": 0.95803,
+      "interest_8h": -4.147674917958759e-07,
+      "interest_1h": -3.681855301554349e-07,
+      "prev_index_price": 0.95595
+     },
+     {
+      "timestamp": 1794942000000,
+      "index_price": 0.95732,
+      "interest_8h": -4.162993923211536e-07,
+      "interest_1h": 0.0,
+      "prev_index_price": 0.95803
+     },
+     {
+      "timestamp": 1794945600000,
+      "index_price": 0.96464,
+      "interest_8h": -4.1000619025057527e-07,
+      "interest_1h": 0.0,
+      "prev_index_price": 0.95732
+     },
+     {
+      "timestamp": 1794949200000,
+      "index_price": 0.96773,
+      "interest_8h": -4.0963894492419e-07,
+      "interest_1h": 0.0,
+      "prev_index_price": 0.96464
+     },
+     {
+      "timestamp": 1794952800000,
+      "index_price": 0.96946,
+      "interest_8h": -4.0742835352802747e-07,
+      "interest_1h": 0.0,
+      "prev_index_price": 0.96773
+     },
+     {
+      "timestamp": 1794956400000,
+      "index_price": 0.973,
+      "interest_8h": -4.0938184317978596e-07,
+      "interest_1h": 0.0,
+      "prev_index_price": 0.96946
+     },
+     {
+      "timestamp": 1794960000000,
+      "index_price": 0.98295,
+      "interest_8h": -3.729323171275159e-07,
+      "interest_1h": 0.0,
+      "prev_index_price": 0.973
+     },
+     {
+      "timestamp": 1794963600000,
+      "index_price": 0.97743,
+      "interest_8h": -3.6818553015543484e-07,
+      "interest_1h": 0.0,
+      "prev_index_price": 0.98295
+     },
+     {
+      "timestamp": 1794967200000,
+      "index_price": 0.97268,
+      "interest_8h": 0.0,
+      "interest_1h": 0.0,
+      "prev_index_price": 0.97743
+     },
+     {
+      "timestamp": 1794970800000,
+      "index_price": 0.97337,
+      "interest_8h": 0.0,
+      "interest_1h": 0.0,
+      "prev_index_price": 0.97268
+     },
+     {
+      "timestamp": 1794974400000,
+      "index_price": 0.9764,
+      "interest_8h": 0.0,
+      "interest_1h": 0.0,
+      "prev_index_price": 0.97337
+     },
+     {
+      "timestamp": 1794978000000,
+      "index_price": 0.97953,
+      "interest_8h": 0.0,
+      "interest_1h": 0.0,
+      "prev_index_price": 0.9764
+     },
+     {
+      "timestamp": 1794981600000,
+      "index_price": 0.98436,
+      "interest_8h": 0.0,
+      "interest_1h": 0.0,
+      "prev_index_price": 0.97953
+     },
+     {
+      "timestamp": 1794985200000,
+      "index_price": 0.9851,
+      "interest_8h": 0.0,
+      "interest_1h": 0.0,
+      "prev_index_price": 0.98436
+     },
+     {
+      "timestamp": 1794988800000,
+      "index_price": 1.00114,
+      "interest_8h": 0.0,
+      "interest_1h": 0.0,
+      "prev_index_price": 0.9851
+     },
+     {
+      "timestamp": 1794992400000,
+      "index_price": 0.99861,
+      "interest_8h": 0.0,
+      "interest_1h": 0.0,
+      "prev_index_price": 1.00114
+     },
+     {
+      "timestamp": 1794996000000,
+      "index_price": 0.99922,
+      "interest_8h": 0.0,
+      "interest_1h": 0.0,
+      "prev_index_price": 0.99861
+     },
+     {
+      "timestamp": 1794999600000,
+      "index_price": 0.99815,
+      "interest_8h": 0.0,
+      "interest_1h": 0.0,
+      "prev_index_price": 0.99922
+     },
+     {
+      "timestamp": 1795003200000,
+      "index_price": 0.98698,
+      "interest_8h": 0.0,
+      "interest_1h": 0.0,
+      "prev_index_price": 0.99815
+     },
+     {
+      "timestamp": 1795006800000,
+      "index_price": 0.98212,
+      "interest_8h": 0.0,
+      "interest_1h": 0.0,
+      "prev_index_price": 0.98698
+     },
+     {
+      "timestamp": 1795010400000,
+      "index_price": 0.98634,
+      "interest_8h": 0.0,
+      "interest_1h": 0.0,
+      "prev_index_price": 0.98212
+     },
+     {
+      "timestamp": 1795014000000,
+      "index_price": 0.98546,
+      "interest_8h": 0.0,
+      "interest_1h": 0.0,
+      "prev_index_price": 0.98634
+     },
+     {
+      "timestamp": 1795017600000,
+      "index_price": 0.97592,
+      "interest_8h": 0.0,
+      "interest_1h": 0.0,
+      "prev_index_price": 0.98546
+     },
+     {
+      "timestamp": 1795021200000,
+      "index_price": 0.96985,
+      "interest_8h": 0.0,
+      "interest_1h": 0.0,
+      "prev_index_price": 0.97592
+     },
+     {
+      "timestamp": 1795024800000,
+      "index_price": 0.97773,
+      "interest_8h": 0.0,
+      "interest_1h": 0.0,
+      "prev_index_price": 0.96985
+     },
+     {
+      "timestamp": 1795028400000,
+      "index_price": 0.97949,
+      "interest_8h": 0.0,
+      "interest_1h": 0.0,
+      "prev_index_price": 0.97773
+     },
+     {
+      "timestamp": 1795032000000,
+      "index_price": 0.96596,
+      "interest_8h": 0.0,
+      "interest_1h": 0.0,
+      "prev_index_price": 0.97949
+     },
+     {
+      "timestamp": 1795035600000,
+      "index_price": 0.96687,
+      "interest_8h": 0.0,
+      "interest_1h": 0.0,
+      "prev_index_price": 0.96596
+     },
+     {
+      "timestamp": 1795039200000,
+      "index_price": 0.96591,
+      "interest_8h": 0.0,
+      "interest_1h": 0.0,
+      "prev_index_price": 0.96687
+     }
+    ],
+    "usIn": 1795040763167670,
+    "usOut": 1795040763211870,
+    "usDiff": 44200,
+    "testnet": false
+   },
+   "value_last_hour": {
+    "jsonrpc": "2.0",
+    "result": 0.0,
+    "usIn": 1795040764053757,
+    "usOut": 1795040764055189,
+    "usDiff": 1432,
+    "testnet": false
+   },
+   "value_last_8h": {
+    "jsonrpc": "2.0",
+    "result": 0.0,
+    "usIn": 1795040764977553,
+    "usOut": 1795040764983337,
+    "usDiff": 5784,
+    "testnet": false
+   },
+   "value_window": [
+    1795010400000,
+    1795039200000
+   ]
+  },
+  "DOGE": {
+   "ticker": {
+    "jsonrpc": "2.0",
+    "result": {
+     "timestamp": 1795040766074,
+     "state": "open",
+     "stats": {
+      "high": 0.06024,
+      "low": 0.05773,
+      "price_change": -2.0501,
+      "volume": 6241129.0,
+      "volume_delayed": 0.0,
+      "volume_realtime": 6241129.0,
+      "volume_delayed_usd": 0.0,
+      "volume_realtime_usd": 367880.43,
+      "volume_usd": 367880.43,
+      "volume_delayed_notional": 0.0,
+      "volume_notional": 367947.78202,
+      "volume_realtime_notional": 367947.78202
+     },
+     "index_price": 0.058314,
+     "instrument_name": "DOGE_USDC-PERPETUAL",
+     "last_price": 0.05829,
+     "settlement_price": 0.059684,
+     "min_price": 0.05714,
+     "max_price": 0.05948,
+     "open_interest": 20279469.0,
+     "mark_price": 0.058313,
+     "interest_value": -155.37316391625006,
+     "best_ask_price": 0.05834,
+     "best_bid_price": 0.05829,
+     "current_funding": 0.0,
+     "estimated_delivery_price": 0.058314,
+     "funding_8h": -4.1e-05,
+     "best_ask_amount": 272648.0,
+     "best_bid_amount": 2058.0
+    },
+    "usIn": 1795040766191829,
+    "usOut": 1795040766192048,
+    "usDiff": 219,
+    "testnet": false
+   },
+   "history": {
+    "jsonrpc": "2.0",
+    "result": [
+     {
+      "timestamp": 1794870000000,
+      "index_price": 0.059165,
+      "interest_8h": -0.0001700868326251868,
+      "interest_1h": -2.3251554011670325e-05,
+      "prev_index_price": 0.059383
+     },
+     {
+      "timestamp": 1794873600000,
+      "index_price": 0.058896,
+      "interest_8h": -0.00017097140852727227,
+      "interest_1h": -1.6224961830790726e-05,
+      "prev_index_price": 0.059165
+     },
+     {
+      "timestamp": 1794877200000,
+      "index_price": 0.058701,
+      "interest_8h": -0.0001767761585852678,
+      "interest_1h": -2.4765705581072075e-05,
+      "prev_index_price": 0.058896
+     },
+     {
+      "timestamp": 1794880800000,
+      "index_price": 0.058902,
+      "interest_8h": -0.0002039732006595306,
+      "interest_1h": -3.929069375045489e-05,
+      "prev_index_price": 0.058701
+     },
+     {
+      "timestamp": 1794884400000,
+      "index_price": 0.058729,
+      "interest_8h": -0.00020485284609596683,
+      "interest_1h": -3.3433354344722045e-05,
+      "prev_index_price": 0.058902
+     },
+     {
+      "timestamp": 1794888000000,
+      "index_price": 0.059334,
+      "interest_8h": -0.00019399118945523215,
+      "interest_1h": -1.6637408595726284e-05,
+      "prev_index_price": 0.058729
+     },
+     {
+      "timestamp": 1794891600000,
+      "index_price": 0.059267,
+      "interest_8h": -0.00019439046356388334,
+      "interest_1h": -2.058333269210114e-05,
+      "prev_index_price": 0.059334
+     },
+     {
+      "timestamp": 1794895200000,
+      "index_price": 0.059084,
+      "interest_8h": -0.0002026027392307782,
+      "interest_1h": -2.965860067853816e-05,
+      "prev_index_price": 0.059267
+     },
+     {
+      "timestamp": 1794898800000,
+      "index_price": 0.058859,
+      "interest_8h": -0.00020442209862044143,
+      "interest_1h": -2.4443538572407655e-05,
+      "prev_index_price": 0.059084
+     },
+     {
+      "timestamp": 1794902400000,
+      "index_price": 0.059091,
+      "interest_8h": -0.0002065339824738449,
+      "interest_1h": -1.748826574729243e-05,
+      "prev_index_price": 0.058859
+     },
+     {
+      "timestamp": 1794906000000,
+      "index_price": 0.058752,
+      "interest_8h": -0.0002028892306457078,
+      "interest_1h": -2.0351451302628293e-05,
+      "prev_index_price": 0.059091
+     },
+     {
+      "timestamp": 1794909600000,
+      "index_price": 0.058735,
+      "interest_8h": -0.00018840856014633805,
+      "interest_1h": -2.5433062626827422e-05,
+      "prev_index_price": 0.058752
+     },
+     {
+      "timestamp": 1794913200000,
+      "index_price": 0.058324,
+      "interest_8h": -0.00017741759359285187,
+      "interest_1h": -2.1983626151150277e-05,
+      "prev_index_price": 0.058735
+     },
+     {
+      "timestamp": 1794916800000,
+      "index_price": 0.059339,
+      "interest_8h": -0.00017426354534786368,
+      "interest_1h": -1.538463951330421e-05,
+      "prev_index_price": 0.058324
+     },
+     {
+      "timestamp": 1794920400000,
+      "index_price": 0.059422,
+      "interest_8h": -0.00016135219051567512,
+      "interest_1h": -7.48904777528313e-06,
+      "prev_index_price": 0.059339
+     },
+     {
+      "timestamp": 1794924000000,
+      "index_price": 0.059475,
+      "interest_8h": -0.00013948686648164305,
+      "interest_1h": -7.3434748403247654e-06,
+      "prev_index_price": 0.059422
+     },
+     {
+      "timestamp": 1794927600000,
+      "index_price": 0.059331,
+      "interest_8h": -0.0001242678255605784,
+      "interest_1h": -8.698783008295909e-06,
+      "prev_index_price": 0.059475
+     },
+     {
+      "timestamp": 1794931200000,
+      "index_price": 0.05837,
+      "interest_8h": -0.00012263923840380127,
+      "interest_1h": -1.6238149497978785e-05,
+      "prev_index_price": 0.059331
+     },
+     {
+      "timestamp": 1794934800000,
+      "index_price": 0.058153,
+      "interest_8h": -0.00011736764269002852,
+      "interest_1h": -1.4584480310590068e-05,
+      "prev_index_price": 0.05837
+     },
+     {
+      "timestamp": 1794938400000,
+      "index_price": 0.058542,
+      "interest_8h": -9.999828628630244e-05,
+      "interest_1h": -8.117533010382659e-06,
+      "prev_index_price": 0.058153
+     },
+     {
+      "timestamp": 1794942000000,
+      "index_price": 0.058568,
+      "interest_8h": -8.539259814442293e-05,
+      "interest_1h": -6.802754110504616e-06,
+      "prev_index_price": 0.058542
+     },
+     {
+      "timestamp": 1794945600000,
+      "index_price": 0.05898,
+      "interest_8h": -7.64392110991621e-05,
+      "interest_1h": -7.729172384438795e-06,
+      "prev_index_price": 0.058568
+     },
+     {
+      "timestamp": 1794949200000,
+      "index_price": 0.059358,
+      "interest_8h": -7.64189050031793e-05,
+      "interest_1h": -7.621743499885829e-06,
+      "prev_index_price": 0.05898
+     },
+     {
+      "timestamp": 1794952800000,
+      "index_price": 0.059279,
+      "interest_8h": -6.944679281648403e-05,
+      "interest_1h": -4.3377121235967576e-07,
+      "prev_index_price": 0.059358
+     },
+     {
+      "timestamp": 1794956400000,
+      "index_price": 0.059624,
+      "interest_8h": -6.741933384581868e-05,
+      "interest_1h": -6.5296076699046734e-06,
+      "prev_index_price": 0.059279
+     },
+     {
+      "timestamp": 1794960000000,
+      "index_price": 0.060078,
+      "interest_8h": -5.521976640337978e-05,
+      "interest_1h": -3.1287219311617658e-06,
+      "prev_index_price": 0.059624
+     },
+     {
+      "timestamp": 1794963600000,
+      "index_price": 0.059704,
+      "interest_8h": -4.445603215030025e-05,
+      "interest_1h": -3.549329543324074e-06,
+      "prev_index_price": 0.060078
+     },
+     {
+      "timestamp": 1794967200000,
+      "index_price": 0.059163,
+      "interest_8h": -4.2285567964885436e-05,
+      "interest_1h": -6.070319365756841e-06,
+      "prev_index_price": 0.059704
+     },
+     {
+      "timestamp": 1794970800000,
+      "index_price": 0.05913,
+      "interest_8h": -4.1174489101994836e-05,
+      "interest_1h": -5.650027704181195e-06,
+      "prev_index_price": 0.059163
+     },
+     {
+      "timestamp": 1794974400000,
+      "index_price": 0.05929,
+      "interest_8h": -3.9055919776535817e-05,
+      "interest_1h": -5.8294070506724175e-06,
+      "prev_index_price": 0.05913
+     },
+     {
+      "timestamp": 1794978000000,
+      "index_price": 0.059222,
+      "interest_8h": -3.2661082530851075e-05,
+      "interest_1h": -1.4287201900732331e-06,
+      "prev_index_price": 0.05929
+     },
+     {
+      "timestamp": 1794981600000,
+      "index_price": 0.059515,
+      "interest_8h": -3.8807038074785976e-05,
+      "interest_1h": -6.546345952223829e-06,
+      "prev_index_price": 0.059222
+     },
+     {
+      "timestamp": 1794985200000,
+      "index_price": 0.059292,
+      "interest_8h": -3.574853190467896e-05,
+      "interest_1h": -3.661306126577257e-06,
+      "prev_index_price": 0.059515
+     },
+     {
+      "timestamp": 1794988800000,
+      "index_price": 0.059718,
+      "interest_8h": -3.5097040725382884e-05,
+      "interest_1h": -2.7598404985253302e-06,
+      "prev_index_price": 0.059292
+     },
+     {
+      "timestamp": 1794992400000,
+      "index_price": 0.059625,
+      "interest_8h": -4.2166393876164386e-05,
+      "interest_1h": -1.0418454916492679e-05,
+      "prev_index_price": 0.059718
+     },
+     {
+      "timestamp": 1794996000000,
+      "index_price": 0.059614,
+      "interest_8h": -3.931170678593578e-05,
+      "interest_1h": -2.8632029518984764e-06,
+      "prev_index_price": 0.059625
+     },
+     {
+      "timestamp": 1794999600000,
+      "index_price": 0.059402,
+      "interest_8h": -3.7736571554025685e-05,
+      "interest_1h": -4.02317503398016e-06,
+      "prev_index_price": 0.059614
+     },
+     {
+      "timestamp": 1795003200000,
+      "index_price": 0.059323,
+      "interest_8h": -4.312902367907307e-05,
+      "interest_1h": -1.1286643157620335e-05,
+      "prev_index_price": 0.059402
+     },
+     {
+      "timestamp": 1795006800000,
+      "index_price": 0.05916,
+      "interest_8h": -4.9592394824006485e-05,
+      "interest_1h": -7.83085502089426e-06,
+      "prev_index_price": 0.059323
+     },
+     {
+      "timestamp": 1795010400000,
+      "index_price": 0.059203,
+      "interest_8h": -5.2388761730082236e-05,
+      "interest_1h": -9.616335689085906e-06,
+      "prev_index_price": 0.05916
+     },
+     {
+      "timestamp": 1795014000000,
+      "index_price": 0.059215,
+      "interest_8h": -5.564805933379046e-05,
+      "interest_1h": -6.743101574097851e-06,
+      "prev_index_price": 0.059203
+     },
+     {
+      "timestamp": 1795017600000,
+      "index_price": 0.058686,
+      "interest_8h": -5.644451103621592e-05,
+      "interest_1h": -3.967149130522368e-06,
+      "prev_index_price": 0.059215
+     },
+     {
+      "timestamp": 1795021200000,
+      "index_price": 0.058175,
+      "interest_8h": -5.787203593233185e-05,
+      "interest_1h": -1.1962582610974574e-05,
+      "prev_index_price": 0.058686
+     },
+     {
+      "timestamp": 1795024800000,
+      "index_price": 0.058735,
+      "interest_8h": -6.137290948199054e-05,
+      "interest_1h": -6.511095133666429e-06,
+      "prev_index_price": 0.058175
+     },
+     {
+      "timestamp": 1795028400000,
+      "index_price": 0.059161,
+      "interest_8h": -6.12260740282665e-05,
+      "interest_1h": -3.7133596670366255e-06,
+      "prev_index_price": 0.058735
+     },
+     {
+      "timestamp": 1795032000000,
+      "index_price": 0.058614,
+      "interest_8h": -5.364501367293937e-05,
+      "interest_1h": -3.6490436865782935e-06,
+      "prev_index_price": 0.059161
+     },
+     {
+      "timestamp": 1795035600000,
+      "index_price": 0.058552,
+      "interest_8h": -5.425068263442858e-05,
+      "interest_1h": -8.387706877836736e-06,
+      "prev_index_price": 0.058614
+     },
+     {
+      "timestamp": 1795039200000,
+      "index_price": 0.058348,
+      "interest_8h": -4.49010150341072e-05,
+      "interest_1h": -3.024120060420865e-07,
+      "prev_index_price": 0.058552
+     }
+    ],
+    "usIn": 1795040767035418,
+    "usOut": 1795040767079372,
+    "usDiff": 43954,
+    "testnet": false
+   },
+   "value_last_hour": {
+    "jsonrpc": "2.0",
+    "result": -3.0241200604208657e-07,
+    "usIn": 1795040768007920,
+    "usOut": 1795040768010256,
+    "usDiff": 2336,
+    "testnet": false
+   },
+   "value_last_8h": {
+    "jsonrpc": "2.0",
+    "result": -4.49010150341072e-05,
+    "usIn": 1795040768961495,
+    "usOut": 1795040768962646,
+    "usDiff": 1151,
+    "testnet": false
+   },
+   "value_window": [
+    1795010400000,
+    1795039200000
+   ]
+  }
+ }
+}

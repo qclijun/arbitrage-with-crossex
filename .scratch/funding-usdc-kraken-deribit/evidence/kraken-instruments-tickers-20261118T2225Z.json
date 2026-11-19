@@ -1,0 +1,265 @@
+{
+ "serverTime": {
+  "instruments": "2026-11-18T22:25:04.131Z",
+  "tickers": "2026-11-18T22:25:06.334Z"
+ },
+ "sha256": {
+  "GET https://futures.kraken.com/derivatives/api/v3/instruments": "d476dfe822c7ea315eee9171281bd6baa0d910912ae3f1c3d2ed94661e09457a",
+  "GET https://futures.kraken.com/derivatives/api/v3/tickers": "47a338b65e8508263519aa9eea6ba8c14cddccf3abb7ac503e440e456407c640"
+ },
+ "pfCount": 208,
+ "pfTypes": [
+  "flexible_futures"
+ ],
+ "pfQuotes": [
+  "USD"
+ ],
+ "pfContractSizes": [
+  "1"
+ ],
+ "pfSymbolNotPF_BaseQuote": [
+  [
+   "PF_XBTUSD",
+   "BTC",
+   "USD"
+  ],
+  [
+   "PF_GLDXUSD",
+   "GLDx",
+   "USD"
+  ],
+  [
+   "PF_QQQXUSD",
+   "QQQx",
+   "USD"
+  ],
+  [
+   "PF_SPYXUSD",
+   "SPYx",
+   "USD"
+  ],
+  [
+   "PF_TSLAXUSD",
+   "TSLAx",
+   "USD"
+  ],
+  [
+   "PF_NVDAXUSD",
+   "NVDAx",
+   "USD"
+  ],
+  [
+   "PF_MSTRXUSD",
+   "MSTRx",
+   "USD"
+  ],
+  [
+   "PF_HOODXUSD",
+   "HOODx",
+   "USD"
+  ],
+  [
+   "PF_GOOGLXUSD",
+   "GOOGLx",
+   "USD"
+  ],
+  [
+   "PF_CRCLXUSD",
+   "CRCLx",
+   "USD"
+  ],
+  [
+   "PF_AAPLXUSD",
+   "AAPLx",
+   "USD"
+  ],
+  [
+   "PF_SPCXXUSD",
+   "SPCXx",
+   "USD"
+  ],
+  [
+   "PF_OPENAIXUSD",
+   "OPENAIx",
+   "USD"
+  ],
+  [
+   "PF_AMZNXUSD",
+   "AMZNx",
+   "USD"
+  ],
+  [
+   "PF_COINXUSD",
+   "COINx",
+   "USD"
+  ],
+  [
+   "PF_METAXUSD",
+   "METAx",
+   "USD"
+  ],
+  [
+   "PF_OURAXUSD",
+   "OURAx",
+   "USD"
+  ],
+  [
+   "PF_MOONSHOTXUSD",
+   "MOONSHOTx",
+   "USD"
+  ],
+  [
+   "PF_ANTXUSD",
+   "ANTx",
+   "USD"
+  ]
+ ],
+ "instruments": [
+  {
+   "symbol": "PF_XBTUSD",
+   "type": "flexible_futures",
+   "base": "BTC",
+   "quote": "USD",
+   "pair": "BTC:USD",
+   "contractSize": 1,
+   "tradeable": true,
+   "suspended": false,
+   "openingDate": "2022-03-22T13:15:36Z",
+   "fundingRateCoefficient": 8,
+   "maxRelativeFundingRate": 0.005,
+   "isin": "GB00BQ84JX13"
+  },
+  {
+   "symbol": "PF_ETHUSD",
+   "type": "flexible_futures",
+   "base": "ETH",
+   "quote": "USD",
+   "pair": "ETH:USD",
+   "contractSize": 1,
+   "tradeable": true,
+   "suspended": false,
+   "openingDate": "2022-03-22T13:18:45Z",
+   "fundingRateCoefficient": 8,
+   "maxRelativeFundingRate": 0.005,
+   "isin": "GB00BQ84K502"
+  },
+  {
+   "symbol": "PF_XRPUSD",
+   "type": "flexible_futures",
+   "base": "XRP",
+   "quote": "USD",
+   "pair": "XRP:USD",
+   "contractSize": 1,
+   "tradeable": true,
+   "suspended": false,
+   "openingDate": "2022-03-22T14:12:21Z",
+   "fundingRateCoefficient": 8,
+   "maxRelativeFundingRate": 0.005,
+   "isin": "GB00BQ84KV61"
+  },
+  {
+   "symbol": "PF_SOLUSD",
+   "type": "flexible_futures",
+   "base": "SOL",
+   "quote": "USD",
+   "pair": "SOL:USD",
+   "contractSize": 1,
+   "tradeable": true,
+   "suspended": false,
+   "openingDate": "2022-03-22T14:16:56Z",
+   "fundingRateCoefficient": 8,
+   "maxRelativeFundingRate": 0.005,
+   "isin": "GB00BQ84KP02"
+  },
+  {
+   "symbol": "PF_DOGEUSD",
+   "type": "flexible_futures",
+   "base": "DOGE",
+   "quote": "USD",
+   "pair": "DOGE:USD",
+   "contractSize": 1,
+   "tradeable": true,
+   "suspended": false,
+   "openingDate": "2022-06-20T12:57:30Z",
+   "fundingRateCoefficient": 8,
+   "maxRelativeFundingRate": 0.005,
+   "isin": "GB00BQ84K163"
+  },
+  {
+   "symbol": "PF_ETHFIUSD",
+   "type": "flexible_futures",
+   "base": "ETHFI",
+   "quote": "USD",
+   "pair": "ETHFI:USD",
+   "contractSize": 1,
+   "tradeable": true,
+   "suspended": false,
+   "openingDate": "2024-05-09T15:01:30Z",
+   "fundingRateCoefficient": 8,
+   "maxRelativeFundingRate": 0.005,
+   "isin": "GB00BP8ZT609"
+  }
+ ],
+ "tickers": [
+  {
+   "symbol": "PF_XRPUSD",
+   "tag": "perpetual",
+   "pair": "XRP:USD",
+   "suspended": false,
+   "markPrice": 0.96201614461,
+   "indexPrice": 0.96207,
+   "fundingRate": -2.24546442125e-06,
+   "relativeFundingRate": -2.324858333333e-06
+  },
+  {
+   "symbol": "PF_XBTUSD",
+   "tag": "perpetual",
+   "pair": "XBT:USD",
+   "suspended": false,
+   "markPrice": 62453.9793913109,
+   "indexPrice": 62443.28,
+   "fundingRate": 0.948548286405354,
+   "relativeFundingRate": 1.5235941666667e-05
+  },
+  {
+   "symbol": "PF_SOLUSD",
+   "tag": "perpetual",
+   "pair": "SOL:USD",
+   "suspended": false,
+   "markPrice": 72.8317469807,
+   "indexPrice": 72.83,
+   "fundingRate": 0.000415979301666691,
+   "relativeFundingRate": 5.707729166667e-06
+  },
+  {
+   "symbol": "PF_DOGEUSD",
+   "tag": "perpetual",
+   "pair": "DOGE:USD",
+   "suspended": false,
+   "markPrice": 0.05827733705,
+   "indexPrice": 0.058293,
+   "fundingRate": 1.07810518471e-07,
+   "relativeFundingRate": 1.847304166667e-06
+  },
+  {
+   "symbol": "PF_ETHFIUSD",
+   "tag": "perpetual",
+   "pair": "ETHFI:USD",
+   "suspended": false,
+   "markPrice": 0.47508675866,
+   "indexPrice": 0.47533,
+   "fundingRate": -2.5833702904583e-05,
+   "relativeFundingRate": -5.4323841666667e-05
+  },
+  {
+   "symbol": "PF_ETHUSD",
+   "tag": "perpetual",
+   "pair": "ETH:USD",
+   "suspended": false,
+   "markPrice": 1762.58870697857,
+   "indexPrice": 1762.09,
+   "fundingRate": 0.05713376999129225,
+   "relativeFundingRate": 3.2420554166667e-05
+  }
+ ]
+}

@@ -1,0 +1,38 @@
+listings [
+  [
+    'DERIBIT_FUTURE_BTC_USDC',
+    'BTC_USDC-PERPETUAL',
+    'BTC',
+    'linear-index-notional-fraction'
+  ],
+  [
+    'DERIBIT_FUTURE_ETH_USDC',
+    'ETH_USDC-PERPETUAL',
+    'ETH',
+    'linear-index-notional-fraction'
+  ],
+  [
+    'DERIBIT_FUTURE_SOL_USDC',
+    'SOL_USDC-PERPETUAL',
+    'SOL',
+    'linear-index-notional-fraction'
+  ],
+  [
+    'DERIBIT_FUTURE_XRP_USDC',
+    'XRP_USDC-PERPETUAL',
+    'XRP',
+    'linear-index-notional-fraction'
+  ],
+  [
+    'DERIBIT_FUTURE_DOGE_USDC',
+    'DOGE_USDC-PERPETUAL',
+    'DOGE',
+    'linear-index-notional-fraction'
+  ]
+]
+rejected []
+rate ETH_USDC-PERPETUAL 0 1h mark 1765
+rate BTC_USDC-PERPETUAL 0 1h mark 62521.71
+rate SOL_USDC-PERPETUAL 0 1h mark 72.9255
+rate XRP_USDC-PERPETUAL 0 1h mark 0.96426
+rate DOGE_USDC-PERPETUAL 0 1h mark 0.058312
