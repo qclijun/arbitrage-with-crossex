@@ -353,9 +353,10 @@ describe('parseDeribitBook', () => {
     expect(b.asks).toEqual([[101, 2.5]]);
   });
 
-  it('returns null on JSON-RPC errors, non-open state, empty books, or garbage', () => {
+  it('returns null on JSON-RPC errors, missing or non-open state, empty books, or garbage', () => {
     expect(parseDeribitBook({ jsonrpc: '2.0', error: { code: -32602, message: 'Invalid params' } })).toBeNull();
     expect(parseDeribitBook({ result: { state: 'closed', bids: [[100, 1]], asks: [[101, 1]] } })).toBeNull();
+    expect(parseDeribitBook({ result: { bids: [[100, 1]], asks: [[101, 1]] } })).toBeNull();
     expect(parseDeribitBook({ result: { state: 'open', bids: [], asks: [] } })).toBeNull();
     expect(parseDeribitBook(null)).toBeNull();
     expect(parseDeribitBook({})).toBeNull();

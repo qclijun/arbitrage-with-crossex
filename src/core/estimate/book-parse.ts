@@ -120,7 +120,7 @@ export function parseKrakenBook(json: unknown): NormalizedBook | null {
 export function parseDeribitBook(json: unknown): NormalizedBook | null {
   const j = json as { error?: unknown; result?: { state?: unknown; bids?: unknown; asks?: unknown } } | null;
   if (j?.error != null) return null;
-  if (j?.result?.state !== undefined && j.result.state !== 'open') return null;
+  if (j?.result?.state !== 'open') return null;
   return assemble(toLevels(j?.result?.bids, pickTuple, 1), toLevels(j?.result?.asks, pickTuple, 1));
 }
 
