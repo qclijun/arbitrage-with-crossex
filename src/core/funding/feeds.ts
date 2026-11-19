@@ -161,6 +161,18 @@ export function parseLighter(json: unknown): VenueFundingRate[] {
   return out;
 }
 
+/** Deribit ticker: funding accrues continuously and `current_funding` is the instantaneous rate
+ * quoted per 8 h, so one hour accrues exactly an eighth of it — the same hour `interest_1h` settles.
+ * https://support.deribit.com/hc/en-us/articles/31424939178397-Funding-Specifications */
+export function parseDeribit(json: unknown): VenueFundingRate[] {
+  const r = (json as { result?: Record<string, unknown> } | null)?.result;
+  const m = typeof r?.instrument_name === 'string' ? /^(.+)_USDC-PERPETUAL$/.exec(r.instrument_name) : null;
+  const text = m ? decimalText(r!.current_funding) : null;
+  const out: VenueFundingRate[] = [];
+  if (m && text !== null) push(out, m[1]!, m[0], eighth(text), 1, r!.mark_price, null);
+  return out;
+}
+
 async function read(url: string, call: () => Promise<{ data: unknown }>): Promise<unknown> {
   for (let attempt = 1; ; attempt++) {
     try {
@@ -201,12 +213,23 @@ async function binanceFunding(): Promise<VenueFundingRate[]> {
   });
 }
 
+/** One ticker per watched asset: Deribit has no bulk funding read. A missing rate fails the venue, never reads as zero. */
+async function deribitFunding(): Promise<VenueFundingRate[]> {
+  return Promise.all(FUNDING_ASSETS.map(async (asset) => {
+    const contractId = `${asset}_USDC-PERPETUAL`;
+    const url = `https://www.deribit.com/api/v2/public/ticker?instrument_name=${encodeURIComponent(contractId)}`;
+    const rates = parseDeribit(await getJson(url));
+    if (rates.length !== 1 || rates[0].contractId !== contractId) throw new FundingFeedError(url, { code: 'INVALID_RESPONSE' });
+    return rates[0];
+  }));
+}
+
 async function binanceStyle(host: string): Promise<VenueFundingRate[]> {
   const [premium, info] = await Promise.all([getJson(`${host}/fapi/v1/premiumIndex`), getJson(`${host}/fapi/v1/fundingInfo`)]);
   return parseBinanceStyle(premium, info);
 }
 
-/** Venue → public funding read. Deribit (continuous funding, per-instrument reads) is not covered. */
+/** Venue → public funding read. */
 export const FUNDING_FEEDS: Record<string, () => Promise<VenueFundingRate[]>> = {
   BINANCE: binanceFunding,
   ASTER: () => binanceStyle('https://fapi.asterdex.com'),
@@ -216,10 +239,11 @@ export const FUNDING_FEEDS: Record<string, () => Promise<VenueFundingRate[]>> = 
   HYPERLIQUID: async () => parseHyperliquid(await postJson('https://api.hyperliquid.xyz/info', { type: 'metaAndAssetCtxs' })),
   KRAKEN: async () => parseKraken(await getJson('https://futures.kraken.com/derivatives/api/v3/tickers')),
   LIGHTER: async () => parseLighter(await getJson('https://mainnet.zklighter.elliot.ai/api/v1/funding-rates')),
+  DERIBIT: deribitFunding,
 };
 
 /** The one quote whose contract each feed above prices (USDC twins on the CEXes are separate books). */
 export const FUNDING_QUOTE: Record<string, string> = {
   BINANCE: 'USDT', ASTER: 'USDT', OKX: 'USDT', BYBIT: 'USDT', GATE: 'USDT',
-  HYPERLIQUID: 'USDC', LIGHTER: 'USDC', KRAKEN: 'USD',
+  HYPERLIQUID: 'USDC', LIGHTER: 'USDC', KRAKEN: 'USD', DERIBIT: 'USDC',
 };

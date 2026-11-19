@@ -8,6 +8,9 @@ const GATE_SPEC = 'https://www.gate.com/help/futures/perpetual/22147/calculation
 const LIGHTER_SPEC = 'https://docs.lighter.xyz/trading/contract-specifications';
 const ASTER_ASSET = 'https://fapi.asterdex.com/fapi/v3/exchangeInfo';
 const ASTER_SPEC = 'https://docs.asterdex.com/trading/perpetuals/fees-and-specs/mark-price-1';
+// Deribit's currency list names each asset (currency_long) under the same UUID as the instrument's base_currency_uuid.
+const DERIBIT_ASSET = 'https://www.deribit.com/api/v2/public/get_currencies';
+const DERIBIT_SPEC = 'https://support.deribit.com/hc/en-us/articles/31424969384605-Linear-Perpetual';
 // Reviewed 2026-10-30. Each exact product needs BOTH a venue economic-asset
 // reference (named underlying, linked to its project) and product/unit
 // evidence corroborated with today's native instrument description.
@@ -53,6 +56,13 @@ const ECONOMIC_PROOFS: Record<string, EconomicProof> = {
   'ASTER:SOLUSDT': { id: 'SOL', name: 'Solana', asset: ASTER_ASSET, product: ASTER_SPEC },
   'ASTER:XRPUSDT': { id: 'XRP', name: 'XRP', asset: ASTER_ASSET, product: ASTER_SPEC },
   'ASTER:DOGEUSDT': { id: 'DOGE', name: 'Dogecoin', asset: ASTER_ASSET, product: ASTER_SPEC },
+  // Reviewed 2026-11-19: USDC-settled linear perpetuals, contract size in the coin, USDC-quoted index
+  // (.scratch/funding-usdc-kraken-deribit/evidence/deribit-mapping-current.md).
+  'DERIBIT:BTC_USDC-PERPETUAL': { id: 'BTC', name: 'Bitcoin', asset: DERIBIT_ASSET, product: DERIBIT_SPEC },
+  'DERIBIT:ETH_USDC-PERPETUAL': { id: 'ETH', name: 'Ethereum', asset: DERIBIT_ASSET, product: DERIBIT_SPEC },
+  'DERIBIT:SOL_USDC-PERPETUAL': { id: 'SOL', name: 'Solana', asset: DERIBIT_ASSET, product: DERIBIT_SPEC },
+  'DERIBIT:XRP_USDC-PERPETUAL': { id: 'XRP', name: 'XRP', asset: DERIBIT_ASSET, product: DERIBIT_SPEC },
+  'DERIBIT:DOGE_USDC-PERPETUAL': { id: 'DOGE', name: 'Dogecoin', asset: DERIBIT_ASSET, product: DERIBIT_SPEC },
 };
 const FUNDING_SPECS: Record<string, string> = {
   BINANCE: 'https://www.binance.com/en/support/faq/detail/360033525031',
@@ -63,9 +73,11 @@ const FUNDING_SPECS: Record<string, string> = {
   GATE: 'https://www.gate.com/help/futures/futures-logic/27569/funding-rate-and-funding-fee',
   // Paid on position × index price, not mark or another venue's oracle.
   LIGHTER: 'https://docs.lighter.xyz/trading/funding',
+  // Accrued continuously on the USDC position valued at the index, quoted as an 8 h rate.
+  DERIBIT: 'https://support.deribit.com/hc/en-us/articles/31424939178397-Funding-Specifications',
 };
 const RATE_BASIS: Record<string, string> = {
-  HYPERLIQUID: 'linear-oracle-notional-fraction', LIGHTER: 'linear-index-notional-fraction',
+  HYPERLIQUID: 'linear-oracle-notional-fraction', LIGHTER: 'linear-index-notional-fraction', DERIBIT: 'linear-index-notional-fraction',
 };
 
 /** Exact product encoding, corroborated with the official instrument record.
@@ -75,6 +87,7 @@ export function nativeFundingId(venue: string, base: string, quote: string): str
   if (['BINANCE', 'ASTER', 'BYBIT'].includes(venue) && quote === 'USDT') return `${base}USDT`;
   if (venue === 'OKX' && quote === 'USDT') return `${base}-USDT-SWAP`;
   if (venue === 'GATE' && quote === 'USDT') return `${base}_USDT`;
+  if (venue === 'DERIBIT' && quote === 'USDC') return `${base}_USDC-PERPETUAL`;
   if ((venue === 'HYPERLIQUID' || venue === 'LIGHTER') && quote === 'USDC' && !base.includes(':') && !base.includes('/')) return base;
   return null;
 }

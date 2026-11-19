@@ -46,12 +46,13 @@ export class FundingFeedError extends Error {
     if (failure.code) this.code = failure.code;
     const endpoint = new URL(url);
     // Preserve only the public contract selector; never serialize credentials or other query values.
-    const symbol = endpoint.searchParams.get('symbol');
+    const key = endpoint.searchParams.has('instrument_name') ? 'instrument_name' : 'symbol';
+    const symbol = endpoint.searchParams.get(key);
     endpoint.username = '';
     endpoint.password = '';
     endpoint.search = '';
     endpoint.hash = '';
-    if (symbol && /^[A-Z0-9_]{1,32}$/.test(symbol)) endpoint.searchParams.set('symbol', symbol);
+    if (symbol && /^[A-Z0-9_-]{1,32}$/.test(symbol)) endpoint.searchParams.set(key, symbol);
     this.details = { ...failure, endpoint: endpoint.toString() };
   }
 }

@@ -10,7 +10,7 @@ export interface FundingRateEstimate {
 }
 
 /**
- * Only explicitly reviewed native HL/Lighter products, across two different price bases
+ * Only explicitly reviewed native HL/Lighter/Deribit products, across two different price bases
  * (SOL/XRP/DOGE reviewed 2026-11-09, .scratch/funding-hyperliquid-pairs/evidence/).
  */
 export function fundingRateEstimate(short: LiveFundingContract, long: LiveFundingContract): FundingRateEstimate | null {
@@ -23,6 +23,8 @@ export function fundingRateEstimate(short: LiveFundingContract, long: LiveFundin
     if (leg.venue === 'LIGHTER' && leg.contractId === coin && leg.rateBasis?.id === 'linear-index-notional-fraction') {
       return { price: 'index', settlement: 'USDC' };
     }
+    if (leg.venue === 'DERIBIT' && leg.contractId === nativeFundingId('DERIBIT', coin, 'USDC')
+      && leg.rateBasis?.id === 'linear-index-notional-fraction') return { price: 'index', settlement: 'USDC' };
     if (['BINANCE', 'BYBIT', 'OKX', 'GATE'].includes(leg.venue) && leg.contractId === nativeFundingId(leg.venue, coin, 'USDT')
       && leg.rateBasis?.id === 'linear-mark-notional-fraction') return { price: 'mark', settlement: 'USDT' };
     return null;
