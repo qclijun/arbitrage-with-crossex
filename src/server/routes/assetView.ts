@@ -564,7 +564,15 @@ export function createAssetViewBuilder(deps: AppDeps) {
     return prev ?? { rows: [], coversFromSec: Math.floor(Date.now() / 1000) };
   };
 
-  const readLedger = async (address: string, accountId: number, floorSec: number, fresh: boolean) => {
+  /**
+   * The settlement head is ONE paced request out of a shared 30/minute budget,
+   * so a `fresh` report must not bypass its cache. Callers that need live
+   * state get it from the account/positions reads; re-sweeping a 60 s-old head
+   * on every refresh only spent that budget, and once the window filled the
+   * read slept inside the request until it drained (measured: a 4th refresh in
+   * a minute waited ~59 s, which is what pushed whole reports past 60 s).
+   */
+  const readLedger = async (address: string, accountId: number, floorSec: number) => {
     const key = scopeKey(address, accountId);
     const running = backfills.has(key) ? settlementLedgers.get(key) : undefined;
     if (running) return { ledger: running, observedAt: null, stale: true };
@@ -572,7 +580,6 @@ export function createAssetViewBuilder(deps: AppDeps) {
       `boros:settlements:${key}`,
       BOROS_LIVE_TTL_MS,
       () => syncHead(address, accountId, floorSec),
-      { fresh },
     );
     return { ledger: value, observedAt, stale };
   };
@@ -722,7 +729,7 @@ export function createAssetViewBuilder(deps: AppDeps) {
           })
           .then((r) => { collateralObservedAt = r.observedAt; sourceStale ||= r.stale; return r.value; }),
       ),
-      readLedger(address, accountId, sinceSec, fresh),
+      readLedger(address, accountId, sinceSec),
     ]);
     lap('boros');
     const ledger = ledgerRead.ledger;
@@ -744,6 +751,19 @@ export function createAssetViewBuilder(deps: AppDeps) {
     // without a marketId, so each zone's id set is BUILT: every market the
     // account ever settled (the ledger above, not just the window),
     // plus the ones it holds right now. Its coverage is that sweep's own.
+    //
+    // Every one of those reads is a PACED request (30/minute, shared), so the
+    // TTL splits by whether the fills can still change: a held market, or one
+    // settled inside the window, re-reads on the 60 s live clock; a market
+    // closed before the window can only change by being re-entered, which
+    // shows up as a fresh settlement or a position, so it rides the long
+    // history TTL and costs nothing on a warm read.
+    const lastSettledSec = new Map<string, number>();
+    for (const r of ledger.rows) {
+      if (!Number.isFinite(r.marketId)) continue;
+      const pair = `${r.marketAcc.toLowerCase()}:${r.marketId}`;
+      if (r.timeSec > (lastSettledSec.get(pair) ?? 0)) lastSettledSec.set(pair, r.timeSec);
+    }
     const txnsComplete: boolean[] = [];
     const txnsByToken = new Map<
       number,
@@ -771,13 +791,15 @@ export function createAssetViewBuilder(deps: AppDeps) {
           // zone no longer holds takes no new fills, so it refreshes slowly.
           const perMarket = await Promise.all(
             [...pairs.values()].map(async ({ marketAcc, marketId, live }) => {
-              const key = `boros:txns:${marketAcc}:${marketId}:${live ? 'live' : 'past'}`;
+              const recent = live
+                || (lastSettledSec.get(`${marketAcc.toLowerCase()}:${marketId}`) ?? 0) >= sinceSec;
+              const key = `boros:txns:${marketAcc}:${marketId}:${recent ? 'live' : 'past'}`;
               let value: { txns: BorosTxn[]; complete: boolean };
               let stale = false;
               try {
                 const read = await deps.cache.get(
                   key,
-                  live ? BOROS_LIVE_TTL_MS : TTL.borosHistory,
+                  recent ? BOROS_LIVE_TTL_MS : TTL.borosHistory,
                   async () => {
                     const read = await fetchBorosTransactions(fetchImpl, marketAcc, marketId, {
                       pace,
@@ -786,7 +808,6 @@ export function createAssetViewBuilder(deps: AppDeps) {
                     lastFills.set(key, read);
                     return read;
                   },
-                  { fresh },
                 );
                 value = read.value;
                 stale = read.stale;

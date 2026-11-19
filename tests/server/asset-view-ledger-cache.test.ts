@@ -244,3 +244,75 @@ describe('asset-view ledger cache under fresh=1', () => {
     expect(r2.data.assets[0].perpOpen[0].fundingApr7d).toBeNull();
   });
 });
+
+/**
+ * Boros fills and settlements are PACED: one shared budget of 30 requests per
+ * minute. A `fresh=1` report used to bypass both caches and spend 1 (settlement
+ * head) + one per lifetime market (9 on the live account) on every refresh, so
+ * three refreshes inside a minute drained the budget and the fourth slept ~59 s
+ * inside the request. Live state must stay live; paced history must not.
+ */
+describe('Boros paced reads under fresh=1', () => {
+  it('does not re-spend the budget on the settlement head or on held-market fills', async () => {
+    const calls: string[] = [];
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(BASE_NOW_SEC * 1000);
+    app = makeTestApp({ cache: new TtlCache(), borosFetch: borosStub(borosBodies(BASE_NOW_SEC), calls) });
+    const sinceSec = BASE_NOW_SEC - 10 * 86400;
+    const hits = (needle: string): number => calls.filter((c) => c.includes(needle)).length;
+
+    let posCalls = 0;
+    mockOpenWindowGate(BASE_NOW_SEC, { onPositions: () => { posCalls++; } });
+    const r1 = (await app.inject({ url: `/api/asset-view/${ADDR}?since=${sinceSec}&fresh=1&rebates=0`, headers: HOST })).json();
+    expect(r1.ok).toBe(true);
+    expect(posCalls).toBe(1);
+    expect(hits('/apis/v1/accounts/settlement-events')).toBe(1);
+    expect(hits('/apis/v1/accounts/position-update-events')).toBe(1);
+
+    // +5 s: inside both 60 s TTLs. Live Gate reads still refresh, paced Boros reads must not.
+    vi.setSystemTime((BASE_NOW_SEC + 5) * 1000);
+    mockOpenWindowGate(BASE_NOW_SEC + 5, { onPositions: () => { posCalls++; } });
+    const r2 = (await app.inject({ url: `/api/asset-view/${ADDR}?since=${sinceSec}&fresh=1&rebates=0`, headers: HOST })).json();
+    expect(r2.ok).toBe(true);
+    expect(posCalls).toBe(2);
+    expect(hits('/apis/v1/accounts/settlement-events')).toBe(1);
+    expect(hits('/apis/v1/accounts/position-update-events')).toBe(1);
+  });
+
+  it('re-reads held markets on the 60 s clock but leaves closed history on the long TTL', async () => {
+    const calls: string[] = [];
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(BASE_NOW_SEC * 1000);
+    const acc = marketAcc(ADDR, 2);
+    const bodies = {
+      ...borosBodies(BASE_NOW_SEC),
+      // Market 156 closed 30 days ago: older than the 10-day window, not held.
+      '/apis/v1/accounts/settlement-events': {
+        results: [{
+          id: 'closed-156', marketAcc: acc, marketId: 156, timestamp: BASE_NOW_SEC - 30 * 86400,
+          positionSize: raw(1), settlement: raw(1), fee: raw(0), settlementRate: 0.05,
+        }],
+        resumeToken: null,
+      },
+    };
+    app = makeTestApp({ cache: new TtlCache(), borosFetch: borosStub(bodies, calls) });
+    const sinceSec = BASE_NOW_SEC - 10 * 86400;
+    const fills = (marketId: number): number =>
+      calls.filter((c) => c.includes('position-update-events') && c.includes(`marketId=${marketId}`)).length;
+
+    mockOpenWindowGate(BASE_NOW_SEC);
+    const r1 = (await app.inject({ url: `/api/asset-view/${ADDR}?since=${sinceSec}&fresh=1&rebates=0`, headers: HOST })).json();
+    expect(r1.ok).toBe(true);
+    expect(fills(155)).toBe(1); // held
+    expect(fills(156)).toBe(1); // closed history
+
+    // +90 s: past the 60 s live clock, inside the 600 s history clock.
+    vi.setSystemTime((BASE_NOW_SEC + 90) * 1000);
+    mockOpenWindowGate(BASE_NOW_SEC + 90);
+    const r2 = (await app.inject({ url: `/api/asset-view/${ADDR}?since=${sinceSec}&fresh=1&rebates=0`, headers: HOST })).json();
+    expect(r2.ok).toBe(true);
+    expect(fills(155)).toBe(2); // held market refreshed
+    expect(fills(156)).toBe(1); // closed history did not spend a paced request
+    expect(calls.filter((c) => c.includes('settlement-events')).length).toBe(2); // one head read per minute, not per refresh burst
+  });
+});
