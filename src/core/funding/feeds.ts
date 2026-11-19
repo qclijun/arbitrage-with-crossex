@@ -27,6 +27,10 @@ export interface VenueFundingRate {
   markPrice: number | null;
   /** Unix ms of the next settlement, when the feed says. */
   nextFundingTime: number | null;
+  /** Per-contract rate cap as an exact decimal fraction, when published (Binance fundingInfo). */
+  rateCap?: string;
+  /** Per-contract rate floor as an exact decimal fraction, when published (Binance fundingInfo). */
+  rateFloor?: string;
 }
 
 /** Bulk feeds are much larger than a book; give them more than the 2.5 s book budget. */
@@ -57,27 +61,50 @@ function decimalText(v: unknown): string | null {
   return `${m[1]}${digits.slice(0, point)}.${digits.slice(point)}`;
 }
 
-function push(out: VenueFundingRate[], base: string, quote: string, contractId: string, rawRate: unknown, intervalHours: number | null, markPrice: unknown, next: unknown): void {
+/** Exact decimal text within sign: non-negative cap, non-positive floor. */
+const signedBound = (v: unknown, sign: 1 | -1): string | null => {
+  const text = decimalText(v);
+  const n = text === null ? null : Number(text);
+  return n !== null && Number.isFinite(n) && (sign > 0 ? n >= 0 : n <= 0) ? text : null;
+};
+
+function push(out: VenueFundingRate[], base: string, quote: string, contractId: string, rawRate: unknown,
+  intervalHours: number | null, markPrice: unknown, next: unknown, rateCap?: string, rateFloor?: string): void {
   const rate = num(rawRate);
   const rateText = decimalText(rawRate);
   if (!base || rate === null || rateText === null || intervalHours === null || intervalHours <= 0) return;
-  out.push({ base, quote, contractId, rate, rateText, intervalHours, markPrice: positive(markPrice), nextFundingTime: positive(next) });
+  out.push({
+    base, quote, contractId, rate, rateText, intervalHours, markPrice: positive(markPrice), nextFundingTime: positive(next),
+    ...(rateCap !== undefined ? { rateCap } : {}),
+    ...(rateFloor !== undefined ? { rateFloor } : {}),
+  });
 }
 
-/** Binance / Aster: premiumIndex (rate, mark) + fundingInfo (only symbols off the 8 h default on Binance).
+/** Binance / Aster: premiumIndex (rate, mark) + fundingInfo (interval and caps per contract; 8 h default when absent).
  * Keeps only contracts in one of `quotes`; the symbol is `${base}${quote}`. */
 export function parseBinanceStyle(premiumIndex: unknown, fundingInfo: unknown, quotes: readonly string[]): VenueFundingRate[] {
-  const hours = new Map<string, number>();
+  const info = new Map<string, { hours?: number; rateCap?: string; rateFloor?: string }>();
   for (const r of rows(fundingInfo)) {
+    if (typeof r.symbol !== 'string') continue;
     const h = positive(r.fundingIntervalHours);
-    if (typeof r.symbol === 'string' && h !== null) hours.set(r.symbol, h);
+    const rateCap = signedBound(r.adjustedFundingRateCap, 1);
+    const rateFloor = signedBound(r.adjustedFundingRateFloor, -1);
+    if (h !== null || rateCap !== null || rateFloor !== null) {
+      info.set(r.symbol, {
+        ...(h !== null ? { hours: h } : {}),
+        ...(rateCap !== null ? { rateCap } : {}),
+        ...(rateFloor !== null ? { rateFloor } : {}),
+      });
+    }
   }
   const out: VenueFundingRate[] = [];
   for (const r of rows(premiumIndex)) {
     const symbol = r.symbol;
     const quote = typeof symbol === 'string' ? quotes.find((q) => symbol.endsWith(q)) : undefined;
     if (typeof symbol !== 'string' || quote === undefined) continue;
-    push(out, symbol.slice(0, -quote.length), quote, symbol, r.lastFundingRate, hours.get(symbol) ?? 8, r.markPrice, r.nextFundingTime);
+    const meta = info.get(symbol);
+    push(out, symbol.slice(0, -quote.length), quote, symbol, r.lastFundingRate,
+      meta?.hours ?? 8, r.markPrice, r.nextFundingTime, meta?.rateCap, meta?.rateFloor);
   }
   return out;
 }
@@ -209,7 +236,9 @@ async function binanceFunding(): Promise<VenueFundingRate[]> {
   ]);
   if (!Array.isArray(info)) throw new FundingFeedError(infoUrl, { code: 'INVALID_RESPONSE' });
   const relevantInfo = rows(info).filter((r) => typeof r.symbol === 'string' && symbols.includes(r.symbol));
-  if (relevantInfo.some((r) => !Number.isSafeInteger(Number(r.fundingIntervalHours)) || Number(r.fundingIntervalHours) <= 0)) {
+  if (relevantInfo.some((r) => !Number.isSafeInteger(Number(r.fundingIntervalHours)) || Number(r.fundingIntervalHours) <= 0
+    || (r.adjustedFundingRateCap !== undefined && signedBound(r.adjustedFundingRateCap, 1) === null)
+    || (r.adjustedFundingRateFloor !== undefined && signedBound(r.adjustedFundingRateFloor, -1) === null))) {
     throw new FundingFeedError(infoUrl, { code: 'INVALID_RESPONSE' });
   }
   return premium.map(({ symbol, url, data }) => {
@@ -251,6 +280,6 @@ export const FUNDING_FEEDS: Record<string, () => Promise<VenueFundingRate[]>> = 
 /** The quotes whose contracts each feed above prices. A venue may price several; each
  * (venue, quote) contract is a separate book with its own rate, never a stand-in for another. */
 export const FUNDING_QUOTES: Record<string, readonly string[]> = {
-  BINANCE: ['USDT'], ASTER: ['USDT'], OKX: ['USDT'], BYBIT: ['USDT'], GATE: ['USDT'],
+  BINANCE: ['USDT', 'USDC'], ASTER: ['USDT'], OKX: ['USDT'], BYBIT: ['USDT'], GATE: ['USDT'],
   HYPERLIQUID: ['USDC'], LIGHTER: ['USDC'], KRAKEN: ['USD'], DERIBIT: ['USDC'],
 };

@@ -120,6 +120,9 @@ export interface CurrentFundingRate {
   at: number;
   /** The venue's next settlement time, when its feed says. */
   nextAt?: number;
+  /** Per-contract rate cap / floor, when published by the venue feed. */
+  rateCap?: string;
+  rateFloor?: string;
 }
 
 export interface CurrentContrast {

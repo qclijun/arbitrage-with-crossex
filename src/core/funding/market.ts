@@ -102,8 +102,12 @@ export function createFundingMarket(deps: FundingMarketDeps) {
     // A feed that parses to nothing is a broken feed, not a venue with no contracts.
     if (!rows.length) return failed({ at: now(), category: 'empty', reason: 'no valid funding quotes returned' });
     const at = now();
-    quotes.set(venue, { at, quotes: new Map(rows.map((r) => [legKey({ venue, contractId: r.contractId }),
-      { rate: r.rateText, intervalHours: r.intervalHours, at, ...(r.nextFundingTime !== null ? { nextAt: r.nextFundingTime } : {}) }])) });
+    quotes.set(venue, { at, quotes: new Map(rows.map((r) => [legKey({ venue, contractId: r.contractId }), {
+      rate: r.rateText, intervalHours: r.intervalHours, at,
+      ...(r.nextFundingTime !== null ? { nextAt: r.nextFundingTime } : {}),
+      ...(r.rateCap !== undefined ? { rateCap: r.rateCap } : {}),
+      ...(r.rateFloor !== undefined ? { rateFloor: r.rateFloor } : {}),
+    }])) });
     const lastFailure = failures.get(venue);
     return { venue, ok: true, at, count: rows.length, error: null, ...(lastFailure ? { lastFailure } : {}) };
   }

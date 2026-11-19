@@ -50,6 +50,7 @@ const HISTORY_REFUSAL: Record<string, string> = {
 function candidateBlockers(req: PreviewRequest, ev: FundingEvidence, admission: AdmissionState): Blocker[] {
   const out: Blocker[] = [];
   if (!admission.open) out.push({ code: 'admission-closed', message: `new funding opens are not admitted (${admission.reason})` });
+  if (req.short.venue === req.long.venue) out.push({ code: 'same-venue-pair', message: 'short and long legs must be on different venues' });
   if (!ev.history.admitted) out.push({ code: ev.history.reason, message: HISTORY_REFUSAL[ev.history.reason] ?? 'the selected history window is not admissible now' });
   for (const side of SIDES) {
     const { symbol, venue, contractId } = req[side];

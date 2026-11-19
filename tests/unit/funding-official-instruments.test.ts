@@ -19,11 +19,17 @@ it('keeps each quote\'s Binance perpetual its own contract; an unreviewed quote 
   nock('https://fapi.binance.com').get('/fapi/v1/exchangeInfo').reply(200, { symbols: [
     { symbol: 'BTCUSDC', baseAsset: 'BTC', quoteAsset: 'USDC', marginAsset: 'USDC', status: 'TRADING', contractType: 'PERPETUAL', onboardDate: 1_700_000_000_000 },
     { symbol: 'BTCUSDT', baseAsset: 'BTC', quoteAsset: 'USDT', marginAsset: 'USDT', status: 'TRADING', contractType: 'PERPETUAL', onboardDate: 1_600_000_000_000 },
+    { symbol: 'BTCFDUSD', baseAsset: 'BTC', quoteAsset: 'FDUSD', marginAsset: 'FDUSD', status: 'TRADING', contractType: 'PERPETUAL', onboardDate: 1_710_000_000_000 },
   ] });
-  const catalog = createOfficialFundingCatalog({ rules: async () => [rule('BINANCE_FUTURE_BTC_USDC'), rule('BINANCE_FUTURE_BTC_USDT')] });
+  const catalog = createOfficialFundingCatalog({ rules: async () => [
+    rule('BINANCE_FUTURE_BTC_USDC'), rule('BINANCE_FUTURE_BTC_USDT'), rule('BINANCE_FUTURE_BTC_FDUSD'),
+  ] });
   const result = await catalog.contracts();
-  expect(result.listings).toMatchObject([{ venue: 'BINANCE', contractId: 'BTCUSDT', symbol: 'BINANCE_FUTURE_BTC_USDT' }]);
-  expect(result.rejected).toEqual([{ symbol: 'BINANCE_FUTURE_BTC_USDC', reason: 'native-contract-unverified' }]);
+  expect(result.listings).toMatchObject([
+    { venue: 'BINANCE', contractId: 'BTCUSDC', symbol: 'BINANCE_FUTURE_BTC_USDC' },
+    { venue: 'BINANCE', contractId: 'BTCUSDT', symbol: 'BINANCE_FUTURE_BTC_USDT' },
+  ]);
+  expect(result.rejected).toEqual([{ symbol: 'BINANCE_FUTURE_BTC_FDUSD', reason: 'native-contract-unverified' }]);
   expect(catalog.historyContext('BINANCE', 'BTCUSDT')).toMatchObject({ listing: { at: 1_600_000_000_000 } });
   expect(catalog.historyContext('BINANCE', 'BTCUSDC')).toMatchObject({ listing: { at: 1_700_000_000_000 } });
 });

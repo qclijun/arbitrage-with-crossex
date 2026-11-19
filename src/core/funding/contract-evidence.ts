@@ -64,6 +64,13 @@ const ECONOMIC_PROOFS: Record<string, EconomicProof> = {
   'ASTER:SOLUSDT': { id: 'SOL', name: 'Solana', asset: ASTER_ASSET, product: ASTER_SPEC },
   'ASTER:XRPUSDT': { id: 'XRP', name: 'XRP', asset: ASTER_ASSET, product: ASTER_SPEC },
   'ASTER:DOGEUSDT': { id: 'DOGE', name: 'Dogecoin', asset: ASTER_ASSET, product: ASTER_SPEC },
+  // Reviewed 2026-11-19: USDC-settled linear perpetuals, one unit of the coin, mark-notional basis
+  // (.scratch/funding-usdc-kraken-deribit/evidence/binance-usdc-perps.md).
+  'BINANCE:BTCUSDC': { id: 'BTC', name: 'Bitcoin', asset: 'https://www.binance.com/en/price/bitcoin', product: BINANCE_SPEC },
+  'BINANCE:ETHUSDC': { id: 'ETH', name: 'Ethereum', asset: 'https://www.binance.com/en/price/ethereum', product: BINANCE_SPEC },
+  'BINANCE:SOLUSDC': { id: 'SOL', name: 'Solana', asset: 'https://www.binance.com/en/price/solana', product: BINANCE_SPEC },
+  'BINANCE:XRPUSDC': { id: 'XRP', name: 'XRP', asset: 'https://www.binance.com/en/price/xrp', product: BINANCE_SPEC },
+  'BINANCE:DOGEUSDC': { id: 'DOGE', name: 'Dogecoin', asset: 'https://www.binance.com/en/price/dogecoin', product: BINANCE_SPEC },
   // Reviewed 2026-11-19: USDC-settled linear perpetuals, contract size in the coin, USDC-quoted index
   // (.scratch/funding-usdc-kraken-deribit/evidence/deribit-mapping-current.md).
   'DERIBIT:BTC_USDC-PERPETUAL': { id: 'BTC', name: 'Bitcoin', asset: DERIBIT_ASSET, product: DERIBIT_SPEC },
@@ -99,7 +106,8 @@ const KRAKEN_PERPS: Record<string, string> = {
  * No case folding, alias replacement or multiplier normalization is permitted.
  */
 export function nativeFundingId(venue: string, base: string, quote: string): string | null {
-  if (['BINANCE', 'ASTER', 'BYBIT'].includes(venue) && quote === 'USDT') return `${base}USDT`;
+  if (venue === 'BINANCE' && (quote === 'USDT' || quote === 'USDC')) return `${base}${quote}`;
+  if (['ASTER', 'BYBIT'].includes(venue) && quote === 'USDT') return `${base}USDT`;
   if (venue === 'OKX' && quote === 'USDT') return `${base}-USDT-SWAP`;
   if (venue === 'GATE' && quote === 'USDT') return `${base}_USDT`;
   if (venue === 'KRAKEN' && quote === 'USD') return Object.hasOwn(KRAKEN_PERPS, base) ? KRAKEN_PERPS[base]! : null;
