@@ -1,11 +1,12 @@
 /** Server wiring for the entry-spread book samples of every funding coin: OKX, Hyperliquid, Binance,
- * Bybit and Gate over websockets, Kraken and Lighter over their REST books (neither has a snapshot
- * channel, and Lighter's deltas cannot show a gap), all through the same proxy as the REST book reads. */
+ * Bybit and Gate over websockets, Kraken, Lighter and Deribit over their REST books (Kraken/Lighter
+ * have no usable snapshot channel, and Deribit stays within public rate limits at 5 req/min), all
+ * through the same proxy as the REST book reads. */
 import WebSocket from 'ws';
 import { FUNDING_ASSETS } from '../../../core/coins';
 import { bookRequestOptions, fetchVenueBookWithDiagnostics, venueSizeMultiplier, type NormalizedBook } from '../../../core/estimate/books';
 import { binanceFeed, bybitFeed, gateFeed, hyperliquidFeed, okxFeed } from './feeds';
-import { createBookSampler } from './sampler';
+import { createBookSampler, type BookPoll } from './sampler';
 import { openBookSampleStore, type BookSampleStore } from './store';
 
 /** A REST book, or the read's safe failure evidence as the error the sampler logs. */
@@ -19,8 +20,18 @@ export interface BookSampling { store: BookSampleStore; start(): void; stop(): v
 
 /** Quote each venue's book-samples.sqlite rows belong to (one contract per venue/base). */
 export const SAMPLED_BOOK_QUOTE: Readonly<Record<string, string>> = {
-  OKX: 'USDT', HYPERLIQUID: 'USDC', BINANCE: 'USDT', BYBIT: 'USDT', GATE: 'USDT', KRAKEN: 'USD', LIGHTER: 'USDC',
+  OKX: 'USDT', HYPERLIQUID: 'USDC', BINANCE: 'USDT', BYBIT: 'USDT', GATE: 'USDT', KRAKEN: 'USD', LIGHTER: 'USDC', DERIBIT: 'USDC',
 };
+
+const REST_POLL_VENUES = ['KRAKEN', 'LIGHTER', 'DERIBIT'] as const;
+
+/** Minute REST polls for venues without a websocket snapshot channel. */
+export function restBookPolls(): BookPoll[] {
+  return REST_POLL_VENUES.map((venue) => ({
+    venue,
+    read: (base: string) => readBook(venue, base, SAMPLED_BOOK_QUOTE[venue]!),
+  }));
+}
 
 /** Null when the file cannot be opened: the server runs on without a median. */
 export function openBookSampling(file: string, log: (message: string) => void): BookSampling | null {
@@ -35,7 +46,7 @@ export function openBookSampling(file: string, log: (message: string) => void): 
     feeds: [okxFeed(venueSizeMultiplier), hyperliquidFeed(), binanceFeed(), bybitFeed(), gateFeed(venueSizeMultiplier)],
     bases: FUNDING_ASSETS,
     store,
-    polls: (['KRAKEN', 'LIGHTER'] as const).map((venue) => ({ venue, read: (base: string) => readBook(venue, base, SAMPLED_BOOK_QUOTE[venue]!) })),
+    polls: restBookPolls(),
     connect: (url) => new WebSocket(url, { agent: bookRequestOptions().httpsAgent, handshakeTimeout: 10_000 }),
     log,
   });
