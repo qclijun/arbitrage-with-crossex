@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)。公开行情总期限修复不构成本票的阻塞依赖，不能未经验证直接复制其连接池配置。
 
-**Status:** ready-for-agent
+**Status:** done（被已实现并已启用的引擎签名连接池取代；剩余验证见 02）
 
 ## 背景与范围
 
@@ -26,3 +26,4 @@
 ## Comments
 
 - 2026-10-07：用户明确要求将“签名下单客户端仍值得单独优化连接复用，同时必须保留现有订单不确定性处理”建为独立工单。按单一可验证的交易传输改进建票，无前置工单；本次仅发布工单，不开始实现。
+- 2026-11-20：复核结论：本票核心已由 `a4b9c1d`（2026-10-16，引擎签名连接池 `EngineTransport`：keepAlive、`https-proxy-agent@7`、`proxy: false`、拒绝签名重定向、退役排空）实现。2026-11-08 经用户批准，在 `engine-config.json` 中启用（`signedPool: { enabled: true, maxConnections: 4 }`），记录见 `docs/validation/engine-signed-pool-readonly-2026-11-08.zh-CN.md`。当时只验证了签名读取（p95 改善 84%），不构成本票完整验收。剩下三项转入 [02](02-post-enable-verification.md)：下单路径真实耗时与成交暴露复核、4 连接上限下的排队、离线不确定性场景审计。上文"仍使用 Axios 旧代理 Agent"已不再描述引擎路径；非引擎的只读调用见 `risk-report-latency/01`。
