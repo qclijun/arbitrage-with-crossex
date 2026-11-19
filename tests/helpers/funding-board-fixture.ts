@@ -109,5 +109,5 @@ export async function boardWorld(opts: { history?: FundingHistoryCache; listings
 
 /** A current-period quote for the market poller to read on its next round. */
 export const quote = (contractId: string, rateText: string, intervalHours = 8): VenueFundingRate => ({
-  base: 'BTC', contractId, rate: Number(rateText), rateText, intervalHours, markPrice: null, nextFundingTime: null,
+  base: 'BTC', quote: 'USDT', contractId, rate: Number(rateText), rateText, intervalHours, markPrice: null, nextFundingTime: null,
 });

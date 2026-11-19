@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type { Symbol as RuleSymbol } from 'gate-api';
-import { FUNDING_FEEDS, FUNDING_QUOTE, type VenueFundingRate } from '../../core/funding/feeds';
+import { FUNDING_FEEDS, FUNDING_QUOTES, type VenueFundingRate } from '../../core/funding/feeds';
 import { buildFundingSpreads, type CrossexListing } from '../../core/funding/spreads';
 import { feeRowsForTier } from '../../core/estimate/crossexFeeTiers';
 import type { VenueFeeRow } from '../../core/estimate/fees';
@@ -36,8 +36,8 @@ function listings(rules: RuleSymbol[]): CrossexListing[] {
   for (const r of rules) {
     if (r.businessType !== 'FUTURE' || r.state !== 'live' || Number(r.delistTime ?? '0') !== 0) continue;
     const { exchange, base, quote } = parseSymbol(r.symbol);
-    const fundingQuote = FUNDING_QUOTE[exchange];
-    if (fundingQuote === undefined || fundingQuote === quote) out.push({ venue: exchange, base, symbol: r.symbol });
+    const fundingQuotes = FUNDING_QUOTES[exchange];
+    if (fundingQuotes === undefined || fundingQuotes.includes(quote)) out.push({ venue: exchange, base, quote, symbol: r.symbol });
   }
   return out;
 }

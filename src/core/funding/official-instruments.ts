@@ -42,9 +42,10 @@ export async function readOfficialInstruments(venue: string, read: PublicRead): 
     if (!records.length && page === 0) throw new Error('empty-instrument-response');
     for (const r of records) {
       if (venue === 'BINANCE' || venue === 'ASTER') {
-        if (typeof r.symbol !== 'string' || typeof r.baseAsset !== 'string' || r.quoteAsset !== 'USDT' || r.marginAsset !== 'USDT'
-          || r.contractType !== 'PERPETUAL') continue;
-        out.push({ venue, contractId: r.symbol, base: r.baseAsset, quote: 'USDT', linear: true,
+        // Each quote's perpetual is its own record (BTCUSDT, BTCUSDC); which quotes map is nativeFundingId's review.
+        if (typeof r.symbol !== 'string' || typeof r.baseAsset !== 'string' || typeof r.quoteAsset !== 'string'
+          || r.marginAsset !== r.quoteAsset || r.contractType !== 'PERPETUAL') continue;
+        out.push({ venue, contractId: r.symbol, base: r.baseAsset, quote: r.quoteAsset, linear: true,
           live: r.status === 'TRADING', listing: listed(r.onboardDate, evidence), evidence });
       } else if (venue === 'OKX') {
         if (typeof r.instId !== 'string' || typeof r.ctValCcy !== 'string' || r.instType !== 'SWAP'
