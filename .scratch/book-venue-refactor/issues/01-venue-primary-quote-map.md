@@ -1,7 +1,7 @@
 # 01: 场所主报价收敛为一张表
 
 Type: task
-Status: needs-triage
+Status: resolved
 
 **What to build:** 每个场所的"主报价"（盘口采样、降级估价用哪个合约）只在一处声明，接入新场所时不再多处同步。
 
@@ -21,4 +21,5 @@ Status: needs-triage
 
 ## Comments
 
-- 2026-11-20：`src/core/funding/primary-quote.ts` 建表；`opportunities.ts` 的 `fallbackQuote` 删除改调 `primaryQuote()`，`book-samples/index.ts` 用 `SAMPLED_VENUES` 从表派生 `SAMPLED_BOOK_QUOTE`（不含 ASTER）。`FUNDING_QUOTES` 未动；单测 `tests/unit/funding-primary-quote.test.ts` 断言映射、USDT 默认、与 feed 报价集的一致性。commit 6e0a046。
+- 2026-11-20：`src/core/funding/primary-quote.ts` 建表；`opportunities.ts` 的 `fallbackQuote` 删除改调 `primaryQuote()`，`book-samples/index.ts` 用 `SAMPLED_VENUES` 从表派生 `SAMPLED_BOOK_QUOTE`（不含 ASTER）。`FUNDING_QUOTES` 未动；单测 `tests/unit/funding-primary-quote.test.ts` 断言映射、USDT 默认、与 feed 报价集的一致性；`funding-deribit-book-samples.test.ts` 补断言 ASTER 不在采样表。commit 6e0a046。
+- 2026-11-20 评审：只收敛了报价值。新增场所仍需改 `PRIMARY_QUOTE`、`SAMPLED_VENUES`（与 sampler `feeds` + `REST_POLL_VENUES` 重复）、`FUNDING_QUOTES` 与 `nativeSymbol`，"不再多处同步"未完全达成；重构前即如此，不在本单范围。删除 `FALLBACK_QUOTE` 导出，"主报价"入 `GLOSSARY.md`。

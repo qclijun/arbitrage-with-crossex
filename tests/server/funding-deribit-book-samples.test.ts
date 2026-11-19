@@ -60,10 +60,7 @@ describe('Deribit minute book sampler', () => {
     vi.setSystemTime(1_000 * MINUTE + 30_000);
     vi.stubEnv('GATE_PROXY', '');
 
-    expect(SAMPLED_BOOK_QUOTE).toEqual({
-      OKX: 'USDT', HYPERLIQUID: 'USDC', BINANCE: 'USDT', BYBIT: 'USDT',
-      GATE: 'USDT', KRAKEN: 'USD', LIGHTER: 'USDC', DERIBIT: 'USDC',
-    });
+    expect(SAMPLED_BOOK_QUOTE.DERIBIT).toBe('USDC');
     // ASTER has a funding feed but no sampled book: no samples, not a USDT default.
     expect(SAMPLED_BOOK_QUOTE.ASTER).toBeUndefined();
     const polls = restBookPolls();

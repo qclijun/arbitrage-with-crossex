@@ -10,8 +10,6 @@ export const PRIMARY_QUOTE: Readonly<Record<string, string>> = {
 };
 
 /** A venue outside the table is read at USDT (its CrossEx quote label). */
-export const FALLBACK_QUOTE = 'USDT';
-
 export function primaryQuote(venue: string): string {
-  return Object.hasOwn(PRIMARY_QUOTE, venue) ? PRIMARY_QUOTE[venue]! : FALLBACK_QUOTE;
+  return Object.hasOwn(PRIMARY_QUOTE, venue) ? PRIMARY_QUOTE[venue]! : 'USDT';
 }

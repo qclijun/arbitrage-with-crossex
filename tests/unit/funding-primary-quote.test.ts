@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { FUNDING_QUOTES } from '../../src/core/funding/feeds';
-import { FALLBACK_QUOTE, PRIMARY_QUOTE, primaryQuote } from '../../src/core/funding/primary-quote';
+import { PRIMARY_QUOTE, primaryQuote } from '../../src/core/funding/primary-quote';
 
 describe('venue primary quote', () => {
   it('names the one contract each venue prices', () => {
@@ -11,7 +11,6 @@ describe('venue primary quote', () => {
   });
 
   it('reads a venue outside the table at USDT', () => {
-    expect(FALLBACK_QUOTE).toBe('USDT');
     expect(primaryQuote('SOMEWHERE_NEW')).toBe('USDT');
     // A prototype key is not a venue: it must read as the default, not a function.
     expect(primaryQuote('constructor')).toBe('USDT');
