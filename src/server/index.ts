@@ -244,7 +244,11 @@ const telegramSync = createTelegramSync({
   dataDir,
   bot: telegramBot,
   status: telegramStatus,
-  readCoins: () => readTriggerCoins({ cache, getClients }),
+  readCoins: () => readTriggerCoins({
+    cache,
+    getClients,
+    withReadClient: (fn) => signedTransports.readOnly.use(fn),
+  }),
   probeRolls: createRollProbe({
     borosAddress: configuredRoot,
     buildAssetView: (params) => assetViewBuilderFor(appDeps)(params),
@@ -294,6 +298,7 @@ const bookSampling = openBookSampling(path.join(dataDir, 'book-samples.sqlite'),
 
 const appDeps = {
   getClients,
+  withReadClient: <T>(fn: (client: import('gate-api').CrossExApi) => Promise<T>) => signedTransports.readOnly.use(fn),
   // The same cache the Boros agent wiring above reads markets through, so a
   // MarketAcc pack and a priced panel can never disagree.
   cache,

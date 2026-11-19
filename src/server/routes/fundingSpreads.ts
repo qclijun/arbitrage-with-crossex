@@ -6,9 +6,9 @@ import { feeRowsForTier } from '../../core/estimate/crossexFeeTiers';
 import type { VenueFeeRow } from '../../core/estimate/fees';
 import { classifyGateError } from '../../core/errors';
 import { parseSymbol } from '../../core/numbers';
-import type { AppDeps } from '../app';
+import { readCrossEx, type AppDeps } from '../app';
 import { TTL } from '../cache';
-import { ruleClient } from './opportunities';
+import { withRuleClient } from './opportunities';
 
 /** Funding moves once per settlement at most; a minute keeps the page live without hammering eight venues. */
 const FUNDING_TTL = 60_000;
@@ -72,7 +72,7 @@ export function fundingSpreadsRoutes(deps: AppDeps) {
       const rules = await deps.cache.get(
         'rules:all',
         TTL.static,
-        async () => (await ruleClient(deps).listCrossexRuleSymbols()).body,
+        () => withRuleClient(deps, async (c) => (await c.listCrossexRuleSymbols()).body),
         { fresh },
       );
       observed.push(rules);
@@ -102,7 +102,7 @@ export function fundingSpreadsRoutes(deps: AppDeps) {
         const fees = await deps.cache.get(
           'fees',
           TTL.static,
-          async () => (await deps.getClients().crossEx.getCrossexFee()).body,
+          () => readCrossEx(deps, async (c) => (await c.getCrossexFee()).body),
           { fresh },
         );
         observed.push(fees);

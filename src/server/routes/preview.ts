@@ -4,7 +4,7 @@ import { CoreError } from '../../core/errors';
 const MAX_ACTIONS = 20;
 import { previewActions } from '../../core/preview';
 import type { VenueFeeRow } from '../../core/estimate/fees';
-import type { AppDeps } from '../app';
+import { readCrossEx, type AppDeps } from '../app';
 import { TTL } from '../cache';
 
 export function previewRoutes(deps: AppDeps): FastifyPluginCallback {
@@ -20,7 +20,7 @@ export function previewRoutes(deps: AppDeps): FastifyPluginCallback {
       const clients = deps.getClients();
       // Same cache key/TTL as GET /api/fees — one Gate call serves both.
       const feeRows = await deps.cache.get<VenueFeeRow[]>('fees', TTL.static, async () => {
-        const { body: rows } = await clients.crossEx.getCrossexFee();
+        const { body: rows } = await readCrossEx(deps, (c) => c.getCrossexFee());
         return rows ?? [];
       });
       const previews = await previewActions({ clients, feeRows: feeRows.value }, actions);

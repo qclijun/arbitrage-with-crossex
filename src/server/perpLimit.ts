@@ -9,7 +9,7 @@
 import { heldQty } from '../core/orders';
 import { breaksLimit } from '../core/positionLimit';
 import { project } from '../engine/decide';
-import type { AppDeps } from './app';
+import { readCrossEx, type AppDeps } from './app';
 import { TTL } from './cache';
 import { positionLimitFor } from './routes/leverage';
 
@@ -48,10 +48,9 @@ export async function perpLimitBreach(
   const share = opts.share ?? 1;
   const fresh = opts.fresh ?? false;
   const engine = deps.engine!;
-  const clients = deps.getClients();
   const positions =
     (
-      await deps.cache.get('positions', TTL.live, async () => (await clients.crossEx.listCrossexPositions()).body, {
+      await deps.cache.get('positions', TTL.live, () => readCrossEx(deps, async (c) => (await c.listCrossexPositions()).body), {
         fresh,
       })
     ).value ?? [];
@@ -76,7 +75,7 @@ export async function perpLimitBreach(
         await deps.cache.get(
           `openOrdersRaw:${contract}`,
           TTL.live,
-          async () => (await clients.crossEx.listCrossexOpenOrders({ symbol: contract })).body,
+          () => readCrossEx(deps, async (c) => (await c.listCrossexOpenOrders({ symbol: contract })).body),
           { fresh },
         )
       ).value ?? [];

@@ -44,7 +44,7 @@ import { classifyGateError, CoreError } from '../../core/errors';
 import { parseSymbol } from '../../core/numbers';
 import { getPositionLimits } from '../../core/orders';
 import type { PositionLimit } from '../../core/positionLimit';
-import type { AppDeps } from '../app';
+import { readCrossEx, type AppDeps } from '../app';
 import { TTL } from '../cache';
 import { requirePositionLimit } from './leverage';
 
@@ -144,6 +144,18 @@ export function ruleClient(deps: AppDeps): CrossExApi {
   }
 }
 
+export async function withRuleClient<T>(
+  deps: Pick<AppDeps, 'getClients' | 'withReadClient'>,
+  fn: (client: CrossExApi) => Promise<T>,
+): Promise<T> {
+  try {
+    deps.getClients();
+  } catch {
+    return fn(publicCrossEx());
+  }
+  return readCrossEx(deps, fn);
+}
+
 /**
  * CrossEx symbol → venue max leverage and largest position, which size each
  * perp leg's initial margin and cap its notional. Cached on the same `risk:<symbol>` keys
@@ -176,7 +188,7 @@ async function loadPositionLimits(
           `risk:${symbol}`,
           TTL.static,
           async () => {
-            batch ??= getPositionLimits(ruleClient(deps), symbols);
+            batch ??= withRuleClient(deps, (c) => getPositionLimits(c, symbols));
             return requirePositionLimit(await batch, symbol);
           },
           { fresh },
@@ -267,7 +279,7 @@ export function opportunitiesRoutes(deps: AppDeps) {
         const snapshot = await deps.cache.get(
           'rules:all',
           TTL.static,
-          async () => (await ruleClient(deps).listCrossexRuleSymbols()).body,
+          () => withRuleClient(deps, async (c) => (await c.listCrossexRuleSymbols()).body),
           { fresh },
         );
         observe(snapshot, 'staticData');
@@ -296,7 +308,7 @@ export function opportunitiesRoutes(deps: AppDeps) {
           const snapshot = await deps.cache.get(
             'fees',
             TTL.static,
-            async () => (await deps.getClients().crossEx.getCrossexFee()).body,
+            () => readCrossEx(deps, async (c) => (await c.getCrossexFee()).body),
             { fresh },
           );
           observe(snapshot, 'staticData');

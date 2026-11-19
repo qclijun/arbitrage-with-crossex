@@ -1,7 +1,7 @@
 import { CoreError } from '../../core/errors';
 import { getPositionLimits } from '../../core/orders';
 import type { PositionLimit } from '../../core/positionLimit';
-import type { AppDeps } from '../app';
+import { readCrossEx, type AppDeps } from '../app';
 import { TTL } from '../cache';
 
 export function requirePositionLimit(map: Map<string, PositionLimit | null>, symbol: string): PositionLimit {
@@ -17,7 +17,7 @@ export async function positionLimitFor(deps: AppDeps, symbol: string, fresh: boo
   const { value } = await deps.cache.get(
     `risk:${symbol}`,
     TTL.static,
-    async () => requirePositionLimit(await getPositionLimits(deps.getClients().crossEx, [symbol]), symbol),
+    () => readCrossEx(deps, async (c) => requirePositionLimit(await getPositionLimits(c, [symbol]), symbol)),
     { fresh },
   );
   return value;

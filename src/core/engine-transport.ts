@@ -1,20 +1,17 @@
 /** Signed keep-alive transport: the engine's, and a separate instance for the funding reads
  * (src/server/funding/read-pool.ts). Selection is explicit; no production enablement here. */
 import https from 'node:https';
-import axios, { type AxiosInstance, type AxiosProxyConfig } from 'axios';
+import axios, { type AxiosProxyConfig } from 'axios';
 import { HttpsProxyAgent } from 'https-proxy-agent';
-import { getProxyForUrl } from 'proxy-from-env';
 import type { CrossExApi } from 'gate-api';
-import { GATE_HTTP_TIMEOUT_MS, type Clients } from './clients';
+import { GATE_HTTP_TIMEOUT_MS, proxyRouteOf, type Clients } from './clients';
 
-export interface EnginePoolOptions { maxSockets: number }
+export interface EnginePoolOptions { maxSockets: number; proxyOnly?: boolean }
 export type WithEngineClient = <T>(fn: (client: CrossExApi) => Promise<T>) => Promise<T>;
 
 /** Match the original explicit GATE_PROXY, else Axios's environment/NO_PROXY choice. */
 export function engineProxyRoute(proxy?: AxiosProxyConfig, endpoint = 'https://api.gateio.ws/api/v4'): string | undefined {
-  if (!proxy) return getProxyForUrl(endpoint) || undefined;
-  const host = proxy.host.includes(':') && !proxy.host.startsWith('[') ? `[${proxy.host}]` : proxy.host;
-  return `${proxy.protocol}://${host}:${proxy.port}`;
+  return proxyRouteOf(proxy, endpoint);
 }
 
 class Session {
@@ -92,7 +89,7 @@ export class EngineTransport {
     if (options && (!Number.isInteger(options.maxSockets) || options.maxSockets < 1 || options.maxSockets > 16)) {
       throw new Error('Engine pool requires an explicit socket limit from 1 to 16');
     }
-    if (this.selection?.maxSockets === options?.maxSockets) return;
+    if (this.selection?.maxSockets === options?.maxSockets && this.selection?.proxyOnly === options?.proxyOnly) return;
     this.invalidate();
     this.selection = options ? { ...options } : null;
   }
@@ -113,6 +110,10 @@ export class EngineTransport {
     const clients = this.getClients();
     if (!this.selection) return fn(clients.crossEx);
     const route = engineProxyRoute(this.getProxy(), clients.api.basePath);
+    if (this.selection.proxyOnly && !route) {
+      this.invalidate();
+      return fn(clients.crossEx);
+    }
     if (this.current?.clients !== clients || this.current?.route !== route) {
       this.invalidate();
       this.current = new Session(clients, route, this.selection.maxSockets);

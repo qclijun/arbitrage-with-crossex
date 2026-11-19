@@ -1,6 +1,6 @@
 import type { CrossexOrder, CrossexTrade } from 'gate-api';
 import type { FastifyInstance } from 'fastify';
-import type { AppDeps } from '../app';
+import { readCrossEx, type AppDeps } from '../app';
 import { TTL } from '../cache';
 import { pageParams } from './orders';
 
@@ -25,9 +25,10 @@ export function tradesRoutes(deps: AppDeps) {
       const { value: trades, stale } = await deps.cache.get(
         key,
         TTL.trades,
-        async () =>
-          (await deps.getClients().crossEx.listCrossexHistoryTrades({ page, limit, symbol: q.symbol, from, to }))
-            .body,
+        () =>
+          readCrossEx(deps, async (c) =>
+            (await c.listCrossexHistoryTrades({ page, limit, symbol: q.symbol, from, to })).body,
+          ),
         { fresh },
       );
 
@@ -38,8 +39,10 @@ export function tradesRoutes(deps: AppDeps) {
         const { value: orders } = await deps.cache.get(
           'historyOrders:p1',
           TTL.historyOrders,
-          async () =>
-            (await deps.getClients().crossEx.listCrossexHistoryOrders({ page: 1, limit: 100 })).body,
+          () =>
+            readCrossEx(deps, async (c) =>
+              (await c.listCrossexHistoryOrders({ page: 1, limit: 100 })).body,
+            ),
           { fresh },
         );
         const byId = new Map<string, CrossexOrder>(orders.map((o) => [String(o.orderId), o]));

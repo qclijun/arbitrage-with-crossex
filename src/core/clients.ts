@@ -1,6 +1,9 @@
+/// <reference path="./proxy-from-env.d.ts" />
 import 'dotenv/config';
 import axios, { type AxiosInstance, type AxiosProxyConfig } from 'axios';
 import { ApiClient, CrossExApi, FuturesApi, SpotApi } from 'gate-api';
+import { HttpsProxyAgent } from 'https-proxy-agent';
+import { getProxyForUrl } from 'proxy-from-env';
 import { CoreError } from './errors';
 
 /** Axios timeout on every Gate call; queue/CONNECT/TLS coverage is not a proven
@@ -94,6 +97,15 @@ export function makeClientsIfConfigured(): Clients | null {
   return makeClients();
 }
 
+export function proxyRouteOf(
+  proxy?: AxiosProxyConfig,
+  endpoint = 'https://api.gateio.ws/api/v4',
+): string | undefined {
+  if (!proxy) return getProxyForUrl(endpoint) || undefined;
+  const host = proxy.host.includes(':') && !proxy.host.startsWith('[') ? `[${proxy.host}]` : proxy.host;
+  return `${proxy.protocol}://${host}:${proxy.port}`;
+}
+
 /**
  * Unsigned CrossEx client for the endpoints Gate serves PUBLICLY — the SDK
  * declares `authSettings = []` for `/crossex/rule/symbols` and
@@ -102,12 +114,30 @@ export function makeClientsIfConfigured(): Clients | null {
  * never has to gate them behind credentials (only `/crossex/fee` and the
  * account/order endpoints are genuinely per-user).
  *
- * Memoized: one ApiClient, same base path and interceptors as the signed one.
+ * Reuses a keep-alive proxy tunnel when a proxy is configured, and falls back
+ * to plain direct Axios when unproxied.
  */
-let publicClient: CrossExApi | undefined;
+let publicPool: { route: string | undefined; agent?: HttpsProxyAgent<string>; client: CrossExApi } | undefined;
 export function publicCrossEx(): CrossExApi {
-  publicClient ??= new CrossExApi(new ApiClient(undefined, axios.create({ timeout: GATE_HTTP_TIMEOUT_MS, proxy: gateProxy() })));
-  return publicClient;
+  const route = proxyRouteOf(gateProxy());
+  if (publicPool && publicPool.route === route) return publicPool.client;
+  publicPool?.agent?.destroy();
+  const agent = route
+    ? new HttpsProxyAgent(route, {
+        keepAlive: true,
+        maxSockets: 8,
+        maxTotalSockets: 8,
+        maxFreeSockets: 8,
+        scheduling: 'lifo',
+        timeout: 30_000,
+      })
+    : undefined;
+  const http = axios.create(
+    agent ? { timeout: GATE_HTTP_TIMEOUT_MS, proxy: false, httpsAgent: agent } : { timeout: GATE_HTTP_TIMEOUT_MS },
+  );
+  const client = new CrossExApi(new ApiClient(undefined, http));
+  publicPool = { route, agent, client };
+  return client;
 }
 
 /** Gate for routes that need a live client while the server may be unconfigured. */

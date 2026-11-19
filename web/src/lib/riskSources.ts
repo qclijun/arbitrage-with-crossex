@@ -7,7 +7,7 @@ import { contracts, fundingGapFingerprint, materialBorosLeg, MIN_ORDER_VALUE_USD
 import { accountRiskMeasurements } from './accountRiskSources';
 import type { SlicesResponse } from './fundingApplicability';
 
-export interface RiskRead<T> { data?: T; isError?: boolean; isPending?: boolean; isPlaceholderData?: boolean }
+export interface RiskRead<T> { data?: T; isError?: boolean; isPending?: boolean; isPlaceholderData?: boolean; reason?: string }
 export interface RiskInputs {
   account: RiskRead<CrossexAccount>; positions: RiskRead<PositionsResponse>; interest: RiskRead<AccountInterest>;
   collateral: RiskRead<BorosCollateralResponse>; asset: RiskRead<AssetViewResponse>; supplement: RiskRead<RiskSupplement>;
@@ -316,9 +316,10 @@ export function riskMeasurements(scope: RiskScope, input: RiskInputs, now: numbe
   const health = read(input.health, ['service.http_ok'], '/health: terminal HTTP only');
   if (health) put('service.http_ok', health.data.status === 'ok', 'Terminal HTTP availability; independent collector status shown separately', health.observedAt);
   else if (input.health.isError) put('service.http_ok', false, 'Terminal HTTP read failed', now);
-  // Slice evidence only ever removes a Boros requirement; without it the old
-  // checks apply, so its absence is not a stale or failed snapshot.
-  const { slices: _slices, ...required } = input;
+  // Slice and rollover-quote evidence are optional/scoped: their failure or
+  // timeout leaves only their own check UNKNOWN rather than marking the whole
+  // snapshot stale.
+  const { slices: _slices, opportunities: _opportunities, ...required } = input;
   const sourcesFailed = Object.values(required).some(q => q && q.isError);
   const markedStale = Object.values(required).some(q => q && evidenceFor(q.data)?.stale)
     || Boolean(rows?.some(p => p.markHeldSinceMs || p.markStaleSinceMs)) || Boolean(risk?.stale || collateralData?.stale);
@@ -326,7 +327,11 @@ export function riskMeasurements(scope: RiskScope, input: RiskInputs, now: numbe
   const complete = Boolean(account && perpsComplete && borosComplete && settlement?.complete && asset?.data.coverage.borosTxnsComplete && !asset.data.coverage.backfilling && asset.data.warnings.length === 0);
   put('data.coverage_complete', complete, 'Complete account/positions/selected-pool settlement/history evidence', now);
   const quote = input.opportunities;
-  if (quote?.data && !quote.isError && !quote.isPlaceholderData && pair && days !== null && days < 14 && token && finite(token.priceUsd)) {
+  if (quote?.isError) {
+    const reason = quote.reason ?? 'Opportunities quote timed out or failed';
+    put('rollover.next_net_apr', null, '/opportunities: rollover quote', now, false, reason);
+    put('rollover.depth_coverage_ratio', null, '/opportunities: rollover quote', now, false, reason);
+  } else if (quote?.data && !quote.isError && !quote.isPlaceholderData && pair && days !== null && days < 14 && token && finite(token.priceUsd)) {
     const q = quote.data;
     const size = pair[0].sizeToken * token.priceUsd;
     const quoteRead = evidenceFor(q);
