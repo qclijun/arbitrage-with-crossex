@@ -28,7 +28,7 @@ describe('GET /api/funding-spreads', () => {
         rule('HYPERLIQUID_FUTURE_DOGE_USDC'),
         rule('OKX_FUTURE_DOGE_USDT'),
         rule('KRAKEN_FUTURE_DOGE_USD'),
-        // No funding feed is wired for Deribit: listed, so it must read as missing.
+        // Deribit's feed is down: listed, so it must read as missing.
         rule('DERIBIT_FUTURE_DOGE_USDC'),
         // A USDC twin on a CEX is a separate book the USDT feed does not price.
         rule('GATE_FUTURE_DOGE_USDC'),
@@ -41,6 +41,7 @@ describe('GET /api/funding-spreads', () => {
     nock('https://api.hyperliquid.xyz')
       .post('/info', { type: 'metaAndAssetCtxs' })
       .reply(200, [{ universe: [{ name: 'DOGE' }] }, [{ funding: '-0.00001', markPx: '0.2001' }]]);
+    nock('https://www.deribit.com').get('/api/v2/public/ticker').query(true).times(5).reply(503, {});
     nock('https://www.okx.com').get('/api/v5/public/funding-rate').query({ instId: 'ANY' }).reply(503, {});
     // A 200 that prices nothing is a broken feed, not a venue with no contracts.
     nock('https://futures.kraken.com').get('/derivatives/api/v3/tickers').reply(200, { tickers: [] });
@@ -56,7 +57,7 @@ describe('GET /api/funding-spreads', () => {
     const { rows, feeds, assumedFeeTier } = body.data;
     expect(assumedFeeTier).toBe('vip0');
     expect(feeds.map((f: { venue: string; ok: boolean; error: string | null }) => [f.venue, f.ok, f.error])).toEqual([
-      ['DERIBIT', false, 'no-feed'],
+      ['DERIBIT', false, 'unknown'],
       ['GATE', true, null],
       ['HYPERLIQUID', true, null],
       ['KRAKEN', false, 'empty'],

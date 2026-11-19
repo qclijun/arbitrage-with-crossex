@@ -14,7 +14,7 @@ function listed(value: unknown, evidence: string): NativeFundingContract['listin
   return Number.isSafeInteger(at) && at > 0 ? { at, evidence } : null;
 }
 
-export const OFFICIAL_INSTRUMENT_VENUES = ['BINANCE', 'ASTER', 'OKX', 'BYBIT', 'HYPERLIQUID', 'GATE', 'LIGHTER', 'KRAKEN'];
+export const OFFICIAL_INSTRUMENT_VENUES = ['BINANCE', 'ASTER', 'OKX', 'BYBIT', 'HYPERLIQUID', 'GATE', 'LIGHTER', 'KRAKEN', 'DERIBIT'];
 const INSTRUMENT_TIMEOUT_MS = 10_000;
 export async function readOfficialInstruments(venue: string, read: PublicRead): Promise<NativeFundingContract[]> {
   let url: string;
@@ -27,6 +27,7 @@ export async function readOfficialInstruments(venue: string, read: PublicRead): 
     case 'GATE': url = 'https://api.gateio.ws/api/v4/futures/usdt/contracts'; break;
     case 'LIGHTER': url = 'https://mainnet.zklighter.elliot.ai/api/v1/orderBooks'; break;
     case 'KRAKEN': url = 'https://futures.kraken.com/derivatives/api/v3/instruments'; break;
+    case 'DERIBIT': url = 'https://www.deribit.com/api/v2/public/get_instruments?currency=USDC&kind=future'; break;
     default: throw new Error('no-official-instrument-source');
   }
   const out: NativeFundingContract[] = [];
@@ -36,10 +37,12 @@ export async function readOfficialInstruments(venue: string, read: PublicRead): 
     const data = await read(venue, url, AbortSignal.timeout(INSTRUMENT_TIMEOUT_MS), body) as any;
     const evidence = `${body ? 'POST' : 'GET'} ${url}${body ? ` ${JSON.stringify(body)}` : ''}#${createHash('sha256').update(JSON.stringify(data)).digest('hex')}`;
     if ((venue === 'OKX' && data?.code !== '0') || (venue === 'BYBIT' && data?.retCode !== 0)
-      || (venue === 'LIGHTER' && data?.code !== 200) || (venue === 'KRAKEN' && data?.result !== 'success')) throw new Error('instrument-api-error');
+      || (venue === 'LIGHTER' && data?.code !== 200) || (venue === 'KRAKEN' && data?.result !== 'success')
+      || (venue === 'DERIBIT' && data?.error !== undefined)) throw new Error('instrument-api-error');
     const records = rows(venue === 'OKX' ? data.data : venue === 'BYBIT' ? data.result?.list
       : venue === 'HYPERLIQUID' ? data?.universe : venue === 'GATE' ? data
-        : venue === 'LIGHTER' ? data?.order_books : venue === 'KRAKEN' ? data?.instruments : data?.symbols);
+        : venue === 'LIGHTER' ? data?.order_books : venue === 'KRAKEN' ? data?.instruments
+          : venue === 'DERIBIT' ? data?.result : data?.symbols);
     if (!records.length && page === 0) throw new Error('empty-instrument-response');
     for (const r of records) {
       if (venue === 'BINANCE' || venue === 'ASTER') {
@@ -81,6 +84,13 @@ export async function readOfficialInstruments(venue: string, read: PublicRead): 
         out.push({ venue, contractId: r.symbol, base: r.base, quote: 'USD', linear: true,
           live: r.tradeable === true && r.suspended === false,
           listing: listed(typeof r.openingDate === 'string' ? Date.parse(r.openingDate) : null, evidence), evidence });
+      } else if (venue === 'DERIBIT') {
+        // USDC-settled linear perpetuals only; the name must be exactly BASE_USDC-PERPETUAL.
+        if (typeof r.base_currency !== 'string' || r.instrument_name !== `${r.base_currency}_USDC-PERPETUAL` || r.kind !== 'future'
+          || r.settlement_period !== 'perpetual' || r.instrument_type !== 'linear' || r.quote_currency !== 'USDC'
+          || r.settlement_currency !== 'USDC') continue;
+        out.push({ venue, contractId: r.instrument_name, base: r.base_currency, quote: 'USDC', linear: true,
+          live: r.is_active === true && r.state === 'open', listing: listed(r.creation_timestamp, evidence), evidence });
       }
     }
     const next: unknown = venue === 'BYBIT' ? data.result?.nextPageCursor : '';
