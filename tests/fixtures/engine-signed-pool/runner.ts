@@ -42,6 +42,11 @@ async function main(): Promise<void> {
       outcomes.push((await venue.getOrder({ clientText: 'new-route' })).kind);
       unblock();
       await pending;
+    } else if (input.mode === 'idle-close') {
+      outcomes.push((await venue.getOrder({ clientText: 'warm' })).kind);
+      await new Promise(resolve => setTimeout(resolve, 400)); // after the origin closes the idle tunnel (50 ms)
+      outcomes.push((await venue.create({ contract: 'OKX_ETH_USDT', side: 'BUY', qty: '0.1',
+        tif: 'ioc', clientText: 'tOfflineA2', reduceOnly: false })).kind);
     } else if (input.mode === 'write-reset') {
       outcomes.push((await venue.create({ contract: 'OKX_ETH_USDT', side: 'BUY', qty: '0.1',
         tif: 'ioc', clientText: 'tOfflineA1', reduceOnly: false })).kind);

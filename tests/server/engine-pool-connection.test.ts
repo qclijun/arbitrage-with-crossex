@@ -31,6 +31,8 @@ it('bounds real TLS connections, queues excess reads, verifies TLS and never ret
       writes++;
       if (resetWrites) { req.socket.destroy(); return; }
     }
+    // Simulates the proxy/origin closing an idle pooled tunnel while the client still holds it as free.
+    if (req.url!.endsWith('/orders/warm')) res.on('finish', () => setTimeout(() => req.socket.destroy(), 50));
     res.setHeader('Content-Type', 'application/json');
     setTimeout(() => res.end(JSON.stringify({ order_id: '9007199254740993',
       state: 'NEW', executed_qty: '0.123456789123' })), 30);
@@ -106,10 +108,17 @@ it('bounds real TLS connections, queues excess reads, verifies TLS and never ret
     const untrusted = await execute(4, { untrusted: true });
     expect(untrusted.outcomes).toEqual(Array(16).fill('error'));
     expect(requests).toBe(beforeTlsFailure);
+    // Origin closes the idle pooled tunnel; the next write must open a fresh one, not fail or resend.
+    const [beforeIdleWrites, beforeIdleTunnels] = [writes, tunnels];
+    const idle = await execute(4, { mode: 'idle-close' });
+    expect(idle.outcomes).toEqual(['found', 'ok']);
+    expect(writes - beforeIdleWrites).toBe(1);
+    expect(tunnels - beforeIdleTunnels).toBe(2); // warm read's tunnel, then one fresh tunnel reused by create + confirm
     resetWrites = true;
+    const beforeResetWrites = writes;
     const reset = await execute(4, { mode: 'write-reset' });
     expect(reset.outcomes).toEqual(['unknown']);
-    expect(writes).toBe(1);
+    expect(writes - beforeResetWrites).toBe(1);
     rejectProxy = true;
     const beforeRejectedProxy = requests;
     const unavailable = await execute(4, { mode: 'write-reset' });
