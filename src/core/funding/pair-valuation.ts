@@ -5,13 +5,14 @@ import { FUNDING_ASSETS } from '../coins';
 import type { FxRate } from './scenario';
 
 export interface FundingRateEstimate {
-  short: { price: 'oracle' | 'index' | 'mark'; settlement: 'USDC' | 'USDT' };
-  long: { price: 'oracle' | 'index' | 'mark'; settlement: 'USDC' | 'USDT' };
+  short: { price: 'oracle' | 'index' | 'mark'; settlement: 'USDC' | 'USDT' | 'USD' };
+  long: { price: 'oracle' | 'index' | 'mark'; settlement: 'USDC' | 'USDT' | 'USD' };
 }
 
 /**
  * Only explicitly reviewed native HL/Lighter products, across two different price bases
- * (SOL/XRP/DOGE reviewed 2026-11-09, .scratch/funding-hyperliquid-pairs/evidence/).
+ * (SOL/XRP/DOGE reviewed 2026-11-09, .scratch/funding-hyperliquid-pairs/evidence/), or one
+ * settling in USD (Kraken PF_, on its index) against a USDT/USDC leg.
  */
 export function fundingRateEstimate(short: LiveFundingContract, long: LiveFundingContract): FundingRateEstimate | null {
   const coin = short.underlying?.id;
@@ -23,13 +24,15 @@ export function fundingRateEstimate(short: LiveFundingContract, long: LiveFundin
     if (leg.venue === 'LIGHTER' && leg.contractId === coin && leg.rateBasis?.id === 'linear-index-notional-fraction') {
       return { price: 'index', settlement: 'USDC' };
     }
+    if (leg.venue === 'KRAKEN' && leg.contractId === nativeFundingId('KRAKEN', coin, 'USD')
+      && leg.rateBasis?.id === 'linear-index-notional-fraction') return { price: 'index', settlement: 'USD' };
     if (['BINANCE', 'BYBIT', 'OKX', 'GATE'].includes(leg.venue) && leg.contractId === nativeFundingId(leg.venue, coin, 'USDT')
       && leg.rateBasis?.id === 'linear-mark-notional-fraction') return { price: 'mark', settlement: 'USDT' };
     return null;
   };
   const a = basis(short);
   const b = basis(long);
-  return a && b && a.price !== b.price ? { short: a, long: b } : null;
+  return a && b && (a.price !== b.price || a.settlement !== b.settlement) ? { short: a, long: b } : null;
 }
 
 /** Stablecoin quotes valued at par, as the Opportunities page does: 1 USDC = 1 USDT = 1 USD. */
