@@ -315,4 +315,44 @@ describe('Boros paced reads under fresh=1', () => {
     expect(fills(156)).toBe(1); // closed history did not spend a paced request
     expect(calls.filter((c) => c.includes('settlement-events')).length).toBe(2); // one head read per minute, not per refresh burst
   });
+  it('re-reads only the market whose size moved, so a new fill is visible at once', async () => {
+    const calls: string[] = [];
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(BASE_NOW_SEC * 1000);
+    const bodies = borosBodies(BASE_NOW_SEC);
+    app = makeTestApp({ cache: new TtlCache(), borosFetch: borosStub(bodies, calls) });
+    const sinceSec = BASE_NOW_SEC - 10 * 86400;
+    const fills = (marketId: number): number =>
+      calls.filter((c) => c.includes('position-update-events') && c.includes(`marketId=${marketId}`)).length;
+    const positions = (bodies['/apis/v1/accounts/market-acc-infos-by-root'] as {
+      results: Array<{ positions: Array<{ signedSize: string }> }>;
+    }).results[0]!.positions;
+
+    mockOpenWindowGate(BASE_NOW_SEC);
+    const r1 = (await app.inject({ url: `/api/asset-view/${ADDR}?since=${sinceSec}&fresh=1&rebates=0`, headers: HOST })).json();
+    expect(r1.ok).toBe(true);
+    expect(fills(155)).toBe(1);
+
+    // No size change 5 s later: still cached.
+    vi.setSystemTime((BASE_NOW_SEC + 5) * 1000);
+    mockOpenWindowGate(BASE_NOW_SEC + 5);
+    const r2 = (await app.inject({ url: `/api/asset-view/${ADDR}?since=${sinceSec}&fresh=1&rebates=0`, headers: HOST })).json();
+    expect(r2.ok).toBe(true);
+    expect(fills(155)).toBe(1);
+
+    // A fill lands (size -2 -> -3): that market's fills must be dropped, once.
+    vi.setSystemTime((BASE_NOW_SEC + 10) * 1000);
+    positions[0]!.signedSize = raw(-3);
+    mockOpenWindowGate(BASE_NOW_SEC + 10);
+    const r3 = (await app.inject({ url: `/api/asset-view/${ADDR}?since=${sinceSec}&fresh=1&rebates=0`, headers: HOST })).json();
+    expect(r3.ok).toBe(true);
+    expect(fills(155)).toBe(2);
+
+    // And back to the cached entry: the bust happened once, not every read.
+    vi.setSystemTime((BASE_NOW_SEC + 15) * 1000);
+    mockOpenWindowGate(BASE_NOW_SEC + 15);
+    const r4 = (await app.inject({ url: `/api/asset-view/${ADDR}?since=${sinceSec}&fresh=1&rebates=0`, headers: HOST })).json();
+    expect(r4.ok).toBe(true);
+    expect(fills(155)).toBe(2);
+  });
 });
