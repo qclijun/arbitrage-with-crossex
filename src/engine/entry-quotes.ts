@@ -1,4 +1,5 @@
 /** Quantity-matched entry-depth observations; no venue or ledger mutations. */
+import { cachedHedgeQuote, forgetHedgeQuote } from './entry-quote-refresh';
 import { convertingClipQty, decideBeforeMakerPrices, type DecideCtx } from './decide';
 import { openingQuoteQty } from './entry-spread';
 import { fx, fxStr } from './fx';
@@ -9,12 +10,14 @@ interface EntryQuoteDeps {
   venue: VenuePort;
   clock: Clock;
   evidence?: ObservationContext;
+  /** engine-config.json backgroundEntryQuote (entry-quote-refresh.ts); default off. */
+  backgroundEntryQuote?: boolean;
 }
 
 export async function readEntryPrices(
   deps: EntryQuoteDeps, pair: PairRow, p: Projection,
   sizing: Pick<DecideCtx, 'refB' | 'maxClip'>, fetchRefA: boolean, fetchEntry: boolean,
-): Promise<Pick<DecideCtx, 'refA' | 'entryQuoteA' | 'entryQuoteB'> & { entryQuoteQty: string }> {
+): Promise<Pick<DecideCtx, 'refA' | 'entryQuoteA' | 'entryQuoteB'> & { entryQuoteQty: string; entryQuoteAgeMs?: number }> {
   // Entry-depth IO must never delay an existing hedge or a risk-reducing cancel.
   const skipEntry = fetchEntry && decideBeforeMakerPrices(pair, p, deps.clock.now(), {
     touchA: null, bestA: null, bookOutageObservedAt: null, refA: '0', ...sizing,
@@ -25,14 +28,18 @@ export async function readEntryPrices(
   const clip = pair.mode === 'CONVERTING' ? convertingClipQty(pair, p, refA, sizing.maxClip) : null;
   const entryQuoteQty = pair.mode === 'CONVERTING' ? (clip === null ? '0' : fxStr(clip)) : openingQuoteQty(pair, p);
   const read = fetchEntry && !skipEntry && fx(entryQuoteQty) > 0n;
-  const quote = (leg: 'A' | 'B') => {
+  const quote = (leg: 'A' | 'B', fresh?: boolean) => {
     const spec = leg === 'A' ? pair.a : pair.b!;
     return observeCall(deps.evidence, 'takerQuote', { leg, contract: spec.contract },
-      () => deps.venue.takerQuote(spec.contract, spec.side, entryQuoteQty, deps.evidence));
+      () => deps.venue.takerQuote(spec.contract, spec.side, entryQuoteQty, deps.evidence, fresh));
   };
-  return {
-    refA, entryQuoteQty,
-    entryQuoteA: read && pair.mode === 'CONVERTING' ? await quote('A') : null,
-    entryQuoteB: read ? await quote('B') : null,
-  };
+  const entryQuoteA = read && pair.mode === 'CONVERTING' ? await quote('A') : null;
+  if (!deps.backgroundEntryQuote) return { refA, entryQuoteQty, entryQuoteA, entryQuoteB: read ? await quote('B') : null };
+  if (!read) {
+    forgetHedgeQuote(deps.venue, pair.id);
+    return { refA, entryQuoteQty, entryQuoteA, entryQuoteB: null };
+  }
+  // A timer-fired refresh is observed under the last tick that read the quote.
+  const { quote: entryQuoteB, ageMs } = await cachedHedgeQuote(deps.venue, deps.clock, pair, entryQuoteQty, () => quote('B', true));
+  return { refA, entryQuoteQty, entryQuoteA, entryQuoteB, entryQuoteAgeMs: ageMs };
 }

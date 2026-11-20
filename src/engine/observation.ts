@@ -47,6 +47,8 @@ export interface ObservationFields {
   sourceState?: string;
   /** tick-start: engine-config.json makerFastPoll was on, so request-rate effects can be attributed. */
   makerFastPoll?: boolean;
+  /** decision: age (ms since receipt) of the background-refreshed entry-floor hedge quote. */
+  entryQuoteAgeMs?: number;
 }
 export interface ObservationContext { observer: EngineObservation; tick: number; deal: string; dealTag?: string }
 interface PendingRecord {
@@ -62,7 +64,7 @@ const stages = new Set(['tick-start', 'tick-end', 'fill-confirmed', 'registered'
 const fieldKeys = ['client', 'order', 'fill', 'cacheKey', 'reason', 'contract',
   'quantity', 'cumulative', 'aFilled', 'bFilled', 'aReserved', 'bReserved', 'unreserved', 'price', 'entryQuoteB', 'entrySpreadBp', 'restingSpreadBp', 'actualUnhedged', 'waitState', 'waitMs',
   'leg', 'outcome', 'operation', 'mode', 'policy', 'action', 'errorCategory',
-  'cacheHit', 'cacheWrittenUtcMs', 'receivedUtcMs', 'cacheResidenceMs', 'startedMonoMs', 'httpStatus', 'sourceTime', 'sourceState', 'makerFastPoll'] as const;
+  'cacheHit', 'cacheWrittenUtcMs', 'receivedUtcMs', 'cacheResidenceMs', 'startedMonoMs', 'httpStatus', 'sourceTime', 'sourceState', 'makerFastPoll', 'entryQuoteAgeMs'] as const;
 
 const reasonCodes: ReadonlyArray<readonly [string, string]> = [
   ['frozen: order in doubt', 'order-in-doubt'], ['frozen: unclassifiable venue status', 'quarantined-status'],

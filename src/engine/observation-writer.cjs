@@ -39,7 +39,7 @@ function encode(entry, stats) {
   if (fields.contract && /^[A-Z0-9_]{1,120}$/.test(fields.contract)) {
     row.market = fields.contract; row.venue = fields.contract.split('_')[0];
   }
-  for (const key of ['cacheHit', 'cacheWrittenUtcMs', 'receivedUtcMs', 'cacheResidenceMs', 'startedMonoMs', 'httpStatus', 'waitMs', 'makerFastPoll']) {
+  for (const key of ['cacheHit', 'cacheWrittenUtcMs', 'receivedUtcMs', 'cacheResidenceMs', 'startedMonoMs', 'httpStatus', 'waitMs', 'makerFastPoll', 'entryQuoteAgeMs']) {
     if (key === 'waitMs' && fields[key] === null) row[key] = null;
     else if (typeof fields[key] === 'boolean' || typeof fields[key] === 'number' && Number.isFinite(fields[key])) row[key] = fields[key];
   }

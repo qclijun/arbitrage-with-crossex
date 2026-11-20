@@ -36,6 +36,8 @@ export interface LoopDeps {
   skipUnrelatedMakerWait?: boolean;
   /** engine-config.json hedgeNotionalLowerBound (hedge-lower-bound.ts); default off. */
   hedgeNotionalLowerBound?: boolean;
+  /** engine-config.json backgroundEntryQuote (entry-quote-refresh.ts); default off. */
+  backgroundEntryQuote?: boolean;
   /** engine-config.json makerFastPoll (maker-fast-poll.ts; config default true); off when unset, e.g. in tests. */
   makerFastPoll?: boolean;
   /** Idle gap while a maker is OPEN (engine-config.json makerFastPollMs); FAST_TICK_MS when unset. */
@@ -755,7 +757,7 @@ async function tickPairCore(deps: LoopDeps, pairId: string): Promise<Action> {
   const touchA = fetchTouch ? await observeCall(deps.evidence, 'touch', { leg: 'A', contract: pair.a.contract }, () => deps.venue.touch(pair.a.contract, pair.a.side, pair.a.tick, deps.evidence)) : null;
   const bestA = fetchBest ? await observeCall(deps.evidence, 'bestQuote', { leg: 'A', contract: pair.a.contract }, () => deps.venue.bestQuote(pair.a.contract, pair.a.side, pair.a.tick, deps.evidence)) : null;
   const refB = needRefB ? (knownRefB === undefined ? await readRefB() : knownRefB) : '0';
-  const { entryQuoteQty, ...entryPrices } = await readEntryPrices(deps, pair, proj, {
+  const { entryQuoteQty, entryQuoteAgeMs, ...entryPrices } = await readEntryPrices(deps, pair, proj, {
     refB,
     maxClip: pair.maxClip ?? tuning(deps).MAX_CLIP,
   }, fetchRefA, needEntryQuote && !skipMaker);
@@ -825,7 +827,7 @@ async function tickPairCore(deps: LoopDeps, pairId: string): Promise<Action> {
   recordObservation(deps.evidence, 'decision', { action: action.type, reason: 'reason' in action ? action.reason : action.type,
     operation: proj.anyPending ? 'pending' : proj.anyQuarantined ? 'quarantine' : needRefB && ctx.refB === null
       ? 'hedge-price-unavailable' : boundB !== null ? 'hedge-min-notional-lower-bound' : needBest && ctx.bestA === null ? 'maker-price-unavailable' : 'decide',
-    entryQuoteB: ctx.entryQuoteB ?? undefined, entrySpreadBp: entrySpread ?? undefined,
+    entryQuoteB: ctx.entryQuoteB ?? undefined, entryQuoteAgeMs, entrySpreadBp: entrySpread ?? undefined,
     restingSpreadBp: entrySpreadBp(pair.a.side, resting, ctx.entryQuoteB) ?? undefined });
   // ---- ACT (≤ 1 wire mutation) ----
   await perform(deps, pair, action);

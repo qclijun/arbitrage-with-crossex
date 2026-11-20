@@ -26,4 +26,12 @@ describe('quantity depth taker quote', () => {
     const venue = gateVenue(() => ({}) as Clients);
     expect(await venue.takerQuote('BINANCE_FUTURE_ETH_USDT', 'BUY', '0.00000002')).toBe('102');
   });
+  it('a fresh read bypasses the 1 s price memo and refills it', async () => {
+    const venue = gateVenue(() => ({}) as Clients);
+    vi.mocked(fetchVenueBook).mockResolvedValueOnce({ bids: [[99, 1]], asks: [[101, 1]], ts: 0 });
+    expect(await venue.takerQuote('BINANCE_FUTURE_ETH_USDT', 'BUY', '1')).toBe('101');
+    vi.mocked(fetchVenueBook).mockResolvedValueOnce({ bids: [[99, 1]], asks: [[105, 1]], ts: 0 });
+    expect(await venue.takerQuote('BINANCE_FUTURE_ETH_USDT', 'BUY', '1', undefined, true)).toBe('105');
+    expect(await venue.takerQuote('BINANCE_FUTURE_ETH_USDT', 'BUY', '1')).toBe('105');
+  });
 });
