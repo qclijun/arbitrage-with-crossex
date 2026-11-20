@@ -112,8 +112,8 @@ export function gateVenue(getClients: () => Clients,
   // fresh enough for sizing/pegging while making back-to-back ticks cheap.
   const PRICE_TTL_MS = 1_000;
   const priceCache = new Map<string, { at: number; receivedAt: number; storedMono: number; value: string | null }>();
-  const cachedPrice = async (key: string, contract: string, fetch: () => Promise<string | null>, evidence?: ObservationContext): Promise<string | null> => {
-    const hit = priceCache.get(key);
+  const cachedPrice = async (key: string, contract: string, fetch: () => Promise<string | null>, evidence?: ObservationContext, fresh = false): Promise<string | null> => {
+    const hit = fresh ? undefined : priceCache.get(key);
     const nowMs = Date.now();
     if (hit && nowMs - hit.at < PRICE_TTL_MS) {
       recordObservation(evidence, 'cache', { contract, cacheKey: key, cacheHit: true, cacheWrittenUtcMs: hit.receivedAt,
@@ -315,7 +315,7 @@ export function gateVenue(getClients: () => Clients,
       }, evidence);
     },
 
-    async takerQuote(contract: string, side: Side, qty: string, evidence?: ObservationContext): Promise<string | null> {
+    async takerQuote(contract: string, side: Side, qty: string, evidence?: ObservationContext, fresh = false): Promise<string | null> {
       return cachedPrice(`depth:${contract}:${side}:${qty}`, contract, async () => {
         try {
           const { exchange, base, quote } = parseSymbol(contract);
@@ -324,7 +324,7 @@ export function gateVenue(getClients: () => Clients,
         } catch {
           return null;
         }
-      }, evidence);
+      }, evidence, fresh);
     },
 
     async refPrice(contract: string, requireQuotableBook = false, evidence?: ObservationContext): Promise<string | null> {

@@ -16,6 +16,7 @@ const DEFAULTS = {
   makerFastPollMs: 150,
   hedgeNotionalLowerBound: false,
   skipUnrelatedMakerWait: false,
+  backgroundEntryQuote: false,
 };
 
 function envWith(content?: string): string {
@@ -33,9 +34,9 @@ describe('readEngineConfig', () => {
   });
 
   it('valid file -> every key honored, no warnings', () => {
-    const file = '{"signedPool":{"enabled":true,"maxConnections":16},"makerFastPoll":false,"hedgeNotionalLowerBound":true,"skipUnrelatedMakerWait":true}';
+    const file = '{"signedPool":{"enabled":true,"maxConnections":16},"makerFastPoll":false,"hedgeNotionalLowerBound":true,"skipUnrelatedMakerWait":true,"backgroundEntryQuote":true}';
     expect(readEngineConfig(envWith(file))).toEqual({
-      config: { ...DEFAULTS, signedPool: { enabled: true, maxConnections: 16 }, makerFastPoll: false, hedgeNotionalLowerBound: true, skipUnrelatedMakerWait: true },
+      config: { ...DEFAULTS, signedPool: { enabled: true, maxConnections: 16 }, makerFastPoll: false, hedgeNotionalLowerBound: true, skipUnrelatedMakerWait: true, backgroundEntryQuote: true },
       warnings: [],
     });
   });
@@ -61,6 +62,7 @@ describe('readEngineConfig', () => {
     ['makerFastPoll', { makerFastPoll: 'false' }, /makerFastPoll/],
     ['hedgeNotionalLowerBound', { hedgeNotionalLowerBound: 1 }, /hedgeNotionalLowerBound/],
     ['skipUnrelatedMakerWait', { skipUnrelatedMakerWait: 'true' }, /skipUnrelatedMakerWait/],
+    ['backgroundEntryQuote', { backgroundEntryQuote: 1 }, /backgroundEntryQuote/],
     ['makerFastPollMs below 150', { makerFastPollMs: 100 }, /makerFastPollMs/],
     ['makerFastPollMs above 1000', { makerFastPollMs: 1001 }, /makerFastPollMs/],
     ['makerFastPollMs fractional', { makerFastPollMs: 300.5 }, /makerFastPollMs/],

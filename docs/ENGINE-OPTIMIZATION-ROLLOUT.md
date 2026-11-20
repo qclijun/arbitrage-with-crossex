@@ -82,6 +82,9 @@ window 的 safety/resources/queue/noNewErrors/confoundsCleared 审计仍全部�
 `hedgeNotionalLowerBound` 与 `skipUnrelatedMakerWait`（均默认 `false`）分别开启
 [对冲最小名义下界](../src/engine/hedge-lower-bound.ts)与[对冲依赖等待优化](HEDGE-DEPENDENCY.md)；
 回退为改回 `false` 并重启。两项与签名连接池同受上述门禁约束，入口存在不代表可以启用。
+`backgroundEntryQuote`（默认 `false`）把开仓下限的对冲腿深度报价改为[后台刷新](../src/engine/entry-quote-refresh.ts)：
+报价自收到起 500 ms 由定时器在后台重读（跳过 1 秒价格缓存；仅当期间有 tick 读过才续期），满 1 秒即不再使用、本轮同步等待；
+决策观测的 `entryQuoteAgeMs` 记录所用报价的年龄。回退为改回 `false` 并重启。
 
 ## 独立回退
 
