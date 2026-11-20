@@ -39,3 +39,4 @@ Why: in 1.7.5 a held Boros single that covered only part of a perp unit turned t
 - 创建、读取或更新工单与规格：[issue tracker](docs/agents/issue-tracker.md)。
 - 分诊工单：[triage labels](docs/agents/triage-labels.md)。
 - 探索领域术语或架构决策：[domain docs](docs/agents/domain.md)。
+- 创建或修改 skill、`AGENTS.md`，或写被指针引用的文档：读 `writing-for-agents`（skill 格式另读其 `SKILL-MECHANICS.md`），结构参照 `.agents/skills/check-risk`。

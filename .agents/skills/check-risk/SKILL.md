@@ -81,6 +81,8 @@ yarn -s attribute:carry --hours 24 --json            # 单窗口 + 结构化（�
 - `TRANSFER_IN/OUT` 是本金移动，脚本已排除，报数时不要算成收益。
 - 退出码 0 正常、2 存在覆盖缺口（看输出里的 ⚠）、1 查询失败；同样不接管道，末尾加 `; echo EXIT=$?`。
 
+Gate 读取整体失败时（`403 … Request IP not in whitelist`），`attribute:carry` 也跑不通：持仓、成交、账户流水全不可读，风险页 `gate.*`、`hedge.*` 全 UNKNOWN，`risk_report.py` 退出码 2。此时改为用公开已结算资金费逐腿重建（`.agents/skills/review-two-leg-carry`），并在结论里标「未核实当前持仓」；借款利息只有 `data/interest.json` 的账户级累计，不可分摊到单笔。
+
 不要用单日 Boros 结算给成本定性：它在正负之间切换，必须并列多窗口。折权益年化与折名义年化相差一个杠杆倍数，报数时指明用的是哪个。
 
 范围是查询和报告；交易、转账、授权、测试通知及服务操作需要用户另行提出。
