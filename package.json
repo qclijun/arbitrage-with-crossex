@@ -19,6 +19,7 @@
     "dev": "concurrently -n server,web -c blue,magenta \"tsx watch src/server/index.ts\" \"yarn --cwd web dev\"",
     "start": "yarn --cwd web build && ENGINE_OBSERVATION=1 tsx src/server/index.ts",
     "stop": "bash scripts/stop.sh",
+    "restart": "yarn stop && yarn start",
     "check:size": "node scripts/check-file-size.mjs --staged",
     "check:size:all": "node scripts/check-file-size.mjs --all",
     "attribute:carry": "tsx scripts/attribute_carry.ts",
