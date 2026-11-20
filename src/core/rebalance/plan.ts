@@ -76,7 +76,7 @@ const NO_CASH_REASON = 'Not enough cash for an 11 USDC round.';
 const USDT_SHORT_REASON = 'A Convert between Hyperliquid and Lighter needs USDT · CrossEx cash of -1 or more.';
 const underMinimumReason = (minimum: number): string => `The move is under the ${minimum} USDC minimum.`;
 
-export type GateAccount = 'SPOT' | 'CROSSEX' | 'CROSSEX_GATE' | 'CROSSEX_HYPERLIQUID' | 'CROSSEX_LIGHTER';
+export type GateAccount = 'SPOT' | 'CROSSEX' | 'CROSSEX_GATE' | 'CROSSEX_HYPERLIQUID' | 'CROSSEX_LIGHTER' | 'CROSSEX_DERIBIT';
 export type TransferCoin = 'USDT' | 'USDC';
 export type RouteName = 'mix' | 'loop' | 'convert';
 
@@ -249,7 +249,7 @@ export interface TransferPath {
   max: number | null;
   min: number;
   feeUsd: number;
-  seconds: number;
+  seconds: number | null;
 }
 
 type PathRule = Omit<TransferPath, 'max'>;
@@ -277,6 +277,8 @@ const PATHS: PathRule[] = [
   },
   { coin: 'USDC', from: 'SPOT', to: 'CROSSEX_LIGHTER', min: HYPERLIQUID_MIN_USDC, feeUsd: LIGHTER_DEPOSIT_FEE_USD, seconds: 230 },
   { coin: 'USDC', from: 'CROSSEX_LIGHTER', to: 'SPOT', min: HYPERLIQUID_MIN_USDC, feeUsd: 0, seconds: 180 },
+  { coin: 'USDC', from: 'SPOT', to: 'CROSSEX_DERIBIT', min: HYPERLIQUID_MIN_USDC, feeUsd: 0, seconds: null },
+  { coin: 'USDC', from: 'CROSSEX_DERIBIT', to: 'SPOT', min: HYPERLIQUID_MIN_USDC, feeUsd: 0, seconds: null },
 ];
 
 const CROSSEX_VENUE: Record<Exclude<GateAccount, 'SPOT'>, string> = {
@@ -284,9 +286,10 @@ const CROSSEX_VENUE: Record<Exclude<GateAccount, 'SPOT'>, string> = {
   CROSSEX_GATE: GATE_WALLET.venue,
   CROSSEX_HYPERLIQUID: USDC_WALLET.venue,
   CROSSEX_LIGHTER: LIGHTER_WALLET.venue,
+  CROSSEX_DERIBIT: 'DERIBIT',
 };
 
-const VENUE_WALLETS: readonly GateAccount[] = ['CROSSEX_HYPERLIQUID', 'CROSSEX_LIGHTER'];
+const VENUE_WALLETS: readonly GateAccount[] = ['CROSSEX_HYPERLIQUID', 'CROSSEX_LIGHTER', 'CROSSEX_DERIBIT'];
 
 function num(s: string | undefined): number {
   const n = Number(s);

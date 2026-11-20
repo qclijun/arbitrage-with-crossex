@@ -260,6 +260,7 @@ describe('GET /api/transfer', () => {
       null,
       null,
       null,
+      null,
     ]);
   });
 
@@ -679,6 +680,27 @@ describe('POST /api/transfer refusals', () => {
 });
 
 describe('POST /api/transfer sends', () => {
+  it('sends USDC from Gate spot to Deribit', async () => {
+    const t = boot({ sleep: noWait });
+    mockReads({
+      spot: {
+        body: [
+          { currency: 'USDT', available: '318.42', locked: '0' },
+          { currency: 'USDC', available: '25', locked: '0' },
+        ],
+      },
+    });
+    const sent = mockSend();
+    mockRows('SUCCESS', { actual_receive: '12' });
+
+    const res = await t.post({ coin: 'USDC', from: 'SPOT', to: 'CROSSEX_DERIBIT', amount: '12' });
+
+    expect(res.statusCode).toBe(202);
+    await waitFor(() => t.transfers.read()?.status === 'done', 'the transfer end');
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ coin: 'USDC', amount: '12', from: 'SPOT', to: 'CROSSEX_DERIBIT' });
+  });
+
   it('sends one tagged transfer', async () => {
     const t = boot({ sleep: noWait });
     mockReads();
