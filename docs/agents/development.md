@@ -39,11 +39,12 @@ suite on every edit:
    yarn vitest run --project unit -t "never over-hedges"
    ```
    Run `yarn --cwd web typecheck && yarn test:web -- <file>` (or `-t "<pattern>"`) only when `web/` or shared API types consumed by `web/` change.
-2. **Tier 2 — Subsystem pre-commit (~10 s):** run `yarn verify:fast` plus the subsystem's test glob (e.g. `yarn vitest run tests/unit/funding* tests/server/funding*`). For Python tools under `scripts/`, run the relevant unittest suite:
+2. **Tier 2 — Subsystem pre-commit (~10 s):** run `yarn verify:fast` plus the subsystem's test glob (e.g. `yarn vitest run tests/unit/funding* tests/server/funding*`). For Python tools under `scripts/` and `.agents/skills/*/`, run the relevant unittest suite:
    ```bash
    python3 -m unittest discover -s tests/monitor -v      # risk monitor
    python3 -m unittest discover -s tests/screening -v    # opportunity screening
    python3 -m unittest discover -s tests/latency -v      # engine latency/exposure report
+   python3 -m unittest discover -s tests/skills -v       # read-only skill-side tools
    ```
 3. **Tier 3 — Full verification (cross-cutting / release):** run `yarn verify` and `yarn --cwd web build` when changing shared infrastructure/contracts across backend and UI, or before a release/PR merge.
 
