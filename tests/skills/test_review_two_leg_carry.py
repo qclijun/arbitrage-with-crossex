@@ -1,0 +1,138 @@
+"""Offline checks for the two-leg carry collector's unit, sign and window rules.
+
+Every case here is a bug this tool already had or a rule its numbers depend on:
+Lighter's percent-per-hour, the short-receives/long-pays sign, the hour
+boundaries Lighter refuses to page outside of, and the gap detection that turns
+a missing settlement into a coverage gap instead of a zero. No network, no
+terminal, no account.
+"""
+import importlib.util
+from pathlib import Path
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+SPEC = importlib.util.spec_from_file_location(
+    'review_two_leg_carry', ROOT / '.agents/skills/review-two-leg-carry/collect.py')
+collect = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(collect)
+
+HOUR = 3_600_000
+OPEN = 1_794_999_600_000  # hour-aligned, like a real settlement stamp
+
+
+class LighterRateTest(unittest.TestCase):
+    def test_percent_per_hour_becomes_a_fraction(self):
+        # 0.0004 percent per hour is 4e-6, not 4e-4: the tool's first version
+        # read it as a fraction and inflated Lighter funding 100x.
+        self.assertAlmostEqual(collect.lighter_rate('0.0004', 'long'), 4e-6, places=12)
+        self.assertAlmostEqual(collect.lighter_rate('0.06', 'long'), 6e-4, places=12)
+
+    def test_short_direction_pays(self):
+        self.assertAlmostEqual(collect.lighter_rate('0.0004', 'short'), -4e-6, places=12)
+        self.assertEqual(collect.lighter_rate('0.0000', 'short'), 0.0)
+
+    def test_missing_rate_is_zero_not_an_error(self):
+        self.assertEqual(collect.lighter_rate(None, 'long'), 0.0)
+
+
+class FundingSignTest(unittest.TestCase):
+    def test_short_receives_a_positive_rate(self):
+        self.assertAlmostEqual(collect.funding_cash('sell', 2.0, 100.0, 0.0001), 0.02)
+
+    def test_long_pays_a_positive_rate(self):
+        self.assertAlmostEqual(collect.funding_cash('buy', 2.0, 100.0, 0.0001), -0.02)
+
+    def test_a_negative_rate_flips_both_sides(self):
+        self.assertAlmostEqual(collect.funding_cash('sell', 2.0, 100.0, -0.0001), -0.02)
+        self.assertAlmostEqual(collect.funding_cash('buy', 2.0, 100.0, -0.0001), 0.02)
+
+
+class LighterPageTest(unittest.TestCase):
+    def test_both_bounds_land_on_whole_hours(self):
+        start, end = collect.lighter_page(OPEN + 17 * 60_000, OPEN + 3 * HOUR + 17 * 60_000)
+        self.assertEqual(end, collect.hour_floor(OPEN + 3 * HOUR + 17 * 60_000))
+        self.assertEqual(start % HOUR, 0)
+        self.assertLessEqual(start, OPEN + 17 * 60_000)
+
+    def test_a_page_starts_at_or_before_the_position_and_caps_at_30_days(self):
+        start, end = collect.lighter_page(OPEN, OPEN + 90 * 24 * HOUR)
+        self.assertEqual(end - start, 30 * 24 * HOUR)
+        start, _ = collect.lighter_page(OPEN + 5 * HOUR, OPEN + 6 * HOUR)
+        self.assertEqual(start, OPEN + 5 * HOUR)
+
+
+class GapTest(unittest.TestCase):
+    def test_a_missed_hour_is_detected(self):
+        rows = [(OPEN + HOUR * i, 0.0, None) for i in (0, 1, 2, 4)]
+        self.assertEqual(collect.cadence_gap(rows), 2.0)
+
+    def test_eight_hour_cadence_is_normalised_to_its_own_step(self):
+        rows = [(OPEN + 8 * HOUR * i, 0.0, None) for i in range(3)]
+        rows.append((OPEN + 8 * HOUR * 4, 0.0, None))
+        self.assertEqual(collect.cadence_gap(rows), 2.0)
+
+    def test_a_single_settlement_has_no_cadence(self):
+        self.assertIsNone(collect.cadence_gap([(OPEN, 0.0, None)]))
+
+
+class PriceAndSpreadTest(unittest.TestCase):
+    def test_price_falls_back_to_the_previous_hour(self):
+        series = {OPEN: 100.0, OPEN + HOUR: 101.0}
+        self.assertEqual(collect.price_at(series, OPEN + HOUR + 59 * 60_000), 101.0)
+
+    def test_price_beyond_the_lookback_is_a_gap(self):
+        with self.assertRaises(collect.Gap):
+            collect.price_at({OPEN: 100.0}, OPEN + 6 * HOUR)
+
+    def test_spread_apr_annualises_the_settled_rates(self):
+        short = [(OPEN + HOUR * i, 0.0001, None) for i in range(3)]
+        long = [(OPEN + HOUR * i, 0.0, None) for i in range(3)]
+        self.assertAlmostEqual(collect.spread_apr(short, long, 24, OPEN + 4 * HOUR), 10.95, places=6)
+
+    def test_spread_apr_is_negative_when_the_long_leg_yields_more(self):
+        short = [(OPEN + HOUR * i, 0.0, None) for i in range(3)]
+        long = [(OPEN + HOUR * i, 0.0001, None) for i in range(3)]
+        self.assertAlmostEqual(collect.spread_apr(short, long, 24, OPEN + 4 * HOUR), -10.95, places=6)
+
+
+class PendingTest(unittest.TestCase):
+    def test_a_position_younger_than_one_hour_is_pending(self):
+        self.assertTrue(collect.is_pending(OPEN + 45 * 60_000, OPEN + HOUR))
+
+    def test_a_position_older_than_one_hour_is_a_gap_not_pending(self):
+        # Deliberately noisy for 8 h venues: an empty read past the first hour is
+        # reported as a gap rather than hidden behind "nothing settled yet".
+        self.assertFalse(collect.is_pending(OPEN, OPEN + HOUR + 1))
+        self.assertFalse(collect.is_pending(OPEN, OPEN + 8 * HOUR))
+
+
+class EntrySpreadTest(unittest.TestCase):
+    def test_short_leg_on_a_sells_above_the_bought_b_leg(self):
+        sides = {'A': {'side': 'SELL'}, 'B': {'side': 'BUY'}}
+        self.assertAlmostEqual(collect.entry_spread({'A': 100.0, 'B': 99.9}, sides, 4.0), 0.4)
+
+    def test_a_buying_leg_a_gives_the_same_positive_spread(self):
+        sides = {'A': {'side': 'BUY'}, 'B': {'side': 'SELL'}}
+        self.assertAlmostEqual(collect.entry_spread({'A': 99.9, 'B': 100.0}, sides, 4.0), 0.4)
+
+    def test_an_unfavourable_entry_is_negative_whichever_leg_is_a(self):
+        sides = {'A': {'side': 'BUY'}, 'B': {'side': 'SELL'}}
+        self.assertAlmostEqual(collect.entry_spread({'A': 100.1, 'B': 100.0}, sides, 4.0), -0.4)
+
+    def test_a_part_filled_leg_has_no_spread(self):
+        sides = {'A': {'side': 'SELL'}, 'B': {'side': 'BUY'}}
+        self.assertIsNone(collect.entry_spread({'A': 100.0, 'B': None}, sides, 4.0))
+
+
+class ContractNameTest(unittest.TestCase):
+    def test_venue_and_base_come_from_the_contract(self):
+        self.assertEqual(collect.leg_venue('HYPERLIQUID_FUTURE_ETH_USDC'), 'HYPERLIQUID')
+        self.assertEqual(collect.base_coin('HYPERLIQUID_FUTURE_ETH_USDC'), 'ETH')
+        self.assertEqual(collect.base_coin('LIGHTER_FUTURE_DOGE_USDC'), 'DOGE')
+
+    def test_a_short_contract_has_no_base(self):
+        self.assertIsNone(collect.base_coin('ETH'))
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -155,8 +155,12 @@ def price_series(coin, since_ms, now_ms):
     return out
 
 
+def hour_floor(ts):
+    return ts - (ts % HOUR_MS)
+
+
 def price_at(series, ts):
-    key = ts - (ts % HOUR_MS)
+    key = hour_floor(ts)
     for _ in range(4):
         if key in series:
             return series[key]
@@ -177,6 +181,43 @@ def rates_public(http, venue, coin, since, now):
 _LIGHTER = {}
 
 
+def lighter_rate(raw, direction):
+    """Lighter writes an unsigned percent per hour; `direction: short` means
+    shorts pay, so the signed hourly fraction is negative."""
+    value = float(raw or 0) / 100
+    return -value if direction == 'short' else value
+
+
+def lighter_page(since_ms, end_ms):
+    """Whole-hour (start, end) in milliseconds. Lighter refuses a range that is
+    not on hour boundaries, and caps a page at 30 days."""
+    end = hour_floor(end_ms)
+    return max(hour_floor(since_ms), end - 30 * DAY_MS), end
+
+
+def funding_cash(side, qty, price, rate):
+    """A short leg receives a positive rate; a long leg pays it."""
+    return (1 if side == 'sell' else -1) * qty * price * rate
+
+
+def entry_spread(fills, sides, qty):
+    """Positive when the short leg sold above the long leg bought. Leg A may be
+    either side, so the roles are read from the pair, never assumed."""
+    if fills.get('A') is None or fills.get('B') is None:
+        return None
+    short, long = ((fills['A'], fills['B']) if sides['A']['side'] == 'SELL'
+                   else (fills['B'], fills['A']))
+    return (short - long) * qty
+
+
+def is_pending(since, now):
+    """True while the position is younger than the shortest settlement interval
+    any venue uses, so nothing can have settled yet and an empty read is not a
+    gap. Past one hour an empty read is a gap even for an 8 h venue: a false gap
+    costs one extra look, while a false pending hides a dead source."""
+    return since > now - HOUR_MS
+
+
 def rates_lighter(coin, since, now):
     if 'books' not in _LIGHTER:  # one market list per process
         _LIGHTER['books'] = get_json('https://mainnet.zklighter.elliot.ai/api/v1/orderBooks')
@@ -184,25 +225,21 @@ def rates_lighter(coin, since, now):
                    if b.get('symbol') == coin and b.get('market_type') == 'perp'), None)
     if market is None:
         raise Gap(f'LIGHTER: no perp market for {coin}')
-    rows, end = {}, now // 1000
-    # Lighter rejects a range that is not on whole hours, the same way the
-    # history collector aligns its own windows.
-    end -= end % 3600
-    while end * 1000 > since:
-        start = max(since // 1000 - since // 1000 % 3600, end - 30 * 86400)
+    rows, end = {}, hour_floor(now)
+    while end > since:
+        start, end = lighter_page(since, end)
         query = urllib.parse.urlencode({'market_id': market['market_id'], 'resolution': '1h',
-                                        'start_timestamp': start, 'end_timestamp': end, 'count_back': 0})
+                                        'start_timestamp': start // 1000,
+                                        'end_timestamp': end // 1000, 'count_back': 0})
         data = get_json(f'https://mainnet.zklighter.elliot.ai/api/v1/fundings?{query}')
         if data.get('code') != 200 or data.get('resolution') != '1h':
             raise Gap(f'LIGHTER fundings: {data.get("message")}')
         batch = data.get('fundings') or []
         for row in batch:
-            # Unsigned percent per hour; `direction: short` means shorts pay.
-            value = float(row['rate']) / 100 if row.get('rate') else 0.0
-            rows[int(row['timestamp']) * 1000] = -value if row.get('direction') == 'short' else value
+            rows[int(row['timestamp']) * 1000] = lighter_rate(row.get('rate'), row.get('direction'))
         if not batch:
             break
-        end = min(end, min(int(r['timestamp']) for r in batch))
+        end = min(int(r['timestamp']) for r in batch) * 1000
     if not rows:
         raise Gap('LIGHTER: no funding rows')
     return [(t, r, None) for t, r in sorted(rows.items()) if t >= since]
@@ -291,15 +328,12 @@ def review(deal, http, series, now):
                'entry_fee': qty * entry * float(fee_rate) if entry and fee_rate else None}
         try:
             rows = rates(http, venue, coin, since, now)
-            sign = 1 if side == 'sell' else -1
-            flows = [(ts, sign * qty * (own or price_at(series, ts)) * rate) for ts, rate, own in rows]
+            flows = [(ts, funding_cash(side, qty, own or price_at(series, ts), rate)) for ts, rate, own in rows]
             out.update({'settlements': len(rows), 'first': utc(rows[0][0]), 'last': utc(rows[-1][0]),
                         'max_gap_steps': cadence_gap(rows), 'funding': sum(f for _, f in flows),
                         'rows': rows, 'cashflows': flows})
         except Gap as exc:
-            # A deal younger than one settlement has nothing to report yet: that
-            # is not a coverage gap, and later reviews will fill it in.
-            if since > now - 2 * HOUR_MS:
+            if is_pending(since, now):
                 out.update({'settlements': 0, 'funding': 0.0, 'cashflows': [],
                             'pending': f'{venue}: no settlement yet ({exc})'})
             else:
@@ -331,10 +365,7 @@ def review(deal, http, series, now):
             key = utc(ts)[:10]
             daily[key] = daily.get(key, 0.0) + amount
 
-    spread = None
-    if fills['A'] is not None and fills['B'] is not None:
-        short_fill, long_fill = (fills['A'], fills['B']) if sides['A']['side'] == 'SELL' else (fills['B'], fills['A'])
-        spread = (short_fill - long_fill) * qty
+    spread = entry_spread(fills, sides, qty)
 
     return {
         'deal': pair['id'], 'coin': coin, 'opened': utc(since), 'days': days,
