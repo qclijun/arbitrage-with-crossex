@@ -75,6 +75,7 @@ function snapshotOf(o: {
   reason?: unknown;
   executedQty?: unknown;
   executedAvgPrice?: unknown;
+  executedAmount?: unknown;
   updateTime?: unknown;
 }): OrderSnapshot {
   const updateTime = Number(o.updateTime);
@@ -83,8 +84,10 @@ function snapshotOf(o: {
     rawStatus: String(o.state ?? ''),
     cumQty: String(o.executedQty ?? '0') || '0',
     // executed_avg_price is '0'/'' until a fill; numToDec caps it to an
-    // fx-safe plain decimal (no exponent, ≤12 dp) or null → '0'.
-    avgFillPrice: numToDec(o.executedAvgPrice) ?? '0',
+    // fx-safe plain decimal (no exponent, ≤12 dp) or null → '0'. Deribit's
+    // executedAvgPrice is cut to the tick (2026-11-20 DOGE: 0.05801 for a
+    // 0.0580194 VWAP), so amount/qty wins when both are positive.
+    avgFillPrice: numToDec(Number(o.executedAmount) / Number(o.executedQty)) ?? numToDec(o.executedAvgPrice) ?? '0',
     reason: String(o.reason ?? ''),
     ...(updateTime > 0 ? { updateTime } : {}),
   };
