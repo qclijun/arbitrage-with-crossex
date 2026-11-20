@@ -18,9 +18,10 @@ const WALLET: Record<CrossexWallet, { coin: TransferCoin; venue: string }> = {
   CROSSEX_GATE: { coin: 'USDC', venue: 'GATE' },
   CROSSEX_HYPERLIQUID: { coin: 'USDC', venue: 'HYPERLIQUID' },
   CROSSEX_LIGHTER: { coin: 'USDC', venue: 'LIGHTER' },
+  CROSSEX_DERIBIT: { coin: 'USDC', venue: 'DERIBIT' },
 };
 
-const WALLET_ORDER: CrossexWallet[] = ['CROSSEX', 'CROSSEX_GATE', 'CROSSEX_HYPERLIQUID', 'CROSSEX_LIGHTER'];
+const WALLET_ORDER: CrossexWallet[] = ['CROSSEX', 'CROSSEX_GATE', 'CROSSEX_HYPERLIQUID', 'CROSSEX_LIGHTER', 'CROSSEX_DERIBIT'];
 
 export function coinOf(wallet: CrossexWallet): TransferCoin {
   return WALLET[wallet].coin;
@@ -134,7 +135,11 @@ export function TransferFacts({
       label: <Term label={t('common.fee')} text={HOVER.fee} />,
       value: path.feeUsd === 0 ? t('accounts.transfer.free') : fmtUsd(path.feeUsd),
     },
-    { key: 'time', label: <Term label={t('accounts.rebalanceModal.time')} text={HOVER.time} />, value: fmtAbout(path.seconds) },
+    {
+      key: 'time',
+      label: <Term label={t('accounts.rebalanceModal.time')} text={HOVER.time} />,
+      value: path.seconds === null ? t('common.unknown') : fmtAbout(path.seconds),
+    },
     { key: 'min', label: <Term label={t('accounts.transfer.minimum')} text={HOVER.minimum} />, value: sig(path.min) },
   ];
   if (showYouGet) {

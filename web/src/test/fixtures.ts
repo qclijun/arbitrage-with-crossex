@@ -2286,6 +2286,8 @@ const ACCOUNT_B_PATHS: TransferPath[] = [
   { coin: 'USDC', from: 'CROSSEX_HYPERLIQUID', to: 'SPOT', max: 11.88, min: 11, feeUsd: 1, seconds: 400 },
   { coin: 'USDC', from: 'SPOT', to: 'CROSSEX_LIGHTER', max: 0, min: 11, feeUsd: 1.03, seconds: 230 },
   { coin: 'USDC', from: 'CROSSEX_LIGHTER', to: 'SPOT', max: 0, min: 11, feeUsd: 0, seconds: 180 },
+  { coin: 'USDC', from: 'SPOT', to: 'CROSSEX_DERIBIT', max: 0, min: 11, feeUsd: 0, seconds: null },
+  { coin: 'USDC', from: 'CROSSEX_DERIBIT', to: 'SPOT', max: 0, min: 11, feeUsd: 0, seconds: null },
 ];
 
 const NO_SPOT_PATHS: TransferPath[] = [
@@ -2297,6 +2299,8 @@ const NO_SPOT_PATHS: TransferPath[] = [
   { coin: 'USDC', from: 'CROSSEX_HYPERLIQUID', to: 'SPOT', max: 11.88, min: 11, feeUsd: 1, seconds: 400 },
   { coin: 'USDC', from: 'SPOT', to: 'CROSSEX_LIGHTER', max: null, min: 11, feeUsd: 1.03, seconds: 230 },
   { coin: 'USDC', from: 'CROSSEX_LIGHTER', to: 'SPOT', max: 0, min: 11, feeUsd: 0, seconds: 180 },
+  { coin: 'USDC', from: 'SPOT', to: 'CROSSEX_DERIBIT', max: null, min: 11, feeUsd: 0, seconds: null },
+  { coin: 'USDC', from: 'CROSSEX_DERIBIT', to: 'SPOT', max: 0, min: 11, feeUsd: 0, seconds: null },
 ];
 
 const MOVING_TRANSFER: TransferJob = {

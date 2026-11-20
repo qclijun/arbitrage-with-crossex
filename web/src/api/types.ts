@@ -183,7 +183,7 @@ export interface WalletTarget {
   equity: number;
 }
 
-export type GateAccount = 'SPOT' | 'CROSSEX' | 'CROSSEX_GATE' | 'CROSSEX_HYPERLIQUID' | 'CROSSEX_LIGHTER';
+export type GateAccount = 'SPOT' | 'CROSSEX' | 'CROSSEX_GATE' | 'CROSSEX_HYPERLIQUID' | 'CROSSEX_LIGHTER' | 'CROSSEX_DERIBIT';
 
 export type TransferCoin = 'USDT' | 'USDC';
 
@@ -310,7 +310,7 @@ export interface TransferPath {
   max: number | null;
   min: number;
   feeUsd: number;
-  seconds: number;
+  seconds: number | null;
 }
 
 export interface TransferJob {

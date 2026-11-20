@@ -207,13 +207,13 @@ After Abandon, any money left in Gate spot is plain spot money. Move it with Man
 
 #### Manual transfer between Gate spot and CrossEx
 
-The **Manual transfer** button next to Rebalance opens a window. It moves USDT and USDC between your Gate spot wallet and your four CrossEx wallets. Gate's own website cannot do this.
+The **Manual transfer** button next to Rebalance opens a window. It moves USDT and USDC between your Gate spot wallet and your five CrossEx wallets. Gate's own website cannot do this.
 
 Without Spot Trading Read Only on your key, the Assets table shows `Set Spot Trading to Read Only to see Gate spot balances.` The Gate spot tile in Manual transfer then reads `Balance hidden`. When an open Gate spot order holds part of a spot balance, hover that balance in the CrossEx assets table to see how much is free. The Gate spot tile in Manual transfer shows only the free amount.
 
 Two tabs set the direction. **Into CrossEx** moves money from Gate spot into a CrossEx wallet. **Out of CrossEx** moves money from a CrossEx wallet to Gate spot.
 
-There are eight paths, one for each wallet in each direction:
+There are ten paths, one for each wallet in each direction:
 
 | Wallet | Coin | Into CrossEx | Out of CrossEx | Minimum |
 |---|---|---|---|---|
@@ -221,6 +221,7 @@ There are eight paths, one for each wallet in each direction:
 | USDC · Gate | USDC | Free, about 5 s | Free, about 5 s | Gate's minimum, shown in the window |
 | USDC · Hyperliquid | USDC | $0.05, about 2 min | $1.00, about 6.5 min | 11 USDC, fee included |
 | USDC · Lighter | USDC | $1.03, about 4 min | Free, about 3 min | 11 USDC, fee included |
+| USDC · Deribit | USDC | Free, time unknown | Free, time unknown | 11 USDC |
 
 A move out of CrossEx is capped so 112% of initial margin stays in the account. With $29.41 of initial margin, at least $32.94 of margin balance stays. This is the same floor a rebalance round uses.
 

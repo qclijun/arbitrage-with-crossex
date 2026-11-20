@@ -97,6 +97,8 @@ function SendingSteps({ to }: { to: GateAccount }) {
 function SendingBody({ job, path, now }: { job: TransferJob; path: TransferPath | undefined; now: number }) {
   const { t } = useTranslation();
   const elapsedMs = Math.max(0, now - job.createdAt);
+  // null = no measured duration for the path; report only the time elapsed.
+  const usually = path?.seconds ?? null;
   const items: Fact[] = [
     { key: 'moving', label: t('accounts.transfer.moving'), value: `${num(job.amount)} ${job.coin}` },
     { key: 'from', label: t('accounts.rebalanceModal.from'), value: walletName(job.from) },
@@ -105,12 +107,12 @@ function SendingBody({ job, path, now }: { job: TransferJob; path: TransferPath 
   return (
     <div className="flex flex-col gap-3.5">
       <p className="text-xs text-ink-400">
-        {path
-          ? t('accounts.transfer.startedUsually', { age: fmtAge(elapsedMs), usual: fmtAbout(path.seconds) })
-          : t('accounts.transfer.started', { age: fmtAge(elapsedMs) })}
+        {usually === null
+          ? t('accounts.transfer.started', { age: fmtAge(elapsedMs) })
+          : t('accounts.transfer.startedUsually', { age: fmtAge(elapsedMs), usual: fmtAbout(usually) })}
       </p>
       <Facts items={items} className="flex flex-wrap gap-x-8 gap-y-3" />
-      <ProgressBar ratio={path ? elapsedMs / (path.seconds * 1000) : 0} tone="running" />
+      {usually !== null && <ProgressBar ratio={elapsedMs / (usually * 1000)} tone="running" />}
       <SendingSteps to={job.to} />
       <p className="border-t border-ink-800 pt-3.5 text-xs text-ink-400">{t('accounts.transfer.rebalanceWaits')}</p>
     </div>

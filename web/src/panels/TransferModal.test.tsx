@@ -59,6 +59,16 @@ describe('TransferModal', () => {
     expect(screen.getByRole('button', { name: 'Hold to send 0.00 USDT to Gate spot' })).toBeInTheDocument();
   });
 
+  it('offers Deribit USDC for a transfer from Gate spot', async () => {
+    await open(transferViews.spotBoth);
+
+    await pickInto();
+    await pickWallet('USDC · Deribit');
+    await userEvent.type(amountInput(), '12');
+
+    expect(screen.getByRole('button', { name: 'Hold to send 12.00 USDC to USDC · Deribit' })).toBeEnabled();
+  });
+
   it('transfer facts read the path on the wire', async () => {
     await open();
     await userEvent.type(amountInput(), '150');
@@ -91,6 +101,18 @@ describe('TransferModal', () => {
     expect(screen.getByText('Reading your balances again')).toBeInTheDocument();
     expect(screen.getByText('Started 2m 10s ago, usually about 6.5 min. You can close this.')).toBeInTheDocument();
     expect(screen.getByRole('progressbar')).toBeInTheDocument();
+  });
+
+  it('a Deribit transfer does not claim a five-second completion time', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(REBALANCE_NOW);
+    await open({
+      ...transferViews.accountB,
+      transfer: { ...transferViews.moving.transfer!, from: 'SPOT', to: 'CROSSEX_DERIBIT' },
+    });
+
+    expect(screen.getByText('Started 2m 10s ago. You can close this.')).toBeInTheDocument();
+    expect(screen.queryByText(/usually/)).toBeNull();
   });
 
   it('failed shows gate text, unedited', async () => {
