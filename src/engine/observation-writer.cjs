@@ -23,7 +23,14 @@ function encode(entry, stats) {
   };
   if (Number.isFinite(fields.sourceTime)) {
     row.sourceTime = fields.sourceTime; row.sourceTimeUnit = 'ms'; row.sourceTimeStatus = 'last-order-update';
-    if (typeof fields.sourceState === 'string' && /^[A-Za-z_-]{1,48}$/.test(fields.sourceState)) row.sourceState = fields.sourceState;
+  }
+  if (typeof fields.sourceState === 'string' && /^[A-Za-z_-]{1,48}$/.test(fields.sourceState)) row.sourceState = fields.sourceState;
+  // The venue's own words, verbatim — including the empty string, which is a real
+  // answer ("the venue reported no reason"). Flattened to one line and capped so a
+  // hostile or verbose venue cannot forge or blow up a row; a capped reason is
+  // TRUNCATED, never dropped, or a chatty venue would look like "we never asked".
+  if (typeof fields.sourceReason === 'string') {
+    row.sourceReason = fields.sourceReason.replace(/[\r\n]+/g, ' ').trim().slice(0, 200);
   }
   if (fields.reasonCode) row.reasonCode = fields.reasonCode;
   for (const key of ['client', 'order', 'fill', 'cacheKey', 'reason']) {

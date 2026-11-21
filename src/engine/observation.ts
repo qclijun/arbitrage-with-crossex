@@ -45,6 +45,10 @@ export interface ObservationFields {
   sourceTime?: number;
   /** Venue state of that same read: a cancelled order's updateTime is the cancel, not a fill. */
   sourceState?: string;
+  /** The venue's OWN explanation for that same read, verbatim (empty string included —
+   * "the venue gave no reason" is evidence, e.g. a post-only kill whose POC label did
+   * not survive the gateway). Never a hash: this is diagnostic text, not an identifier. */
+  sourceReason?: string;
   /** tick-start: engine-config.json makerFastPoll was on, so request-rate effects can be attributed. */
   makerFastPoll?: boolean;
   /** decision: age (ms since receipt) of the background-refreshed entry-floor hedge quote. */
@@ -64,7 +68,7 @@ const stages = new Set(['tick-start', 'tick-end', 'fill-confirmed', 'registered'
 const fieldKeys = ['client', 'order', 'fill', 'cacheKey', 'reason', 'contract',
   'quantity', 'cumulative', 'aFilled', 'bFilled', 'aReserved', 'bReserved', 'unreserved', 'price', 'entryQuoteB', 'entrySpreadBp', 'restingSpreadBp', 'actualUnhedged', 'waitState', 'waitMs',
   'leg', 'outcome', 'operation', 'mode', 'policy', 'action', 'errorCategory',
-  'cacheHit', 'cacheWrittenUtcMs', 'receivedUtcMs', 'cacheResidenceMs', 'startedMonoMs', 'httpStatus', 'sourceTime', 'sourceState', 'makerFastPoll', 'entryQuoteAgeMs'] as const;
+  'cacheHit', 'cacheWrittenUtcMs', 'receivedUtcMs', 'cacheResidenceMs', 'startedMonoMs', 'httpStatus', 'sourceTime', 'sourceState', 'sourceReason', 'makerFastPoll', 'entryQuoteAgeMs'] as const;
 
 const reasonCodes: ReadonlyArray<readonly [string, string]> = [
   ['frozen: order in doubt', 'order-in-doubt'], ['frozen: unclassifiable venue status', 'quarantined-status'],
@@ -304,7 +308,12 @@ export function observeCall<T>(ctx: ObservationContext | undefined, operation: s
       ? 'unknown' : kind === 'notFound' ? 'notFound' : 'ok';
     const snapshot = read?.snapshot ?? read?.found;
     const sourceTime = snapshot?.updateTime;
-    recordObservation(ctx, 'receipt', { ...fields, operation, startedMonoMs, outcome, ...(sourceTime ? { sourceTime, sourceState: snapshot!.rawStatus } : {}) });
+    // sourceReason travels WITH sourceState wherever the venue answered a state:
+    // a kill that carries no reason is the difference between "the venue said
+    // nothing" and "we never asked", which is what makes an unexplained cancel
+    // diagnosable from the evidence alone.
+    const source = snapshot ? { sourceState: snapshot.rawStatus, sourceReason: snapshot.reason } : {};
+    recordObservation(ctx, 'receipt', { ...fields, operation, startedMonoMs, outcome, ...(sourceTime ? { sourceTime } : {}), ...source });
     return result;
   }, err => {
     recordObservation(ctx, 'receipt', { ...fields, operation, startedMonoMs, outcome: 'unknown', ...errorFields(err) });

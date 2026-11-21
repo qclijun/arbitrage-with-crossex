@@ -58,8 +58,16 @@ jumping local anchors are not interpreted as precise source age.
 The one exception is a receipt for a call that returned an order snapshot
 (`create`, `order-read`, `history-sweep`): it carries the venue `updateTime` as
 `sourceTime` (ms) with status `last-order-update`, i.e. the order's latest venue
-event, not a per-trade fill time, plus that read's venue state as `sourceState`
-(a cancelled order's `updateTime` is the cancel, not a fill). `clockErrorMs` stays null.
+event, not a per-trade fill time. `clockErrorMs` stays null.
+
+Such a receipt also carries that read's venue state as `sourceState` and the
+venue's own explanation as `sourceReason`, whatever the outcome (a cancelled
+order's `updateTime` is the cancel, not a fill). Both follow the SNAPSHOT, not
+`sourceTime`: a venue that answers with a state but no update time still records
+the state. `sourceReason` is verbatim venue text — an EMPTY string is recorded as
+such, because "the venue reported no reason" is evidence, unlike "we never
+asked" — flattened to one line and truncated at 200 characters. It is never
+dropped for length and never hashed: it is diagnostic prose, not an identifier.
 
 Each `tick-start` carries `makerFastPoll` (the `engine-config.json` switch as the
 engine ran it), so a rise in 429s or errors can be attributed to the shorter tick.
@@ -76,8 +84,11 @@ an exchange fill ID. Reservations never count as fills.
 Deal/client/order/confirmation/cache/reason identifiers use one private random
 salt per run, so joins are consistent within that run. The salt is not persisted;
 cross-run joins are UNKNOWN. Raw account IDs, credentials, signatures, headers,
-error text, and full requests/responses are not written. Only bounded error
-categories and HTTP status are retained, including rate limits.
+exception/stack text, and full requests/responses are not written. Only bounded
+error categories and HTTP status are retained, including rate limits. The single
+piece of venue prose that IS retained is an order snapshot's own `sourceReason`
+(bounded and flattened as described above) — it is the venue's answer about the
+order, not transport or credential material.
 
 ## Failure and resource contract
 
