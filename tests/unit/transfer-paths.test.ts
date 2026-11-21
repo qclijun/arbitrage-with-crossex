@@ -142,7 +142,13 @@ describe('transferPaths', () => {
   });
 
   it('fees per path', () => {
-    expect(paths.map((p) => p.feeUsd)).toEqual([0, 0, 0, 0, 0.05, 1, 1.03, 0, 0, 0]);
+    expect(paths.map((p) => p.feeUsd)).toEqual([0, 0, 0, 0, 0.05, 1, 1.03, 0, 1.31, 1]);
+  });
+
+  it('Deribit inbound fee is what Gate actually charged', () => {
+    // 100 USDC sent 2026-11-21 arrived as 98.69 (actual_receive), so 1.31 is measured, not estimated.
+    expect(pathOf(paths, 'USDC', 'SPOT', 'CROSSEX_DERIBIT').feeUsd).toBe(1.31);
+    expect(pathOf(paths, 'USDC', 'CROSSEX_DERIBIT', 'SPOT').feeUsd).toBe(1);
   });
 
   it('no spot read no max', () => {
@@ -184,7 +190,7 @@ describe('transferPaths', () => {
   it('missing coin rules fall back to the static table', () => {
     const fallback = transferPaths({ account: ACCOUNT, spot: SPOT, coins: [] });
     expect(fallback.map((p) => p.min)).toEqual([MIN_TRANSFER, MIN_TRANSFER, MIN_TRANSFER, MIN_TRANSFER, 11, 11, 11, 11, 11, 11]);
-    expect(fallback.map((p) => p.feeUsd)).toEqual([0, 0, 0, 0, 0.05, 1, 1.03, 0, 0, 0]);
+    expect(fallback.map((p) => p.feeUsd)).toEqual([0, 0, 0, 0, 0.05, 1, 1.03, 0, 1.31, 1]);
   });
 
   it('seconds per path', () => {

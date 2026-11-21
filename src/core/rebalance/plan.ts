@@ -16,6 +16,11 @@ export const HYPERLIQUID_DEPOSIT_FEE_USD = 0.05;
 export const HYPERLIQUID_WITHDRAW_FEE_USD = 1;
 export const HYPERLIQUID_MIN_USDC = 11;
 export const LIGHTER_DEPOSIT_FEE_USD = 1.03;
+/** Gate charged 1.31 USDC on a 100 USDC SPOT -> Deribit move (2026-11-21: actual_receive
+ * 98.69 of 100). /transfers/coin only estimates 1, so this is the measured number. */
+export const DERIBIT_DEPOSIT_FEE_USD = 1.31;
+/** Out of Deribit is unmeasured; Gate's 1 USDC estimate is the only published figure. */
+export const DERIBIT_WITHDRAW_FEE_USD = 1;
 const APP_FLOOR = 1.12;
 const BORROW_INITIAL_MARGIN = 0.2;
 export const MIN_TRANSFER = 0.00001;
@@ -277,8 +282,8 @@ const PATHS: PathRule[] = [
   },
   { coin: 'USDC', from: 'SPOT', to: 'CROSSEX_LIGHTER', min: HYPERLIQUID_MIN_USDC, feeUsd: LIGHTER_DEPOSIT_FEE_USD, seconds: 230 },
   { coin: 'USDC', from: 'CROSSEX_LIGHTER', to: 'SPOT', min: HYPERLIQUID_MIN_USDC, feeUsd: 0, seconds: 180 },
-  { coin: 'USDC', from: 'SPOT', to: 'CROSSEX_DERIBIT', min: HYPERLIQUID_MIN_USDC, feeUsd: 0, seconds: null },
-  { coin: 'USDC', from: 'CROSSEX_DERIBIT', to: 'SPOT', min: HYPERLIQUID_MIN_USDC, feeUsd: 0, seconds: null },
+  { coin: 'USDC', from: 'SPOT', to: 'CROSSEX_DERIBIT', min: HYPERLIQUID_MIN_USDC, feeUsd: DERIBIT_DEPOSIT_FEE_USD, seconds: null },
+  { coin: 'USDC', from: 'CROSSEX_DERIBIT', to: 'SPOT', min: HYPERLIQUID_MIN_USDC, feeUsd: DERIBIT_WITHDRAW_FEE_USD, seconds: null },
 ];
 
 const CROSSEX_VENUE: Record<Exclude<GateAccount, 'SPOT'>, string> = {

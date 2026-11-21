@@ -1,10 +1,22 @@
 # Gate 支持工单 — CrossEx 划转 PENDING 未到账（SPOT → CROSSEX_DERIBIT）
 
-- 状态：草稿，待发送（截至 2026-11-21 04:15 CST 的只读取证）
+- 状态：**已解决** —— 2026-11-21 10:31:24 CST 到账 98.69 USDC；下方工单正文保留为当时的原始记录
 - 对象：Gate CrossEx 支持（在线工单 / `mm@gate.com`）
 - 关联划转单：`38263941658466304`（text `t-trmwpe46ct`）
-- 本地 job：`d706946246974f60`，`data/transfer.json` 中仍为 `moving`
+- 本地 job：`d706946246974f60`（`data/transfer.json` 后被 05:19 的 USDT 划转覆盖，应用没有留下这笔的结果）
 - 本文不含 API Key / Secret；Gate 文档明确要求不要提交密钥
+
+## 结果（2026-11-21）
+
+| 项 | 值 |
+| --- | --- |
+| 状态 | `SUCCESS`，`actual_receive = "98.69"`，`fail_reason` 空 |
+| 到账时间 | 2026-11-21 10:31:24 CST（`update_time` 1795228284498） |
+| 时长 | 03:46:49 → 10:31:24 = 6 h 44 min 35 s |
+| 手续费 | **1.31 USDC**（100 → 98.69）；Gate `/transfers/coin` 的 `est_fee` 只写 1 |
+| 场所流水 | `2026-11-21T02:31:24Z DERIBIT TRANSFER_IN +98.69`，DERIBIT 现金 -0.6684 → 98.0216 |
+| 维护窗口 | Deribit 公共 API 03:19 中断、05:25 恢复；恢复后没有立即完成，`update_time` 在 04:59:51 被碰过一次仍是 PENDING |
+| 仍未答 | 1.31 与 `est_fee = 1` 的差额构成；后续规划按哪个数 |
 
 > 发送前复核：`status` / `actual_receive` / `update_time` 与下面的 `balance` 可能已变化；若已到账或已失败，按最新读数改写结论再发。复现命令见文末「附录」。
 

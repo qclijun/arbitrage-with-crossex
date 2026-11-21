@@ -69,6 +69,16 @@ describe('TransferModal', () => {
     expect(screen.getByRole('button', { name: 'Hold to send 12.00 USDC to USDC · Deribit' })).toBeEnabled();
   });
 
+  it('a Deribit transfer shows the fee Gate charges and what lands', async () => {
+    await open(transferViews.spotBoth);
+
+    await pickInto();
+    await pickWallet('USDC · Deribit');
+    await userEvent.type(amountInput(), '20');
+
+    expect(facts()).toMatchObject({ Fee: '$1.31', 'You get': '18.69 USDC' });
+  });
+
   it('transfer facts read the path on the wire', async () => {
     await open();
     await userEvent.type(amountInput(), '150');
