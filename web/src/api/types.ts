@@ -1036,7 +1036,11 @@ export interface DealProgress {
 
 /** GET /api/deals/:id */
 export interface DealView {
-  entrySpread?: { observedAt: number; quantity: string; spreadBp: string | null; pauseReason: string | null } | null;
+  entrySpread?: {
+    observedAt: number; quantity: string; spreadBp: string | null; pauseReason: string | null;
+    /** The floor this reading was measured against, and the phase that produced it. */
+    floor?: string; mode?: string;
+  } | null;
   pair: DealPair;
   orders: DealOrder[];
   projection: DealProjection;

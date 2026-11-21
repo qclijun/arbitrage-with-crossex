@@ -109,6 +109,43 @@ it('reports the protective pause when the resting maker is unsafe but the curren
   } finally { await app.close(); w.store.close(); }
 });
 
+it('keeps the last entry-spread observation after the deal is DONE, and never fakes the actual spread', async () => {
+  const w = mkWorld();
+  const app = makeTestApp({ engine: w });
+  const view = async () => (await app.inject({ url: `/api/deals/${w.pairId}`, headers: HOST })).json().data;
+  try {
+    w.store.updatePair(w.pairId, { entryFloorBp: '0' });
+    await w.step();
+    const live = (await view()).entrySpread;
+    expect(live.spreadBp).not.toBeNull();
+    expect(live.pauseReason).toBe('入场价差超出下限，暂停挂单');
+
+    w.store.updatePair(w.pairId, { mode: 'DONE' });
+    const done = (await view()).entrySpread;
+    // The quote that was live while the deal ran survives it — this is the only
+    // record of a 0-fill deal's spread.
+    expect(done).toMatchObject({ observedAt: live.observedAt, quantity: live.quantity, spreadBp: live.spreadBp });
+    // The reading says which floor it was measured against and which phase
+    // produced it, so a finished deal is never restyled as a current quote.
+    expect(done.floor).toBe('0');
+    expect(done.mode).toBe('OPENING');
+    // The list and the detail view must agree on the same pair.
+    const listed = (await app.inject({ url: '/api/deals', headers: HOST })).json().data
+      .find((d: { pair: { id: string } }) => d.pair.id === w.pairId).entrySpread;
+    expect(listed).toEqual(done);
+    // ...but a finished deal is not "currently paused", and nothing filled, so
+    // the ACTUAL entry spread stays unknown rather than borrowing the snapshot.
+    expect(done.pauseReason).toBeNull();
+    const report = w.store.getPair(w.pairId)!.reportJson;
+    expect(report === null ? null : (JSON.parse(report) as { actualEntrySpreadBp: string | null }).actualEntrySpreadBp).toBeNull();
+
+    // Changing the floor still invalidates the old observation (it was measured
+    // against the old floor, so it is not the current reading).
+    await app.inject({ method: 'POST', url: `/api/deals/${w.pairId}/entry-floor`, headers: HOST, payload: { entryFloorBp: '5' } });
+    expect((await view()).entrySpread).toBeNull();
+  } finally { await app.close(); w.store.close(); }
+});
+
 it('reports the exact capped and lot-rounded conversion quantity read by the loop', async () => {
   const w = mkWorld({ mode: 'CONVERTING', maxClip: '0.149', a: { lot: '0.1', minNotional: '200' } });
   const app = makeTestApp({ engine: w });
