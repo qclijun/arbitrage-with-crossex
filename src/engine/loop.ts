@@ -14,7 +14,7 @@ import { hedgeLowerBound } from './hedge-lower-bound';
 import { forgetHedgeWait, reportHedgeWait } from './hedge-wait';
 import { makerFastPoll } from './maker-fast-poll';
 import { leverageAction, performSetLeverage } from './leverage';
-import { fx, fxStr } from './fx';
+import { FX_ZERO, fx, fxStr, type Fx } from './fx';
 import { type EngineObservation, type ObservationContext, observeCall, recordObservation } from './observation';
 import { POC_REASON, decide, decideBeforeMakerPrices, project, sizeFor, type DecideCtx } from './decide';
 import type { Store } from './db';
@@ -102,8 +102,11 @@ function tuning(deps: LoopDeps): typeof TUNING {
 /**
  * Fold a venue snapshot into an order row: monotone cum merge (a shrink is
  * corruption → alert + quarantine), open-world status decode, terminal encode.
+ *
+ * `createRoundTrip` marks the one caller that read this order back inside its own
+ * create call — the only proof that it never rested (see `unrestedVenueCancel`).
  */
-function applySnapshot(deps: LoopDeps, pair: PairRow, o: OrderRow, snap: OrderSnapshot): void {
+function applySnapshot(deps: LoopDeps, pair: PairRow, o: OrderRow, snap: OrderSnapshot, createRoundTrip = false): void {
   const now = deps.clock.now();
   const patch: Parameters<Store['updateOrder']>[3] = {};
   if (snap.venueOrderId && snap.venueOrderId !== o.venueOrderId) {
@@ -166,7 +169,8 @@ function applySnapshot(deps: LoopDeps, pair: PairRow, o: OrderRow, snap: OrderSn
     if (decoded === 'open' && o.state === 'PENDING') patch.state = 'OPEN';
     if (decoded === 'closed' && o.state !== 'CLOSED') {
       patch.state = 'CLOSED';
-      patch.closeReason = closeReasonOf(snap);
+      const encoded = closeReasonOf(snap);
+      patch.closeReason = createRoundTrip && unrestedVenueCancel(o, encoded, newCum) ? 'venue-cancel-unrested' : encoded;
       patch.resolvedAt = now;
     }
   }
@@ -188,14 +192,12 @@ function applySnapshot(deps: LoopDeps, pair: PairRow, o: OrderRow, snap: OrderSn
         // exactly the single-column update it always was.
         if (pair.pocRejects > 0) deps.store.updatePair(pair.id, { pocRejects: 0 });
         if (pair.postOnlyRejects > 0) deps.store.updatePair(pair.id, { postOnlyRejects: 0 });
-      } else if (isPostOnlyReject(o, reason) && pair.pricePolicy === 'best') {
-        // A would-cross post-only rejection of the automatic quote. For a 'best'
-        // deal this is an expected book-jitter event, so it draws its OWN budget
-        // and never touches pocRejects — one jitter must not stop the deal
-        // honestly and cut off the taker completion the user is owed. Every
-        // other zero-progress terminal below still stops honestly.
+      } else if (isPostOnlyWall(o, reason) && pair.pricePolicy === 'best') {
+        // A would-cross post-only rejection of the automatic quote (labelled or
+        // not). For a 'best' deal this is an expected book-jitter event, so it
+        // draws its OWN budget and never touches pocRejects.
         bumpPostOnlyWall(deps, pair, now);
-      } else if (reason === 'poc-reject' || o.kind === 'taker') {
+      } else if (o.kind === 'taker' || isPostOnlyWall(o, reason)) {
         // Zero-progress A-leg terminal for a NON-'best' deal — or, for a 'best'
         // deal, a taker clip that whiffed/was rejected post-acceptance. All draw
         // from ONE budget — without it a banded clip on a wide spread spins one
@@ -223,10 +225,24 @@ function applySnapshot(deps: LoopDeps, pair: PairRow, o: OrderRow, snap: OrderSn
 /** True when a leg-A terminal was a post-only (would-cross) rejection — the
  * venue ACCEPTED then instantly killed the order because its price crossed the
  * book. The loop encodes that shape as `reason === 'poc-reject'` (see
- * `closeReasonOf`); a definitively REJECTED create carries the venue's own
- * label instead, so callers match that label against `POC_REASON` themselves. */
-function isPostOnlyReject(o: OrderRow, reason: string): boolean {
-  return o.kind === 'maker' && reason === 'poc-reject';
+ * `closeReasonOf`); a REJECTED create carries the venue's own label instead (the
+ * loop matches it against `POC_REASON`).
+ * `'venue-cancel-unrested'` is that SAME event without the label. */
+function isPostOnlyWall(o: OrderRow, reason: string): boolean {
+  return o.kind === 'maker' && (reason === 'poc-reject' || reason === 'venue-cancel-unrested');
+}
+
+/** A maker the venue killed inside its own create round trip: still PENDING (never
+ * observed OPEN), nothing filled, no cancel requested. A HUMAN CANNOT HAVE
+ * CANCELLED IT, and a user Stop arrives as mode STOPPING — so read it as the
+ * post-only would-cross event it is, not as `'cancelled'` ("a human killed it on
+ * the venue"). Live 2026-11-21 (Lighter BTCUSDC `fi-84354599…`): `state=CANCELLED`
+ * with an EMPTY reason 25 ms after the create; the unlabelled kill stopped a deal
+ * that had done nothing. A LATER read of a PENDING row proves nothing: it may
+ * have rested meanwhile, so only the round trip may claim this shape. */
+function unrestedVenueCancel(o: OrderRow, closeReason: string, cum: Fx): boolean {
+  return closeReason === 'cancelled' && o.leg === 'A' && o.kind === 'maker' &&
+    o.state === 'PENDING' && !o.cancelRequested && cum === FX_ZERO;
 }
 
 /** Count a zero-progress A-leg attempt toward the failure budget — the OLD
@@ -453,7 +469,8 @@ async function performPlace(
   if (out.kind === 'ok') {
     // Streak resets happen in applySnapshot only when a hedge actually FILLED
     // something — a submit-ok that whiffs must still count toward the wall.
-    applySnapshot(deps, pair, o, out.snapshot);
+    // `true`: the create's own confirm read (see applySnapshot).
+    applySnapshot(deps, pair, o, out.snapshot, true);
     return;
   }
   if (out.kind === 'reject') {

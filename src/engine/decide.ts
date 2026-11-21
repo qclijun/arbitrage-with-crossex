@@ -286,7 +286,10 @@ function decideCore(pair: PairRow, p: Projection, now: number, ctx: DecideCtx, d
   if (
     pair.mode === 'OPENING' &&
     m?.state === 'CLOSED' &&
-    m.closeReason === 'cancelled' && // loop encodes POC insta-cancels as 'poc-reject', never 'cancelled'
+    // 'cancelled' means a HUMAN cancelled it on the venue: the loop encodes a
+    // venue kill of an order that never rested as 'venue-cancel-unrested' and a
+    // labelled would-cross POC as 'poc-reject', never 'cancelled'.
+    m.closeReason === 'cancelled' &&
     !m.cancelRequested
   ) {
     return { type: 'setMode', mode: 'STOPPING', reason: 'maker canceled on venue = STOP' };

@@ -183,11 +183,25 @@ DECIDE (pure function → ONE action):
 ACT: perform the one action (place = write-ahead protocol; cancel = idempotent + observed)
 schedule next tick (setTimeout chain)
 ```
-Post-only rejects (create-time or accept-then-insta-cancel) need no special path: they collapse to "maker
-not OPEN" next tick → requote at the fresh touch after backoff, bounded by a `poc_rejects` budget →
-STOPPING. Convert idempotency needs no memory: taker size is recomputed each tick as `target − A_reserved`,
-gated on the maker being CLOSED; a committed PENDING clip reserves its full size, so replay cannot buy
-twice.
+Post-only rejects need no special path: they collapse to "maker not OPEN" next tick → requote after
+backoff, bounded by a budget. Which budget depends on how the kill arrives, and the three shapes must stay
+distinct:
+
+- **Labelled would-cross** (create-time reject, or accept-then-insta-cancel) — the venue says so
+  (`ORDER_POC_IMMEDIATE` and friends; `poc-reject`). On an auto-`'best'` deal this is expected book
+  jitter: it draws the SEPARATE `post_only_rejects` budget (cap 20) whose destination is CONVERTING; every
+  other deal draws `poc_rejects` (cap 5) → STOPPING.
+- **Unlabelled kill inside the create round trip** (`venue-cancel-unrested`) — the venue accepted the
+  order and killed it with `state=CANCELLED` and no reason at all, before anything could observe it OPEN
+  (live: Lighter BTCUSDC, 25 ms after the create, 2026-11-21). A human cannot have cancelled an order that
+  never rested and a user Stop arrives as `mode='STOPPING'`, so this is the same would-cross event: same
+  two budgets, same destinations. Only the create's own confirm read can prove it — a LATER read of the
+  same PENDING row does not, because the order may have rested meanwhile.
+- **`cancelled`** — reserved for "a human cancelled it on the venue". That is the only reading that
+  becomes a STOP, and it requires an order we had already seen OPEN.
+
+Convert idempotency needs no memory: taker size is recomputed each tick as `target − A_reserved`, gated on
+the maker being CLOSED; a committed PENDING clip reserves its full size, so replay cannot buy twice.
 
 ## User commands (all = one-row intent UPDATEs; levels)
 
@@ -196,12 +210,13 @@ twice.
 | Convert now | `mode='CONVERTING'` | cancel maker → final cum → clips + hedges → DONE |
 | Re-peg | `limit_price = fresh touch` | live maker price ≠ intent → cancel → re-place remainder (fresh seq/ID) |
 | Stop | `mode='STOPPING'` | cancel maker, hedge fills, honest partial DONE |
-| Venue-UI cancel *(observation)* | none | maker CLOSED+cancelled without `cancel_requested` → STOPPING (never requote) |
+| Venue-UI cancel *(observation)* | none | maker that RESTED, then CLOSED+cancelled without `cancel_requested` → STOPPING (never requote); an order killed in its create round trip is a post-only kill instead (`venue-cancel-unrested`) |
 | Resume after HALT | `mode='STOPPING'` | drain hedge backlog, finish honestly |
 
 There is no re-peg protocol to be "mid-way through": a user's venue cancel while a re-peg converges is just
 "maker CLOSED, not by us" → STOPPING wins, because re-placement only happens in OPENING and the STOP
-mode-edit is checked first.
+mode-edit is checked first. The one carve-out is the venue killing an order it never let rest — that is
+`venue-cancel-unrested`, not a human cancel, and it requotes.
 
 ## Recovery = the loop (no recovery module)
 

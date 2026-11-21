@@ -414,6 +414,7 @@
   "orderCancelled": "cancelled",
   "orderFilled": "filled",
   "orderPocReject": "poc-reject",
+  "orderVenueCancelUnrested": "cancelled by the venue before it could rest",
   "orderNeverSent": "never-reached-venue",
   "orderRejected": "rejected:{{detail}}",
   "sentences": "{{first}} {{rest}}",

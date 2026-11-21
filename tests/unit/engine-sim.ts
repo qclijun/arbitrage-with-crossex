@@ -28,6 +28,7 @@ export const B_CONTRACT = 'OKX_FUTURE_ETH_USDT';
 export type CreateDirective =
   | 'ok'
   | 'insta-cancel' // POC accepted-then-instantly-canceled (would cross)
+  | 'insta-cancel-bare' // accepted, then killed with state CANCELLED and NO reason
   | 'unknown-delivered' // wire says unknown, the order WAS created & processed
   | 'unknown-lost' // wire says unknown, the order never reached the venue
   | `reject:${string}`;
@@ -121,6 +122,11 @@ export class FakeVenue implements VenuePort {
       // and lands in state REJECT with a "label: ORDER_POC_IMMEDIATE, …" reason.
       o.rawStatus = 'REJECT';
       o.reason = 'label: ORDER_POC_IMMEDIATE, message: order price would cross';
+    } else if (directive === 'insta-cancel-bare') {
+      // Live-verified shape behind the SAME would-cross event when the venue's own
+      // POC label does not survive the gateway (2026-11-21, Lighter BTCUSDC): state
+      // CANCELLED, empty reason, 0 fills, 25 ms after the create.
+      o.rawStatus = 'CANCELLED';
     } else if (req.tif === 'ioc') {
       const ratio = this.nextIocFill.shift() ?? 1;
       o.cum = ratio >= 1 ? o.qty : (o.qty * BigInt(Math.round(ratio * 1000))) / 1000n;

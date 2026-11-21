@@ -442,10 +442,12 @@ const RULES: readonly Rule[] = [
   [/^hedge failed (\d+)x — stopped acquiring unhedgeable exposure$/, 'dealHedgeFailed', ['count']],
   [/^A-leg failing repeatedly \(position gone, venue wall, or persistent whiffs\) — stopped honestly$/, 'dealALegFailing'],
   [/^the limit price kept crossing the market — the venue rejected the post-only maker (\d+) times in a row$/, 'dealCrossing', ['count']],
-  // Order close reasons (closeReasonOf in src/engine/loop.ts).
+  // Order close reasons (closeReasonOf, plus the unrested-kill encoding in
+  // applySnapshot — both in src/engine/loop.ts).
   [/^cancelled$/, 'orderCancelled'],
   [/^filled$/, 'orderFilled'],
   [/^poc-reject$/, 'orderPocReject'],
+  [/^venue-cancel-unrested$/, 'orderVenueCancelUnrested'],
   [/^never-reached-venue$/, 'orderNeverSent'],
   [/^rejected:(.*)$/s, 'orderRejected', ['detail']],
 ];

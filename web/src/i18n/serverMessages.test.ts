@@ -510,6 +510,7 @@ const CHINESE: ReadonlyArray<readonly [string, string]> = [
   ["hedge failed 3x — stopped acquiring unhedgeable exposure", "对冲失败 3 次 — 已停止建仓，避免无法对冲的敞口"],
   ["the limit price kept crossing the market — the venue rejected the post-only maker 5 times in a row", "限价持续穿过市价 — 交易所连续 5 次拒绝只做挂单"],
   ["cancelled", "已撤销"],
+  ["venue-cancel-unrested", "交易所未驻留即撤单"],
   ["rejected:ORDER_SIZE_TOO_SMALL", "被拒：ORDER_SIZE_TOO_SMALL"],
 ];
 
