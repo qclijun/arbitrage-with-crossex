@@ -486,9 +486,11 @@ describe('DealModal progress', () => {
       entrySpread: {
         observedAt: Date.now(), quantity: '36940', spreadBp: null, pauseReason: null,
         quoteFailure: { category: 'http', stage: 'book', httpStatus: 429 },
+        floor: '9.62', mode: 'OPENING',
       },
     }));
     expect(await screen.findByText(/Hedge book read failed/i)).toHaveTextContent('HTTP 429');
+    expect(screen.queryByText(/Entry spread below floor/i)).not.toBeInTheDocument();
   });
 
   it('clears the pause reason as the phase advances — no stale value is left behind', async () => {

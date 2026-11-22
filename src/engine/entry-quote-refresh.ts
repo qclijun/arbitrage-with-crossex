@@ -35,11 +35,13 @@ function refresh(clock: Clock, q: CachedQuote): void {
       } else {
         // Do not destroy a usable quote, nor stamp a failure as a fresh receipt.
         q.backgroundFailed = true;
+        if (q.timer) clearTimeout(q.timer);
+        q.timer = null;
       }
       q.used = false;
       if (q.dropped || q.backgroundFailed) return;
       // Re-arm only while ticks keep reading: a deal that stopped ticking stops refreshing on its own.
-      q.timer = setTimeout(() => { q.timer = null; if (q.used && !q.inflight) refresh(clock, q); }, REFRESH_AFTER_MS);
+      q.timer = setTimeout(() => { q.timer = null; if (q.used && !q.inflight && !q.backgroundFailed) refresh(clock, q); }, REFRESH_AFTER_MS);
       q.timer.unref?.();
     })
     .finally(() => { q.inflight = null; });

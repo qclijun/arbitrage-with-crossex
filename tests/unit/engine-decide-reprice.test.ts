@@ -54,7 +54,7 @@ describe("'best' quote mode — reprice boundaries", () => {
     const pair = pairRow({ a: gate('BUY'), pricePolicy: 'best', limitPrice: '2499.98', lastMakerPlacementAt: 0 });
     const p = project(pair, [restingAt('2499.98')]);
     const a = decide(pair, p, 60_000, { ...ctx, bestA: '2500' });
-    expect(a).toMatchObject({ type: 'cancel', reprice: true });
+    expect(a).toMatchObject({ type: 'cancel', reprice: 'best-quote' });
   });
 
   it('HL ETH ~2240: one real level (0.1) of lag is held, two levels (0.2) reprice', () => {
@@ -63,7 +63,7 @@ describe("'best' quote mode — reprice boundaries", () => {
       return decide(pair, project(pair, [restingAt(px)]), 60_000, { ...ctx, bestA: '2240' });
     };
     expect(at('2239.9')).toEqual({ type: 'idle', reason: 'maker resting' });
-    expect(at('2239.8')).toMatchObject({ type: 'cancel', reprice: true });
+    expect(at('2239.8')).toMatchObject({ type: 'cancel', reprice: 'best-quote' });
   });
 
   it('does NOT reprice before the minimum interval since the last maker PLACEMENT', () => {
@@ -77,7 +77,7 @@ describe("'best' quote mode — reprice boundaries", () => {
     expect(TUNING.REPRICE_MIN_INTERVAL_MS).toBe(60_000); // ticket 01: 20 cycles ≈ the 30-min maker window
     const pair = pairRow({ a: gate('BUY'), pricePolicy: 'best', limitPrice: '2499.98', lastMakerPlacementAt: 0 });
     const p = project(pair, [restingAt('2499.98')]);
-    expect(decide(pair, p, TUNING.REPRICE_MIN_INTERVAL_MS, { ...ctx, bestA: '2500' })).toMatchObject({ type: 'cancel', reprice: true });
+    expect(decide(pair, p, TUNING.REPRICE_MIN_INTERVAL_MS, { ...ctx, bestA: '2500' })).toMatchObject({ type: 'cancel', reprice: 'best-quote' });
   });
 
   it('NEVER cancels a quote at the best or more aggressive merely to chase', () => {

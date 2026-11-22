@@ -174,7 +174,7 @@ describe('Boros maker entry floor', () => {
     expect(await tickPair(w, body.id)).toEqual({ type: 'idle', reason: '入场价差超出下限，暂停挂单' });
     const view = await app.inject({ url: `/api/deals/${body.id}`, headers: HOST });
     expect(view.json().data.pair.entryFloorBp).toBe('0');
-    expect(view.json().data.entrySpread).toMatchObject({ spreadBp: null, pauseReason: '入场价差超出下限，暂停挂单' });
+    expect(view.json().data.entrySpread).toMatchObject({ spreadBp: null, pauseReason: null });
     expect((await app.inject({ method: 'POST', url: `/api/deals/${body.id}/convert`, headers: HOST })).statusCode).toBe(200);
     expect(await tickPair(w, body.id)).toEqual({ type: 'idle', reason: '入场价差超出下限，暂停转 taker' });
     expect(w.venue.createCalls).toEqual([]);

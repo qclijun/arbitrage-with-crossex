@@ -1,3 +1,4 @@
+import type { VenueBookFailure } from '../core/estimate/books';
 import type { ObservationContext } from './observation';
 
 /**
@@ -234,6 +235,8 @@ export interface SweepResult {
   found?: OrderSnapshot;
 }
 
+export type EntryQuoteFailure = Pick<VenueBookFailure, 'category' | 'stage' | 'httpStatus'>;
+
 export interface VenuePort {
   create(req: {
     contract: string;
@@ -265,7 +268,7 @@ export interface VenuePort {
   /** Full-quantity taker VWAP, null for unavailable/insufficient depth. `fresh` skips the price memo. */
   takerQuote(contract: string, side: Side, qty: string, evidence?: ObservationContext, fresh?: boolean): Promise<string | null>;
   /** Safe diagnostics for the latest underlying book read; null for depth-only failure/success. */
-  entryQuoteFailure?(contract: string, side: Side, qty: string): { category: string; stage: string; httpStatus: number | null } | null;
+  entryQuoteFailure?(contract: string, side: Side, qty: string): EntryQuoteFailure | null;
   refPrice(contract: string, requireQuotableBook?: boolean, evidence?: ObservationContext): Promise<string | null>;
   /** Set one contract's position leverage — a wire mutation. */
   setLeverage(contract: string, leverage: string, evidence?: ObservationContext): Promise<LeverageOutcome>;
@@ -314,11 +317,13 @@ export interface Report {
   actualEntrySpreadBp?: string | null;
 }
 
+export type RepriceBudget = 'best-quote' | 'entry-floor';
+
 export type Action =
   | { type: 'idle'; reason?: string }
   | { type: 'setMode'; mode: PairMode; reason: string; haltReason?: string }
   | { type: 'place'; leg: Leg; kind: 'maker' | 'taker'; tif: 'poc' | 'ioc'; qty: string; price?: string }
-  | { type: 'cancel'; order: OrderRow; reprice?: boolean; entryFloor?: boolean }
+  | { type: 'cancel'; order: OrderRow; reprice?: RepriceBudget }
   | { type: 'setLeverage'; leg: Leg; leverage: string }
   | { type: 'finish'; report: Report };
 

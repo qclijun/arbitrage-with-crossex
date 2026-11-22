@@ -1,14 +1,14 @@
 import type { Store } from './db';
 import type { DecideCtx } from './decide-context';
 import { ENTRY_MAKER_PAUSE_REASON, entrySpreadBelowFloor, entrySpreadBp, isEntrySpreadPauseReason, makerIntentPrice } from './entry-spread';
-import type { Action, PairRow } from './types';
+import type { Action, EntryQuoteFailure, PairRow } from './types';
 
 export interface EntrySpreadSnapshot {
   observedAt: number;
   quantity: string;
   spreadBp: string | null;
   pauseReason: string | null;
-  quoteFailure?: { category: string; stage: string; httpStatus: number | null } | null;
+  quoteFailure: EntryQuoteFailure | null;
   /** The floor this reading was measured against (still equal to the pair's own). */
   floor: string;
   /** The phase that produced it — a finished deal is described by an earlier one. */
@@ -17,7 +17,7 @@ export interface EntrySpreadSnapshot {
 
 // The reconcile loop is the only writer. Nothing here performs venue reads or
 // persists recovery state; after restart the readout stays unknown until a tick.
-const latest = new WeakMap<Store, Map<string, EntrySpreadSnapshot & { floor: string; mode: string }>>();
+const latest = new WeakMap<Store, Map<string, EntrySpreadSnapshot>>();
 
 export function recordEntrySpreadSnapshot(store: Store, pair: PairRow, ctx: DecideCtx, quantity: string, now: number, action: Action): string | null {
   if (pair.entryFloorBp == null || !pair.b || !['OPENING', 'CONVERTING'].includes(pair.mode)) return null;
@@ -28,8 +28,9 @@ export function recordEntrySpreadSnapshot(store: Store, pair: PairRow, ctx: Deci
   if (!entries) latest.set(store, entries = new Map());
   entries.set(pair.id, {
     observedAt: now, quantity, spreadBp,
-    pauseReason: action.type === 'idle' && isEntrySpreadPauseReason(action.reason) ? action.reason
-      : restingBlocked && action.type === 'cancel' && action.entryFloor ? ENTRY_MAKER_PAUSE_REASON : null,
+    pauseReason: spreadBp === null ? null
+      : action.type === 'idle' && isEntrySpreadPauseReason(action.reason) ? action.reason
+      : restingBlocked && action.type === 'cancel' && action.reprice === 'entry-floor' ? ENTRY_MAKER_PAUSE_REASON : null,
     quoteFailure: spreadBp === null ? ctx.entryQuoteBFailure ?? null : null,
     floor: pair.entryFloorBp, mode: pair.mode,
   });

@@ -27,6 +27,7 @@ import {
   type OrderRow,
   type OrderSnapshot,
   type PairRow,
+  type RepriceBudget,
   type VenuePort,
 } from './types';
 
@@ -503,7 +504,7 @@ async function performPlace(
   // pair until the resolution ladder settles it. Nothing is journaled terminal.
 }
 
-async function performCancel(deps: LoopDeps, pair: PairRow, o: OrderRow, reprice = false, entryFloor = false): Promise<void> {
+async function performCancel(deps: LoopDeps, pair: PairRow, o: OrderRow, reprice?: RepriceBudget): Promise<void> {
   const ref = { venueOrderId: o.venueOrderId ?? undefined, clientText: o.clientId };
   let request: ReturnType<VenuePort['cancel']>;
   if (reprice && !o.cancelRequested) {
@@ -513,7 +514,7 @@ async function performCancel(deps: LoopDeps, pair: PairRow, o: OrderRow, reprice
     // deal honestly if the venue canceled, rather than replacing it uncounted.
     request = observeCall(deps.evidence, 'cancel', { leg: o.leg, client: o.clientId, order: o.venueOrderId }, () => deps.venue.cancel(ref, deps.evidence));
     void request.catch(() => undefined);
-    deps.store.recordRepriceCancel(o, entryFloor);
+    deps.store.recordRepriceCancel(o, reprice);
     if (deps.crashAfterCommit?.()) return;
   } else {
     deps.store.updateOrder(o.pairId, o.leg, o.seq, { cancelRequested: 1 });
@@ -577,7 +578,7 @@ async function perform(deps: LoopDeps, pair: PairRow, action: Action): Promise<v
       if (action.mode === 'HALTED') deps.onFinish?.(pair.id);
       return;
     case 'cancel':
-      return performCancel(deps, pair, action.order, action.reprice, action.entryFloor);
+      return performCancel(deps, pair, action.order, action.reprice);
     case 'place':
       return performPlace(deps, pair, action);
     case 'setLeverage':

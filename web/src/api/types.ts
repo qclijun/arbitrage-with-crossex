@@ -1037,13 +1037,19 @@ export interface DealProgress {
   autoFollow: { following: boolean; family: 'touch' | 'best' };
 }
 
+export interface DealEntryQuoteFailure {
+  category: string;
+  stage: string;
+  httpStatus: number | null;
+}
+
 /** GET /api/deals/:id */
 export interface DealView {
   entrySpread?: {
     observedAt: number; quantity: string; spreadBp: string | null; pauseReason: string | null;
-    quoteFailure?: { category: string; stage: string; httpStatus: number | null } | null;
+    quoteFailure: DealEntryQuoteFailure | null;
     /** The floor this reading was measured against, and the phase that produced it. */
-    floor?: string; mode?: string;
+    floor: string; mode: DealMode;
   } | null;
   pair: DealPair;
   orders: DealOrder[];

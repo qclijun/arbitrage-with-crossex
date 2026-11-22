@@ -131,6 +131,7 @@ describe('entry floor engine lifecycle', () => {
       await w.step();
       expect(readEntrySpreadSnapshot(w.store, w.store.getPair(w.pairId)!)).toMatchObject({
         spreadBp: null,
+        pauseReason: null,
         quoteFailure: { category: 'http', stage: 'book', httpStatus: 429 },
       });
     } finally { w.store.close(); }

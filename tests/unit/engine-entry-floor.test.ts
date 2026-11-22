@@ -49,7 +49,7 @@ describe('OPENING entry spread floor', () => {
     for (const entryQuoteB of [null, '2499']) {
       expect(decide(pair, project(pair, []), 1000, { ...ctx, entryQuoteB })).toEqual({ type: 'idle', reason });
       const maker = order({});
-      expect(decide(pair, project(pair, [maker]), 1000, { ...ctx, entryQuoteB })).toMatchObject({ type: 'cancel', entryFloor: true });
+      expect(decide(pair, project(pair, [maker]), 1000, { ...ctx, entryQuoteB })).toMatchObject({ type: 'cancel', reprice: 'entry-floor' });
     }
     const cancelling = order({ cancelRequested: 1 });
     expect(decide(pair, project(pair, [cancelling]), 1000, { ...ctx, entryQuoteB: '2600' })).toMatchObject({ type: 'cancel' });
@@ -74,7 +74,7 @@ describe('OPENING entry spread floor', () => {
       const pair = { ...base, a: { ...base.a, side }, b: { ...base.b!, side: side === 'BUY' ? 'SELL' as const : 'BUY' as const } };
       const maker = order({ side, price: side === 'BUY' ? '101' : '100' });
       const prices = { ...ctx, bestA: safePrice, touchA: safePrice, entryQuoteB: '100.5' };
-      expect(decide(pair, project(pair, [maker]), 2000, prices)).toMatchObject({ type: 'cancel', order: maker, reprice: true });
+      expect(decide(pair, project(pair, [maker]), 2000, prices)).toMatchObject({ type: 'cancel', order: maker, reprice: 'entry-floor' });
     }
   });
 });

@@ -424,7 +424,7 @@ function decideCore(pair: PairRow, p: Projection, now: number, ctx: DecideCtx, d
         entrySpreadBelowFloor(pair.a.side, makerPrice, ctx.entryQuoteB, pair.entryFloorBp);
       const restingEntryBlocked = pair.entryFloorBp != null && pair.b && m?.state === 'OPEN' &&
         entrySpreadBelowFloor(pair.a.side, m.price, ctx.entryQuoteB, pair.entryFloorBp);
-      if (restingEntryBlocked && m?.state === 'OPEN') return { type: 'cancel', order: m, reprice: true, entryFloor: true };
+      if (restingEntryBlocked && m?.state === 'OPEN') return { type: 'cancel', order: m, reprice: 'entry-floor' };
       if (m && m.state === 'OPEN') {
         // Re-peg is an intent edit: live maker price ≠ intent price → converge.
         if (pair.limitPrice !== null && m.price !== pair.limitPrice) {
@@ -493,7 +493,7 @@ function decideCore(pair: PairRow, p: Projection, now: number, ctx: DecideCtx, d
               now - pair.lastMakerPlacementAt >= TUNING.REPRICE_MIN_INTERVAL_MS &&
               pair.repriceCount < TUNING.MAX_REPRICE_CYCLES
             ) {
-              return { type: 'cancel', order: m, reprice: true };
+              return { type: 'cancel', order: m, reprice: 'best-quote' };
             }
           }
         }

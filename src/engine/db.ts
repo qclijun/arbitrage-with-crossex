@@ -15,7 +15,7 @@ import { claimExclusive, inSavepoint } from './ledger/sqlite';
 import { prepareLedger } from './ledger/version';
 import { SliceLedger } from './slices';
 import { SliceClaims } from './slice-claims';
-import type { AlertRow, LegLeverage, LegSpec, OrderRow, PairMode, PairRow } from './types';
+import type { AlertRow, LegLeverage, LegSpec, OrderRow, PairMode, PairRow, RepriceBudget } from './types';
 
 /** FNV-1a → base36 hash: compresses a whole client uuid into 7 chars so order
  * texts fit Gate's 28-byte cap. */
@@ -342,7 +342,7 @@ export class Store {
 
   /** One initiated reprice cycle: cancel provenance and quota must survive
    * together. A retry of this order can never charge another cycle. */
-  recordRepriceCancel(o: OrderRow, entryFloor = false): void {
+  recordRepriceCancel(o: OrderRow, budget: RepriceBudget): void {
     this.db.exec('BEGIN IMMEDIATE');
     try {
       const marked = this.db.prepare(
@@ -350,7 +350,7 @@ export class Store {
       ).run(o.pairId, o.leg, o.seq);
       if (marked.changes > 0) {
         const pair = this.getPair(o.pairId)!;
-        this.updatePair(o.pairId, entryFloor
+        this.updatePair(o.pairId, budget === 'entry-floor'
           ? { entryFloorRepriceCount: pair.entryFloorRepriceCount + 1 }
           : { repriceCount: pair.repriceCount + 1 });
       }

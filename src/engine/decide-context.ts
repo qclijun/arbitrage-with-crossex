@@ -1,3 +1,5 @@
+import type { EntryQuoteFailure } from './types';
+
 /** Read-only market inputs supplied by the loop to the pure decision boundary. */
 export interface DecideCtx {
   /** Fresh maker peg price on the maker contract — one bid–ask gap behind the
@@ -22,5 +24,5 @@ export interface DecideCtx {
   maxClip: string;
   entryQuoteA?: string | null;
   entryQuoteB?: string | null;
-  entryQuoteBFailure?: { category: string; stage: string; httpStatus: number | null } | null;
+  entryQuoteBFailure?: EntryQuoteFailure | null;
 }

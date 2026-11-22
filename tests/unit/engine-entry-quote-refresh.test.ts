@@ -83,6 +83,25 @@ describe('background entry quote', () => {
     } finally { w.store.close(); }
   });
 
+  it('clears an already-pending timer when a tick-triggered refresh fails', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { w, stall, release } = world();
+    try {
+      await tickPair(w.deps, w.pairId); // leaves a 500 ms refresh timer pending
+      w.clock.advance(1000); // expire the quote without advancing that timer
+      const quote = stall();
+      const tick = tickPair(w.deps, w.pairId); // overlaps the old timer with a synchronous read
+      release(null);
+      await tick;
+      expect(quote).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(500);
+      expect(quote).toHaveBeenCalledTimes(1); // the failed read disarmed the old timer too
+    } finally {
+      vi.useRealTimers();
+      w.store.close();
+    }
+  });
+
   it('stops refreshing once the deal leaves OPENING', async () => {
     const { w, stall, release } = world();
     try {

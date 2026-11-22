@@ -19,7 +19,7 @@ beforeEach(() => server.use(
 it.each([['-5', '-5'], ['+1', '1'], ['.5', '0.5'], ['1.', '1']])('shows spread evidence and submits canonical floor edit %s', async (input, expected) => {
   const view = makeDealView();
   Object.assign(view.pair, { entryFloorBp: '0', reportJson: JSON.stringify({ aFilled: '1', bFilled: '1', unhedged: '0', reason: 'target reached', actualEntrySpreadBp: '12.5' }) });
-  Object.assign(view, { entrySpread: { observedAt: 1, quantity: '1', spreadBp: null, pauseReason: '入场价差超出下限，暂停挂单' } });
+  Object.assign(view, { entrySpread: { observedAt: 1, quantity: '1', spreadBp: '-5', pauseReason: '入场价差超出下限，暂停挂单', quoteFailure: null, floor: '0', mode: 'OPENING' } });
   let sent: unknown;
   server.use(
     http.get('/api/deals/:id', () => HttpResponse.json(env(view))),
@@ -30,7 +30,7 @@ it.each([['-5', '-5'], ['+1', '1'], ['.5', '0.5'], ['1.', '1']])('shows spread e
   renderWithClient(<TradeFlowProvider><DealModal dealId={view.pair.id} onClose={() => {}} /></TradeFlowProvider>);
   const floor = await screen.findByRole('textbox', { name: 'Entry spread floor (bp)' });
   expect(floor).toHaveValue('0');
-  expect(screen.getByText('UNKNOWN')).toBeInTheDocument();
+  expect(screen.getByText('-5 bp')).toBeInTheDocument();
   expect(screen.getByText('12.5 bp')).toBeInTheDocument();
   expect(screen.getByText('Entry spread below floor; quoting paused')).toBeInTheDocument();
   fireEvent.change(floor, { target: { value: 'NaN' } });
@@ -54,7 +54,7 @@ it('hides the whole entry spread section for a legacy null floor', async () => {
 it('shows the converting pause rather than claiming a maker is quoting', async () => {
   const view = makeDealView();
   Object.assign(view.pair, { mode: 'CONVERTING', entryFloorBp: '-5' });
-  Object.assign(view, { entrySpread: { observedAt: 1, quantity: '0.1', spreadBp: '-6', pauseReason: '入场价差超出下限，暂停转 taker' } });
+  Object.assign(view, { entrySpread: { observedAt: 1, quantity: '0.1', spreadBp: '-6', pauseReason: '入场价差超出下限，暂停转 taker', quoteFailure: null, floor: '-5', mode: 'CONVERTING' } });
   server.use(http.get('/api/deals/:id', () => HttpResponse.json(env(view))), ...baseHandlers());
   renderWithClient(<TradeFlowProvider><DealModal dealId={view.pair.id} onClose={() => {}} /></TradeFlowProvider>);
   expect(await screen.findByText('Entry spread below floor; taker conversion paused')).toBeInTheDocument();
