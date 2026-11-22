@@ -966,6 +966,7 @@ export interface DealPair {
   hedgeRejectStreak: number;
   /** Automatic reprice cycles consumed (monotone; NOT reset by a fill). */
   repriceCount: number;
+  entryFloorRepriceCount: number;
   /** Consecutive post-only rejections for a `'best'` deal only. Part of a
    * reject budget — delivered because the whole row is, but deliberately NOT
    * surfaced as progress. */
@@ -1023,11 +1024,13 @@ export interface DealProjection {
 export type DealPause =
   | { kind: 'book-unavailable'; since: number }
   | { kind: 'reprice-cap' }
+  | { kind: 'entry-floor-cap' }
   | { kind: 'maker-backoff'; until: number };
 
 /** Explainable execution progress (mirrors the route's `dealProgress`). */
 export interface DealProgress {
   reprice: { used: number; limit: number };
+  entryFloorReprice: { used: number; limit: number };
   pause: DealPause | null;
   /** `following` is false once the user pins a price (manual control), while
    * `family` still names what a restore would re-quote at. */
@@ -1038,6 +1041,7 @@ export interface DealProgress {
 export interface DealView {
   entrySpread?: {
     observedAt: number; quantity: string; spreadBp: string | null; pauseReason: string | null;
+    quoteFailure?: { category: string; stage: string; httpStatus: number | null } | null;
     /** The floor this reading was measured against, and the phase that produced it. */
     floor?: string; mode?: string;
   } | null;

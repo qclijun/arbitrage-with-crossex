@@ -24,7 +24,7 @@ export function deal(
     id, mode: opts.mode ?? 'OPENING',
     a: leg(a.contract, a.side, a.reduceOnly), b: b ? leg(b.contract, b.side, b.reduceOnly) : null,
     targetQty: qty, limitPrice: '2500', pricePolicy: 'fixed', autoPricePolicy: 'touch', deadlineAt: null,
-    makerNotBefore: 0, hedgeNotBefore: 0, pocRejects: 0, hedgeRejectStreak: 0, repriceCount: 0,
+    makerNotBefore: 0, hedgeNotBefore: 0, pocRejects: 0, hedgeRejectStreak: 0, repriceCount: 0, entryFloorRepriceCount: 0,
     lastMakerPlacementAt: 0, postOnlyRejects: 0, bookOutageStartedAt: 0, maxClip: null, clipBandBp: null,
     haltReason: null, reportJson: null, createdAt: opts.createdAt ?? 100,
   });

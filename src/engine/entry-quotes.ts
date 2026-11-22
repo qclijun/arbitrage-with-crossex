@@ -17,7 +17,7 @@ interface EntryQuoteDeps {
 export async function readEntryPrices(
   deps: EntryQuoteDeps, pair: PairRow, p: Projection,
   sizing: Pick<DecideCtx, 'refB' | 'maxClip'>, fetchRefA: boolean, fetchEntry: boolean,
-): Promise<Pick<DecideCtx, 'refA' | 'entryQuoteA' | 'entryQuoteB'> & { entryQuoteQty: string; entryQuoteAgeMs?: number }> {
+): Promise<Pick<DecideCtx, 'refA' | 'entryQuoteA' | 'entryQuoteB' | 'entryQuoteBFailure'> & { entryQuoteQty: string; entryQuoteAgeMs?: number }> {
   // Entry-depth IO must never delay an existing hedge or a risk-reducing cancel.
   const skipEntry = fetchEntry && decideBeforeMakerPrices(pair, p, deps.clock.now(), {
     touchA: null, bestA: null, bookOutageObservedAt: null, refA: '0', ...sizing,
@@ -34,12 +34,17 @@ export async function readEntryPrices(
       () => deps.venue.takerQuote(spec.contract, spec.side, entryQuoteQty, deps.evidence, fresh));
   };
   const entryQuoteA = read && pair.mode === 'CONVERTING' ? await quote('A') : null;
-  if (!deps.backgroundEntryQuote) return { refA, entryQuoteQty, entryQuoteA, entryQuoteB: read ? await quote('B') : null };
+  const quoteFailure = () => deps.venue.entryQuoteFailure?.(pair.b!.contract, pair.b!.side, entryQuoteQty) ?? null;
+  if (!deps.backgroundEntryQuote) {
+    const entryQuoteB = read ? await quote('B') : null;
+    return { refA, entryQuoteQty, entryQuoteA, entryQuoteB, entryQuoteBFailure: entryQuoteB === null && read ? quoteFailure() : null };
+  }
   if (!read) {
     forgetHedgeQuote(deps.venue, pair.id);
     return { refA, entryQuoteQty, entryQuoteA, entryQuoteB: null };
   }
   // A timer-fired refresh is observed under the last tick that read the quote.
   const { quote: entryQuoteB, ageMs } = await cachedHedgeQuote(deps.venue, deps.clock, pair, entryQuoteQty, () => quote('B', true));
-  return { refA, entryQuoteQty, entryQuoteA, entryQuoteB, entryQuoteAgeMs: ageMs };
+  return { refA, entryQuoteQty, entryQuoteA, entryQuoteB, entryQuoteAgeMs: ageMs,
+    entryQuoteBFailure: entryQuoteB === null ? quoteFailure() : null };
 }

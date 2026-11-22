@@ -287,6 +287,24 @@ describe('the open ledger is held exclusively', () => {
 });
 
 describe('additive steps', () => {
+  it('upgrades a version-7 ledger and defaults the independent entry-floor budget to zero', () => {
+    const dir = tempDir();
+    const file = path.join(dir, 'deals.sqlite');
+    new Store(file, { now: NOW }).close();
+    raw(file, (db) => {
+      db.exec('ALTER TABLE pair DROP COLUMN entry_floor_reprice_count');
+      db.prepare('DELETE FROM ledger_migration WHERE to_version = 8').run();
+      db.exec('PRAGMA user_version = 7');
+    });
+    const store = new Store(file, { now: NOW + 1 });
+    expect(store.listPairs()).toEqual([]);
+    store.close();
+    raw(file, (db) => {
+      expect(userVersion(db)).toBe(8);
+      expect((db.prepare('PRAGMA table_info(pair)').all() as { name: string }[]).some(c => c.name === 'entry_floor_reprice_count')).toBe(true);
+    });
+  });
+
   it('upgrade a version-1 ledger whose deal is still executing, without refusing or touching the deal', () => {
     const dir = tempDir();
     const file = path.join(dir, 'deals.sqlite');

@@ -245,7 +245,7 @@ describe('POST /api/deals', () => {
       hedgeNotBefore: 0,
       pocRejects: 0,
       hedgeRejectStreak: 0,
-      repriceCount: 0,
+      repriceCount: 0, entryFloorRepriceCount: 0,
       lastMakerPlacementAt: 0,
       postOnlyRejects: 0,
       bookOutageStartedAt: 0,
@@ -1348,12 +1348,13 @@ describe('deal view progress (ticket 07)', () => {
     mockGateGet('/rule/symbols', { body: simRules() });
     mockGateGet('/accounts', { fixture: 'account.json' });
     capReads();
-    await app.inject({
+    const created = await app.inject({
       method: 'POST',
       url: '/api/deals',
       headers: HOST,
       payload: makerPayload({ pricePolicy: 'best' }),
     });
+    expect(created.statusCode, created.body).toBe(202);
     return { ...w, id: 'deal-000001' };
   }
 
@@ -1367,6 +1368,17 @@ describe('deal view progress (ticket 07)', () => {
     w.store.updatePair(w.id, { repriceCount: 3 });
     const view = await viewOf(w.id);
     expect(view.progress.reprice).toMatchObject({ used: 3, limit: TUNING.MAX_REPRICE_CYCLES });
+  });
+
+  it('reports entry-floor protection separately from best-quote chasing', async () => {
+    const w = await mkBest();
+    w.store.updatePair(w.id, { entryFloorRepriceCount: 2 });
+    expect((await viewOf(w.id)).progress).toMatchObject({
+      reprice: { used: 0, limit: TUNING.MAX_REPRICE_CYCLES },
+      entryFloorReprice: { used: 2, limit: TUNING.MAX_ENTRY_FLOOR_REPRICE_CYCLES },
+    });
+    w.store.updatePair(w.id, { entryFloorRepriceCount: TUNING.MAX_ENTRY_FLOOR_REPRICE_CYCLES });
+    expect((await viewOf(w.id)).progress.pause).toMatchObject({ kind: 'entry-floor-cap' });
   });
 
   it('reports no pause while the book is healthy, and A pause once it goes unquotable', async () => {

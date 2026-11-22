@@ -41,6 +41,10 @@ export interface ObservationFields {
   startedMonoMs?: number;
   httpStatus?: number;
   errorCategory?: 'rate-limit' | 'http' | 'transport';
+  /** Public book diagnostics: safe category/stage/code only, never upstream text. */
+  bookFailureCategory?: 'timeout' | 'http' | 'network' | 'tls' | 'invalid-response' | 'unsupported' | 'unexpected';
+  bookFailureStage?: 'setup' | 'metadata' | 'discovery' | 'book';
+  bookErrorCode?: string;
   /** Venue-clock ms of the read order's last update (OrderSnapshot.updateTime). */
   sourceTime?: number;
   /** Venue state of that same read: a cancelled order's updateTime is the cancel, not a fill. */
@@ -67,7 +71,7 @@ const stages = new Set(['tick-start', 'tick-end', 'fill-confirmed', 'registered'
   'intent', 'intent-changed', 'projection', 'decision', 'cache', 'order-linked', 'hedge-wait']);
 const fieldKeys = ['client', 'order', 'fill', 'cacheKey', 'reason', 'contract',
   'quantity', 'cumulative', 'aFilled', 'bFilled', 'aReserved', 'bReserved', 'unreserved', 'price', 'entryQuoteB', 'entrySpreadBp', 'restingSpreadBp', 'actualUnhedged', 'waitState', 'waitMs',
-  'leg', 'outcome', 'operation', 'mode', 'policy', 'action', 'errorCategory',
+  'leg', 'outcome', 'operation', 'mode', 'policy', 'action', 'errorCategory', 'bookFailureCategory', 'bookFailureStage', 'bookErrorCode',
   'cacheHit', 'cacheWrittenUtcMs', 'receivedUtcMs', 'cacheResidenceMs', 'startedMonoMs', 'httpStatus', 'sourceTime', 'sourceState', 'sourceReason', 'makerFastPoll', 'entryQuoteAgeMs'] as const;
 
 const reasonCodes: ReadonlyArray<readonly [string, string]> = [
@@ -304,8 +308,21 @@ export function observeCall<T>(ctx: ObservationContext | undefined, operation: s
   return request.then(result => {
     const kind = (result as { kind?: string } | null)?.kind;
     const read = result as { snapshot?: OrderSnapshot; found?: OrderSnapshot } | null;
-    const outcome = kind === 'reject' ? 'reject' : kind === 'unknown' || kind === 'error' || result === null || (result as { covered?: boolean } | null)?.covered === false
+    const bookFailure = (result as { failure?: {
+      category?: 'timeout' | 'http' | 'network' | 'tls' | 'invalid-response' | 'unsupported' | 'unexpected';
+      stage?: 'setup' | 'metadata' | 'discovery' | 'book';
+      httpStatus?: number | null;
+      errorCode?: string | null;
+    } | null } | null)?.failure;
+    const outcome = kind === 'reject' ? 'reject' : kind === 'unknown' || kind === 'error' || result === null || bookFailure || (result as { covered?: boolean } | null)?.covered === false
       ? 'unknown' : kind === 'notFound' ? 'notFound' : 'ok';
+    const failure = bookFailure ? {
+      bookFailureCategory: bookFailure.category,
+      bookFailureStage: bookFailure.stage,
+      bookErrorCode: bookFailure.errorCode ?? undefined,
+      httpStatus: bookFailure.httpStatus ?? undefined,
+      errorCategory: bookFailure.httpStatus === 429 ? 'rate-limit' as const : 'http' as const,
+    } : {};
     const snapshot = read?.snapshot ?? read?.found;
     const sourceTime = snapshot?.updateTime;
     // sourceReason travels WITH sourceState wherever the venue answered a state:
@@ -313,7 +330,7 @@ export function observeCall<T>(ctx: ObservationContext | undefined, operation: s
     // nothing" and "we never asked", which is what makes an unexplained cancel
     // diagnosable from the evidence alone.
     const source = snapshot ? { sourceState: snapshot.rawStatus, sourceReason: snapshot.reason } : {};
-    recordObservation(ctx, 'receipt', { ...fields, operation, startedMonoMs, outcome, ...(sourceTime ? { sourceTime } : {}), ...source });
+    recordObservation(ctx, 'receipt', { ...fields, operation, startedMonoMs, outcome, ...failure, ...(sourceTime ? { sourceTime } : {}), ...source });
     return result;
   }, err => {
     recordObservation(ctx, 'receipt', { ...fields, operation, startedMonoMs, outcome: 'unknown', ...errorFields(err) });

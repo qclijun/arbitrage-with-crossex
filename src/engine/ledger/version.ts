@@ -116,6 +116,12 @@ export const LEDGER_STEPS: readonly LedgerStep[] = [
     quiescent: false,
     apply: (db) => db.exec('ALTER TABLE pair ADD COLUMN entry_floor_bp TEXT'),
   },
+  {
+    // Entry-floor protective cancels have their own budget, separate from book chasing.
+    to: 8,
+    quiescent: false,
+    apply: (db) => db.exec('ALTER TABLE pair ADD COLUMN entry_floor_reprice_count INTEGER NOT NULL DEFAULT 0'),
+  },
 ];
 
 export const LEDGER_VERSION = LEDGER_STEPS.at(-1)!.to;

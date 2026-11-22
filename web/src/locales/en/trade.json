@@ -204,6 +204,7 @@
     "entrySpreadConvertPaused": "Entry spread below floor; taker conversion paused",
     "entrySpread": "Entry spread",
     "currentEntrySpread": "Current entry spread",
+  "entryQuoteFailure": "Hedge book read failed ({{category}} / {{stage}}); spread cannot be verified",
     "entrySpreadObserved": "Last observed · quantity",
     "actualEntrySpread": "Actual entry spread",
     "entrySpreadPaused": "Entry spread below floor; quoting paused",
@@ -262,11 +263,13 @@
     "serverSide": "The deal runs server-side — closing this view never affects it",
     "dustTitle": "Left over below the venue's lot size, so it can't be sent. It stays unhedged.",
     "reprices": "Reprices",
+  "entryFloorReprises": "Entry-floor cancels",
     "pinnedTitle": "A price is pinned. The deal does not follow the book until you restore auto-follow.",
     "autoFollowing": "Auto-following {{family}}",
     "notAutoFollowing": "Not auto-following — price pinned (would follow {{family}})",
     "pauseBookUnavailable": "Book unavailable — quoting paused",
     "pauseRepriceCap": "Reprice limit reached — keeping the last quote",
+  "pauseEntryFloorCap": "Entry-floor cancel limit reached — maker re-placement paused",
     "pauseMakerBackoff": "Backing off before the next quote"
   }
 }

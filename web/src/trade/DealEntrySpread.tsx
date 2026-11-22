@@ -19,6 +19,10 @@ export function DealEntrySpread({ pair, snapshot, report }: {
       {snapshot && <><dt>{t('trade.deal.entrySpreadObserved')}</dt><dd>{new Date(snapshot.observedAt).toLocaleTimeString()} · {snapshot.quantity}</dd></>}
       {report && <><dt>{t('trade.deal.actualEntrySpread')}</dt><dd>{report.actualEntrySpreadBp == null ? 'UNKNOWN' : `${report.actualEntrySpreadBp} bp`}</dd></>}
     </dl>
+    {snapshot?.quoteFailure && <p role="status" className="mt-2 text-amber-300">
+      {t('trade.deal.entryQuoteFailure', { category: snapshot.quoteFailure.category, stage: snapshot.quoteFailure.stage })}
+      {snapshot.quoteFailure.httpStatus === null ? '' : ` · HTTP ${snapshot.quoteFailure.httpStatus}`}
+    </p>}
     {snapshot?.pauseReason && <p role="status" className="mt-2 text-amber-300">{t(pair.mode === 'CONVERTING' ? 'trade.deal.entrySpreadConvertPaused' : 'trade.deal.entrySpreadPaused')}</p>}
     <form className="mt-2 flex flex-wrap items-center gap-2" onSubmit={event => {
       event.preventDefault();

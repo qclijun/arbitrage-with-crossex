@@ -65,7 +65,7 @@ function dealRow(id: string, plan: DealPlan, preview: Preview, intentId: string,
     entryFloorBp: preview.judgement.content.entryFloorBp,
     // A typed price stays put; a re-peg without one returns to the same-side best.
     pricePolicy: preview.judgement.content.makerPricing, autoPricePolicy: 'best', deadlineAt: now + plan.timeoutSec * 1000,
-    makerNotBefore: 0, hedgeNotBefore: 0, pocRejects: 0, hedgeRejectStreak: 0, repriceCount: 0,
+    makerNotBefore: 0, hedgeNotBefore: 0, pocRejects: 0, hedgeRejectStreak: 0, repriceCount: 0, entryFloorRepriceCount: 0,
     lastMakerPlacementAt: 0, postOnlyRejects: 0, bookOutageStartedAt: 0,
     // MARKET IOC clips and hedge, as confirmed: no price band is claimed.
     maxClip: null, clipBandBp: null, haltReason: null, reportJson: null, createdAt: now,

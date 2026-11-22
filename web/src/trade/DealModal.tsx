@@ -68,6 +68,8 @@ function pauseText(pause: DealPause): string {
       return translate('trade.deal.pauseBookUnavailable');
     case 'reprice-cap':
       return translate('trade.deal.pauseRepriceCap');
+    case 'entry-floor-cap':
+      return translate('trade.deal.pauseEntryFloorCap');
     case 'maker-backoff':
       return translate('trade.deal.pauseMakerBackoff');
   }
@@ -273,6 +275,14 @@ export function DealModal({ dealId, onClose }: { dealId: string; onClose: () => 
                     {progress.reprice.used} / {progress.reprice.limit}
                   </span>
                 </span>
+                {pair.entryFloorBp != null && (
+                  <span>
+                    {t('trade.deal.entryFloorReprises')}{' '}
+                    <span data-testid="entry-floor-reprice-usage" className="num text-ink-200">
+                      {progress.entryFloorReprice.used} / {progress.entryFloorReprice.limit}
+                    </span>
+                  </span>
+                )}
                 <span
                   data-testid="auto-follow"
                   className={progress.autoFollow.following ? 'text-cyan-300' : 'text-amber-300'}

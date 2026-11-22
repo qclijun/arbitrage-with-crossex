@@ -22,4 +22,5 @@ export interface DecideCtx {
   maxClip: string;
   entryQuoteA?: string | null;
   entryQuoteB?: string | null;
+  entryQuoteBFailure?: { category: string; stage: string; httpStatus: number | null } | null;
 }

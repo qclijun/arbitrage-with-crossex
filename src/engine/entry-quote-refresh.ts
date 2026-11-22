@@ -17,6 +17,8 @@ export type FreshQuoteRead = () => Promise<string | null>;
 interface CachedQuote {
   key: string; value: string | null; receivedAt: number | null;
   inflight: Promise<void> | null; timer: ReturnType<typeof setTimeout> | null;
+  /** A failed refresh disarms background polling; a tick may still force a synchronous retry. */
+  backgroundFailed: boolean;
   /** The latest tick's read (its observation context); a tick read the quote since the last receipt. */
   read: FreshQuoteRead; used: boolean; dropped: boolean;
 }
@@ -26,10 +28,16 @@ function refresh(clock: Clock, q: CachedQuote): void {
   q.inflight = q.read()
     .catch(() => null) // unavailable, as the venue reports any read failure; the floor then pauses
     .then(value => {
-      q.value = value;
-      q.receivedAt = clock.now();
+      if (value !== null) {
+        q.value = value;
+        q.receivedAt = clock.now();
+        q.backgroundFailed = false;
+      } else {
+        // Do not destroy a usable quote, nor stamp a failure as a fresh receipt.
+        q.backgroundFailed = true;
+      }
       q.used = false;
-      if (q.dropped) return;
+      if (q.dropped || q.backgroundFailed) return;
       // Re-arm only while ticks keep reading: a deal that stopped ticking stops refreshing on its own.
       q.timer = setTimeout(() => { q.timer = null; if (q.used && !q.inflight) refresh(clock, q); }, REFRESH_AFTER_MS);
       q.timer.unref?.();
@@ -46,16 +54,16 @@ export async function cachedHedgeQuote(
   let q = byPair.get(pair.id);
   if (!q || q.key !== key) {
     if (q) forgetHedgeQuote(venue, pair.id);
-    byPair.set(pair.id, q = { key, value: null, receivedAt: null, inflight: null, timer: null, read, used: false, dropped: false });
+    byPair.set(pair.id, q = { key, value: null, receivedAt: null, inflight: null, timer: null, backgroundFailed: false, read, used: false, dropped: false });
   }
   const cached = q;
   cached.read = read;
   const age = () => cached.receivedAt === null ? Infinity : clock.now() - cached.receivedAt;
-  // Timer-less fallback: first read, a missed timer, or a quote no tick read for a while.
-  if (!cached.inflight && age() >= REFRESH_AFTER_MS) refresh(clock, cached);
+  // An expired quote always forces a tick read, even while background polling is disarmed.
+  if (!cached.inflight && (age() >= MAX_AGE_MS || (!cached.backgroundFailed && age() >= REFRESH_AFTER_MS))) refresh(clock, cached);
   if (age() >= MAX_AGE_MS) await cached.inflight;
   cached.used = true;
-  return { quote: cached.value, ageMs: age() };
+  return { quote: age() >= MAX_AGE_MS ? null : cached.value, ageMs: age() };
 }
 
 /** Stop refreshing a deal that no longer needs the quote; a read still in flight lands in a dropped entry. */

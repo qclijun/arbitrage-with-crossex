@@ -46,6 +46,7 @@ interface PairDbRow {
   poc_rejects: number;
   hedge_reject_streak: number;
   reprice_count: number;
+  entry_floor_reprice_count: number;
   last_maker_placement_at: number;
   post_only_rejects: number;
   book_outage_started_at: number;
@@ -112,6 +113,7 @@ function toPair(r: PairDbRow): PairRow {
     // `undefined`. The defaults are load-bearing: `undefined + 1` is NaN and
     // `undefined >= cap` is false, which would silently disable the reprice cap.
     repriceCount: r.reprice_count ?? 0,
+    entryFloorRepriceCount: r.entry_floor_reprice_count ?? 0,
     lastMakerPlacementAt: r.last_maker_placement_at ?? 0,
     postOnlyRejects: r.post_only_rejects ?? 0,
     bookOutageStartedAt: r.book_outage_started_at ?? 0,
@@ -182,6 +184,7 @@ export interface PairPatch {
   pocRejects?: number;
   hedgeRejectStreak?: number;
   repriceCount?: number;
+  entryFloorRepriceCount?: number;
   lastMakerPlacementAt?: number;
   postOnlyRejects?: number;
   bookOutageStartedAt?: number;
@@ -214,6 +217,7 @@ const PAIR_COLS: Record<keyof PairPatch, string> = {
   pocRejects: 'poc_rejects',
   hedgeRejectStreak: 'hedge_reject_streak',
   repriceCount: 'reprice_count',
+  entryFloorRepriceCount: 'entry_floor_reprice_count',
   lastMakerPlacementAt: 'last_maker_placement_at',
   postOnlyRejects: 'post_only_rejects',
   bookOutageStartedAt: 'book_outage_started_at',
@@ -290,9 +294,9 @@ export class Store {
            b_contract, b_side, b_lot, b_min_size, b_min_notional, b_tick, b_reduce_only,
            target_qty, limit_price, price_policy, auto_price_policy, deadline_at,
            maker_not_before, hedge_not_before, poc_rejects, hedge_reject_streak,
-           reprice_count, last_maker_placement_at, post_only_rejects, book_outage_started_at,
+           reprice_count, entry_floor_reprice_count, last_maker_placement_at, post_only_rejects, book_outage_started_at,
            max_clip, clip_band_bp, entry_floor_bp, halt_reason, report_json, created_at, purpose, purpose_context, leverage_json)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       )
       .run(
         p.id, p.mode,
@@ -301,7 +305,7 @@ export class Store {
         p.b?.minSize ?? null, p.b?.minNotional ?? null, p.b?.tick ?? null, p.b?.reduceOnly ? 1 : 0,
         p.targetQty, p.limitPrice, p.pricePolicy, p.autoPricePolicy, p.deadlineAt,
         p.makerNotBefore, p.hedgeNotBefore, p.pocRejects, p.hedgeRejectStreak,
-        p.repriceCount, p.lastMakerPlacementAt, p.postOnlyRejects, p.bookOutageStartedAt,
+        p.repriceCount, p.entryFloorRepriceCount, p.lastMakerPlacementAt, p.postOnlyRejects, p.bookOutageStartedAt,
         p.maxClip, p.clipBandBp, p.entryFloorBp ?? null, p.haltReason, p.reportJson, p.createdAt,
         p.purpose ?? null, p.purposeContext ?? null, p.leverage?.length ? JSON.stringify(p.leverage) : null,
       );
@@ -338,7 +342,7 @@ export class Store {
 
   /** One initiated reprice cycle: cancel provenance and quota must survive
    * together. A retry of this order can never charge another cycle. */
-  recordRepriceCancel(o: OrderRow): void {
+  recordRepriceCancel(o: OrderRow, entryFloor = false): void {
     this.db.exec('BEGIN IMMEDIATE');
     try {
       const marked = this.db.prepare(
@@ -346,7 +350,9 @@ export class Store {
       ).run(o.pairId, o.leg, o.seq);
       if (marked.changes > 0) {
         const pair = this.getPair(o.pairId)!;
-        this.updatePair(o.pairId, { repriceCount: pair.repriceCount + 1 });
+        this.updatePair(o.pairId, entryFloor
+          ? { entryFloorRepriceCount: pair.entryFloorRepriceCount + 1 }
+          : { repriceCount: pair.repriceCount + 1 });
       }
       this.db.exec('COMMIT');
     } catch (error) {

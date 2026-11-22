@@ -19,7 +19,11 @@ vi.mock('node:worker_threads', async importOriginal => {
     }
   } };
 });
-vi.mock('../../src/core/estimate/books', () => ({ fetchVenueBook: vi.fn() }));
+const bookMocks = vi.hoisted(() => ({ fetch: vi.fn() }));
+vi.mock('../../src/core/estimate/books', () => ({
+  fetchVenueBook: bookMocks.fetch,
+  fetchVenueBookWithDiagnostics: vi.fn(async (...args: unknown[]) => ({ book: await bookMocks.fetch(...args), failure: null })),
+}));
 const dirs: string[] = [];
 afterEach(async () => { for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true }); });
 async function setup() {

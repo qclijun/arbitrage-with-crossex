@@ -86,7 +86,7 @@ function activeDeal(store: Store, contract: string): void {
     id: 'other-deal', mode: 'OPENING',
     a: { contract, side: 'BUY', lot: '0.001', minSize: '0', minNotional: '0', tick: '0.01' }, b: null,
     targetQty: '0.1', limitPrice: '2500', pricePolicy: 'fixed', autoPricePolicy: 'touch', deadlineAt: null,
-    makerNotBefore: 0, hedgeNotBefore: 0, pocRejects: 0, hedgeRejectStreak: 0, repriceCount: 0,
+    makerNotBefore: 0, hedgeNotBefore: 0, pocRejects: 0, hedgeRejectStreak: 0, repriceCount: 0, entryFloorRepriceCount: 0,
     lastMakerPlacementAt: 0, postOnlyRejects: 0, bookOutageStartedAt: 0, maxClip: null, clipBandBp: null,
     haltReason: null, reportJson: null, createdAt: 1,
   } satisfies PairRow);

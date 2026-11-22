@@ -157,6 +157,7 @@ export function makeDealView(overrides?: {
   orders?: DealOrder[];
   projection?: Partial<DealProjection>;
   progress?: Partial<DealProgress>;
+  entrySpread?: DealView['entrySpread'];
 }): DealView {
   const pair: DealPair = {
     id: 'd1',
@@ -172,7 +173,7 @@ export function makeDealView(overrides?: {
     hedgeNotBefore: 0,
     pocRejects: 0,
     hedgeRejectStreak: 0,
-    repriceCount: 0,
+    repriceCount: 0, entryFloorRepriceCount: 0,
     postOnlyRejects: 0,
     lastMakerPlacementAt: 0,
     bookOutageStartedAt: 0,
@@ -185,6 +186,7 @@ export function makeDealView(overrides?: {
   };
   return {
     pair,
+    entrySpread: overrides?.entrySpread ?? null,
     orders: overrides?.orders ?? [],
     projection: {
       aFilled: '0',
@@ -203,6 +205,7 @@ export function makeDealView(overrides?: {
     // `makeFourLegDealView`.
     progress: {
       reprice: { used: 0, limit: 20 },
+      entryFloorReprice: { used: 0, limit: 20 },
       pause: null,
       autoFollow: { following: true, family: 'touch' },
       ...overrides?.progress,
@@ -219,6 +222,7 @@ export function makeFourLegDealView(overrides?: {
   orders?: DealOrder[];
   projection?: Partial<DealProjection>;
   progress?: Partial<DealProgress>;
+  entrySpread?: DealView['entrySpread'];
 }): DealView {
   return makeDealView({
     ...overrides,

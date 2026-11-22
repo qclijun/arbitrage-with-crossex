@@ -8,6 +8,7 @@ export interface EntrySpreadSnapshot {
   quantity: string;
   spreadBp: string | null;
   pauseReason: string | null;
+  quoteFailure?: { category: string; stage: string; httpStatus: number | null } | null;
   /** The floor this reading was measured against (still equal to the pair's own). */
   floor: string;
   /** The phase that produced it — a finished deal is described by an earlier one. */
@@ -28,7 +29,8 @@ export function recordEntrySpreadSnapshot(store: Store, pair: PairRow, ctx: Deci
   entries.set(pair.id, {
     observedAt: now, quantity, spreadBp,
     pauseReason: action.type === 'idle' && isEntrySpreadPauseReason(action.reason) ? action.reason
-      : restingBlocked && action.type === 'cancel' && action.reprice ? ENTRY_MAKER_PAUSE_REASON : null,
+      : restingBlocked && action.type === 'cancel' && action.entryFloor ? ENTRY_MAKER_PAUSE_REASON : null,
+    quoteFailure: spreadBp === null ? ctx.entryQuoteBFailure ?? null : null,
     floor: pair.entryFloorBp, mode: pair.mode,
   });
   return spreadBp;
@@ -37,7 +39,7 @@ export function recordEntrySpreadSnapshot(store: Store, pair: PairRow, ctx: Deci
 export function readEntrySpreadSnapshot(store: Store, pair: PairRow): EntrySpreadSnapshot | null {
   const snapshot = latest.get(store)?.get(pair.id);
   if (!snapshot || pair.entryFloorBp == null || snapshot.floor !== pair.entryFloorBp) return null;
-  const { observedAt, quantity, spreadBp, pauseReason, floor, mode } = snapshot;
+  const { observedAt, quantity, spreadBp, pauseReason, quoteFailure, floor, mode } = snapshot;
   // A FINISHED deal keeps its last observation: it is the only record of the
   // spread that was live while the deal ran, and dropping it because the mode
   // moved on turned a diagnosable 0-fill deal into two bare UNKNOWNs. The pause
@@ -48,5 +50,5 @@ export function readEntrySpreadSnapshot(store: Store, pair: PairRow): EntrySprea
   // phase the reading belongs to, so a newer one can never restyle an old number.
   const historical = mode !== pair.mode;
   if (historical && pair.mode !== 'DONE') return null;
-  return { observedAt, quantity, spreadBp, pauseReason: historical ? null : pauseReason, floor, mode };
+  return { observedAt, quantity, spreadBp, pauseReason: historical ? null : pauseReason, quoteFailure: quoteFailure ?? null, floor, mode };
 }

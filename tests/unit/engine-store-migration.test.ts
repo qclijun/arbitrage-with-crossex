@@ -220,7 +220,7 @@ describe('Store migration of a pre-existing file', () => {
 
       // ...and the new columns are writable and read back.
       store.updatePair('old-deal', {
-        repriceCount: 3,
+        repriceCount: 3, entryFloorRepriceCount: 2,
         lastMakerPlacementAt: 999,
         postOnlyRejects: 12,
         autoPricePolicy: 'best',
@@ -308,7 +308,7 @@ describe('Store migration of a pre-existing file', () => {
         hedgeNotBefore: 0,
         pocRejects: 0,
         hedgeRejectStreak: 0,
-        repriceCount: 7,
+        repriceCount: 7, entryFloorRepriceCount: 4,
         lastMakerPlacementAt: 555,
         postOnlyRejects: 4,
         bookOutageStartedAt: 0,

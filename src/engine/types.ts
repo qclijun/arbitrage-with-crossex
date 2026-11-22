@@ -74,6 +74,8 @@ export interface PairRow {
    * it is NOT reset when the maker fills (unlike `pocRejects`). Defaults to 0
    * for a row written before the column existed. */
   repriceCount: number;
+  /** Entry-floor protective cancels, independent of best-quote chasing. */
+  entryFloorRepriceCount: number;
   /** Consecutive post-only (would-cross) rejections on leg A, for a `'best'`
    * deal ONLY. Kept SEPARATE from `pocRejects` because quoting at the same-side
    * best makes a post-only rejection an expected book-jitter event, not a
@@ -262,6 +264,8 @@ export interface VenuePort {
    * deals require a valid positive, uncrossed two-sided book. */
   /** Full-quantity taker VWAP, null for unavailable/insufficient depth. `fresh` skips the price memo. */
   takerQuote(contract: string, side: Side, qty: string, evidence?: ObservationContext, fresh?: boolean): Promise<string | null>;
+  /** Safe diagnostics for the latest underlying book read; null for depth-only failure/success. */
+  entryQuoteFailure?(contract: string, side: Side, qty: string): { category: string; stage: string; httpStatus: number | null } | null;
   refPrice(contract: string, requireQuotableBook?: boolean, evidence?: ObservationContext): Promise<string | null>;
   /** Set one contract's position leverage — a wire mutation. */
   setLeverage(contract: string, leverage: string, evidence?: ObservationContext): Promise<LeverageOutcome>;
@@ -314,7 +318,7 @@ export type Action =
   | { type: 'idle'; reason?: string }
   | { type: 'setMode'; mode: PairMode; reason: string; haltReason?: string }
   | { type: 'place'; leg: Leg; kind: 'maker' | 'taker'; tif: 'poc' | 'ioc'; qty: string; price?: string }
-  | { type: 'cancel'; order: OrderRow; reprice?: boolean }
+  | { type: 'cancel'; order: OrderRow; reprice?: boolean; entryFloor?: boolean }
   | { type: 'setLeverage'; leg: Leg; leverage: string }
   | { type: 'finish'; report: Report };
 
@@ -352,6 +356,8 @@ export interface Tuning {
    * the last quote live (no taker conversion) until a fill, a manual command,
    * or the absolute deadline. */
   MAX_REPRICE_CYCLES: number;
+  /** Maximum entry-floor protective cancels before maker re-placement pauses. */
+  MAX_ENTRY_FLOOR_REPRICE_CYCLES: number;
   /** Maximum consecutive post-only (would-cross) REJECTIONS of the `'best'`
    * maker before the deal abandons maker acquisition and CONVERTS: it cancels
    * the remainder and completes it with taker. Same magnitude as the reprice
@@ -382,6 +388,7 @@ export const TUNING: Tuning = {
   REPRICE_MIN_INTERVAL_MS: 60_000,
   ENTRY_FLOOR_RECOVERY_MS: 5_000,
   MAX_REPRICE_CYCLES: 20,
+  MAX_ENTRY_FLOOR_REPRICE_CYCLES: 20,
   MAX_POST_ONLY_REJECTS: 20,
   BOOK_OUTAGE_CANCEL_MS: 30_000,
 };

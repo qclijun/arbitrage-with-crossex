@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { fxStr } from '../../src/engine/fx';
+import { readEntrySpreadSnapshot } from '../../src/engine/entry-spread-observation';
 import { mkWorld, A_CONTRACT, B_CONTRACT } from './engine-sim';
 
 function readObservationRows(dir: string): Array<Record<string, unknown>> {
@@ -104,6 +105,37 @@ describe('entry floor engine lifecycle', () => {
       expect(fxStr(w.venue.liveOrder(A_CONTRACT)!.qty)).toBe('0.102');
     } finally { w.store.close(); }
   });
+  it('charges a protective cancel to its own budget and never to best-quote chasing', async () => {
+    const w = mkWorld({ pricePolicy: 'best' });
+    try {
+      w.store.updatePair(w.pairId, { entryFloorBp: '0' });
+      w.venue.books.set(B_CONTRACT, { bid: '2501', ask: '2502' });
+      await w.step();
+      expect(w.venue.liveOrder(A_CONTRACT)).toBeDefined();
+      w.venue.books.delete(B_CONTRACT);
+      await w.step();
+      expect(w.store.getPair(w.pairId)).toMatchObject({ entryFloorRepriceCount: 1, repriceCount: 0 });
+      await w.step(); // confirming the same cancel cannot charge it again
+      expect(w.store.getPair(w.pairId)).toMatchObject({ entryFloorRepriceCount: 1, repriceCount: 0 });
+    } finally { w.store.close(); }
+  });
+
+  it('keeps the hedge book failure beside an UNKNOWN spread', async () => {
+    const w = mkWorld();
+    try {
+      w.store.updatePair(w.pairId, { entryFloorBp: '0' });
+      w.venue.books.set(B_CONTRACT, { bid: '2501', ask: '2502' });
+      await w.step();
+      w.venue.books.delete(B_CONTRACT);
+      Object.assign(w.venue, { entryQuoteFailure: () => ({ category: 'http', stage: 'book', httpStatus: 429 }) });
+      await w.step();
+      expect(readEntrySpreadSnapshot(w.store, w.store.getPair(w.pairId)!)).toMatchObject({
+        spreadBp: null,
+        quoteFailure: { category: 'http', stage: 'book', httpStatus: 429 },
+      });
+    } finally { w.store.close(); }
+  });
+
   it('keeps the maker wall-clock deadline running while paused', async () => {
     const w = mkWorld({ deadlineInMs: 1000 });
     try {

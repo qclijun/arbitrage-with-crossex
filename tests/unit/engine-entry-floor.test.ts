@@ -41,15 +41,15 @@ describe('OPENING entry spread floor', () => {
     const closed = order({ state: 'CLOSED', cancelRequested: 1, closeReason: 'cancelled' });
     expect(decide(pair, project(pair, [closed]), 2000, { ...ctx, entryQuoteB: '2501' })).toMatchObject({ type: 'idle' });
     expect(decide(pair, project(pair, [closed]), 6000, { ...ctx, entryQuoteB: '2501' })).toMatchObject({ type: 'place' });
-    const exhausted = { ...pair, repriceCount: 20 };
+    const exhausted = { ...pair, entryFloorRepriceCount: 20 };
     expect(decide(exhausted, project(exhausted, [closed]), 6000, { ...ctx, entryQuoteB: '2501' })).toMatchObject({ type: 'idle' });
   });
   it.each(['fixed', 'best'] as const)('fails closed for %s, cancels despite exhausted quota, and confirms a requested cancel', (pricePolicy) => {
-    const pair = pairRow({ entryFloorBp: '-1', pricePolicy, repriceCount: 20 });
+    const pair = pairRow({ entryFloorBp: '-1', pricePolicy, entryFloorRepriceCount: 20 });
     for (const entryQuoteB of [null, '2499']) {
       expect(decide(pair, project(pair, []), 1000, { ...ctx, entryQuoteB })).toEqual({ type: 'idle', reason });
       const maker = order({});
-      expect(decide(pair, project(pair, [maker]), 1000, { ...ctx, entryQuoteB })).toMatchObject({ type: 'cancel' });
+      expect(decide(pair, project(pair, [maker]), 1000, { ...ctx, entryQuoteB })).toMatchObject({ type: 'cancel', entryFloor: true });
     }
     const cancelling = order({ cancelRequested: 1 });
     expect(decide(pair, project(pair, [cancelling]), 1000, { ...ctx, entryQuoteB: '2600' })).toMatchObject({ type: 'cancel' });

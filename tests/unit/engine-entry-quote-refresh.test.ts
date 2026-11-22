@@ -58,6 +58,31 @@ describe('background entry quote', () => {
     } finally { w.store.close(); }
   });
 
+  it('keeps a fresh last-good quote through a failed refresh, but fails closed once it is stale', async () => {
+    const { w, stall, release } = world();
+    try {
+      await tickPair(w.deps, w.pairId);
+      const maker = w.venue.liveOrder(A_CONTRACT)!;
+      w.clock.advance(600);
+      const quote = stall();
+      await tickPair(w.deps, w.pairId); // starts a background refresh
+      release(null);
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(await tickPair(w.deps, w.pairId)).toMatchObject({ type: 'idle', reason: 'maker resting' });
+      expect(w.venue.liveOrder(A_CONTRACT)?.clientText).toBe(maker.clientText);
+      expect(quote).toHaveBeenCalledTimes(1); // failure disarms the 500 ms background chain
+      w.clock.advance(400);
+      const readsBeforeRetry = quote.mock.calls.length;
+      const retry = stall();
+      const tick = tickPair(w.deps, w.pairId);
+      expect(await settled(tick)).toBe(false);
+      release(null);
+      expect(await tick).toMatchObject({ type: 'cancel', order: { clientId: maker.clientText } });
+      expect(retry).toHaveBeenCalledTimes(readsBeforeRetry + 1);
+    } finally { w.store.close(); }
+  });
+
   it('stops refreshing once the deal leaves OPENING', async () => {
     const { w, stall, release } = world();
     try {

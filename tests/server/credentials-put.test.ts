@@ -124,7 +124,7 @@ describe('PUT /api/credentials', () => {
       hedgeNotBefore: 0,
       pocRejects: 0,
       hedgeRejectStreak: 0,
-      repriceCount: 0,
+      repriceCount: 0, entryFloorRepriceCount: 0,
       lastMakerPlacementAt: 0,
       postOnlyRejects: 0,
       bookOutageStartedAt: 0,

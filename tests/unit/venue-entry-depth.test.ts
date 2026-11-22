@@ -1,8 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Clients } from '../../src/core/clients';
-import { fetchVenueBook } from '../../src/core/estimate/books';
+import { fetchVenueBook, fetchVenueBookWithDiagnostics } from '../../src/core/estimate/books';
 import { gateVenue } from '../../src/engine/venueGate';
-vi.mock('../../src/core/estimate/books', () => ({ fetchVenueBook: vi.fn() }));
+const bookMocks = vi.hoisted(() => ({ fetch: vi.fn() }));
+vi.mock('../../src/core/estimate/books', () => ({
+  fetchVenueBook: bookMocks.fetch,
+  fetchVenueBookWithDiagnostics: vi.fn(async (...args: unknown[]) => ({ book: await bookMocks.fetch(...args), failure: null })),
+}));
 
 describe('quantity depth taker quote', () => {
   it('walks the opposite side exactly across levels and never extrapolates', async () => {
@@ -25,6 +29,26 @@ describe('quantity depth taker quote', () => {
     vi.mocked(fetchVenueBook).mockResolvedValue({ bids: [[99, 1e-8]], asks: [[101, 1e-8], [103, 1e-8]], ts: 0 });
     const venue = gateVenue(() => ({}) as Clients);
     expect(await venue.takerQuote('BINANCE_FUTURE_ETH_USDT', 'BUY', '0.00000002')).toBe('102');
+  });
+  it('coalesces concurrent fresh reads of the same quantity quote', async () => {
+    vi.mocked(fetchVenueBook).mockClear();
+    let release!: (book: Awaited<ReturnType<typeof fetchVenueBook>>) => void;
+    vi.mocked(fetchVenueBook).mockReturnValue(new Promise(resolve => { release = resolve; }));
+    const venue = gateVenue(() => ({}) as Clients);
+    const first = venue.takerQuote('BINANCE_FUTURE_ETH_USDT', 'BUY', '1', undefined, true);
+    const second = venue.takerQuote('BINANCE_FUTURE_ETH_USDT', 'BUY', '1', undefined, true);
+    expect(fetchVenueBook).toHaveBeenCalledTimes(1);
+    release({ bids: [[99, 1]], asks: [[101, 1]], ts: 0 });
+    expect(await Promise.all([first, second])).toEqual(['101', '101']);
+  });
+  it('exposes the underlying book failure without upstream response text', async () => {
+    vi.mocked(fetchVenueBookWithDiagnostics).mockResolvedValueOnce({
+      book: null,
+      failure: { category: 'http', stage: 'book', httpStatus: 429, errorCode: 'ERR_BAD_REQUEST', elapsedMs: 220 },
+    });
+    const venue = gateVenue(() => ({}) as Clients);
+    expect(await venue.takerQuote('DERIBIT_FUTURE_DOGE_USDC', 'BUY', '36940')).toBeNull();
+    expect(venue.entryQuoteFailure?.('DERIBIT_FUTURE_DOGE_USDC', 'BUY', '36940')).toMatchObject({ category: 'http', stage: 'book', httpStatus: 429 });
   });
   it('a fresh read bypasses the 1 s price memo and refills it', async () => {
     const venue = gateVenue(() => ({}) as Clients);

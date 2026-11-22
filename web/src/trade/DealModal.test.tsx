@@ -453,12 +453,13 @@ describe('DealModal progress', () => {
   it('shows reprice usage out of the cap, read from the engine’s persisted fact', async () => {
     renderModal(
       makeFourLegDealView({
-        pair: { mode: 'OPENING', deadlineAt: Date.now() + 120_000 },
-        progress: { reprice: { used: 3, limit: 20 } },
+        pair: { mode: 'OPENING', deadlineAt: Date.now() + 120_000, entryFloorBp: '0' },
+        progress: { reprice: { used: 3, limit: 20 }, entryFloorReprice: { used: 2, limit: 20 } },
       }),
     );
     const p = within(await screen.findByTestId('deal-progress'));
     expect(p.getByTestId('reprice-usage')).toHaveTextContent('3 / 20');
+    expect(p.getByTestId('entry-floor-reprice-usage')).toHaveTextContent('2 / 20');
     expect(p.getByTestId('auto-follow')).toHaveTextContent(/auto-following/i);
     // Reject budgets are not progress — nothing here may name them.
     expect(p.queryByText(/reject/i)).toBeNull();
@@ -468,6 +469,7 @@ describe('DealModal progress', () => {
     const cases: Array<[DealProgress['pause'], RegExp]> = [
       [{ kind: 'book-unavailable', since: Date.now() - 5_000 }, /book unavailable/i],
       [{ kind: 'reprice-cap' }, /reprice limit reached/i],
+      [{ kind: 'entry-floor-cap' }, /entry-floor cancel limit reached/i],
       [{ kind: 'maker-backoff', until: Date.now() + 2_000 }, /backing off/i],
     ];
     for (const [pause, rx] of cases) {
@@ -476,6 +478,17 @@ describe('DealModal progress', () => {
       if (pause?.kind === 'book-unavailable') expect(screen.queryByText(/keeping the resting maker/i)).toBeNull();
       unmount();
     }
+  });
+
+  it('explains an UNKNOWN entry spread with the hedge book failure', async () => {
+    renderModal(makeFourLegDealView({
+      pair: { entryFloorBp: '9.62' },
+      entrySpread: {
+        observedAt: Date.now(), quantity: '36940', spreadBp: null, pauseReason: null,
+        quoteFailure: { category: 'http', stage: 'book', httpStatus: 429 },
+      },
+    }));
+    expect(await screen.findByText(/Hedge book read failed/i)).toHaveTextContent('HTTP 429');
   });
 
   it('clears the pause reason as the phase advances — no stale value is left behind', async () => {

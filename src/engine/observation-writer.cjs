@@ -40,9 +40,10 @@ function encode(entry, stats) {
     const value = fields[key];
     if (value === null || typeof value === 'string' && /^-?\d{1,40}(\.\d{1,18})?$/.test(value)) row[key] = value;
   }
-  for (const key of ['leg', 'outcome', 'operation', 'mode', 'policy', 'action', 'errorCategory', 'waitState']) {
+  for (const key of ['leg', 'outcome', 'operation', 'mode', 'policy', 'action', 'errorCategory', 'waitState', 'bookFailureCategory', 'bookFailureStage']) {
     if (typeof fields[key] === 'string' && /^[a-zA-Z-]{1,48}$/.test(fields[key])) row[key] = fields[key];
   }
+  if (typeof fields.bookErrorCode === 'string' && /^[A-Z0-9_]{1,48}$/.test(fields.bookErrorCode)) row.bookErrorCode = fields.bookErrorCode;
   if (fields.contract && /^[A-Z0-9_]{1,120}$/.test(fields.contract)) {
     row.market = fields.contract; row.venue = fields.contract.split('_')[0];
   }

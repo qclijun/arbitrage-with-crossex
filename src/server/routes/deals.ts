@@ -64,13 +64,16 @@ function dealProgress(pair: PairRow, now: number) {
     ? null
     : pair.bookOutageStartedAt > 0
       ? { kind: 'book-unavailable', since: pair.bookOutageStartedAt }
-      : pair.repriceCount >= TUNING.MAX_REPRICE_CYCLES
-        ? { kind: 'reprice-cap' }
-        : now < pair.makerNotBefore
-          ? { kind: 'maker-backoff', until: pair.makerNotBefore }
-          : null;
+      : pair.entryFloorRepriceCount >= TUNING.MAX_ENTRY_FLOOR_REPRICE_CYCLES
+        ? { kind: 'entry-floor-cap' }
+        : pair.repriceCount >= TUNING.MAX_REPRICE_CYCLES
+          ? { kind: 'reprice-cap' }
+          : now < pair.makerNotBefore
+            ? { kind: 'maker-backoff', until: pair.makerNotBefore }
+            : null;
   return {
     reprice: { used: pair.repriceCount, limit: TUNING.MAX_REPRICE_CYCLES },
+    entryFloorReprice: { used: pair.entryFloorRepriceCount, limit: TUNING.MAX_ENTRY_FLOOR_REPRICE_CYCLES },
     pause,
     autoFollow: { following: pair.pricePolicy !== 'fixed', family: pair.autoPricePolicy },
   };

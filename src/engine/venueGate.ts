@@ -13,7 +13,7 @@ import { CrossexLeverageRequest, CrossexOrderRequest } from 'gate-api';
 import type { Clients } from '../core/clients';
 import type { CrossExApi } from 'gate-api';
 import type { WithEngineClient } from '../core/engine-transport';
-import { fetchVenueBook } from '../core/estimate/books';
+import { fetchVenueBook, fetchVenueBookWithDiagnostics, type VenueBookFailure } from '../core/estimate/books';
 import { formatRestPrice, parseSymbol } from '../core/numbers';
 import { bestQuotePrice, isQuotableBook, topOf } from './bookQuality';
 import type {
@@ -112,6 +112,8 @@ export function gateVenue(getClients: () => Clients,
   // fresh enough for sizing/pegging while making back-to-back ticks cheap.
   const PRICE_TTL_MS = 1_000;
   const priceCache = new Map<string, { at: number; receivedAt: number; storedMono: number; value: string | null }>();
+  const priceInflight = new Map<string, Promise<string | null>>();
+  const entryQuoteFailures = new Map<string, VenueBookFailure | null>();
   const cachedPrice = async (key: string, contract: string, fetch: () => Promise<string | null>, evidence?: ObservationContext, fresh = false): Promise<string | null> => {
     const hit = fresh ? undefined : priceCache.get(key);
     const nowMs = Date.now();
@@ -120,12 +122,19 @@ export function gateVenue(getClients: () => Clients,
         cacheResidenceMs: performance.now() - hit.storedMono, outcome: hit.value === null ? 'unknown' : 'ok' });
       return hit.value;
     }
-    const value = await fetch();
-    const receivedAt = Date.now();
-    priceCache.set(key, { at: nowMs, receivedAt, storedMono: performance.now(), value });
-    recordObservation(evidence, 'cache', { contract, cacheKey: key, cacheHit: false, cacheWrittenUtcMs: receivedAt,
-      receivedUtcMs: receivedAt, cacheResidenceMs: 0, outcome: value === null ? 'unknown' : 'ok' });
-    return value;
+    const existing = priceInflight.get(key);
+    if (existing) return existing;
+    const request = (async () => {
+      const value = await fetch();
+      const receivedAt = Date.now();
+      priceCache.set(key, { at: nowMs, receivedAt, storedMono: performance.now(), value });
+      recordObservation(evidence, 'cache', { contract, cacheKey: key, cacheHit: false, cacheWrittenUtcMs: receivedAt,
+        receivedUtcMs: receivedAt, cacheResidenceMs: 0, outcome: value === null ? 'unknown' : 'ok' });
+      return value;
+    })();
+    priceInflight.set(key, request);
+    try { return await request; }
+    finally { if (priceInflight.get(key) === request) priceInflight.delete(key); }
   };
 
   const getByVenueId = async (client: CrossExApi, venueOrderId: string, evidence?: ObservationContext): Promise<ReadOutcome> => {
@@ -303,7 +312,7 @@ export function gateVenue(getClients: () => Clients,
       return cachedPrice(`best:${contract}:${side}:${tick}`, contract, async () => {
       try {
         const { exchange, base, quote } = parseSymbol(contract);
-        const book = await observeCall(evidence, 'public-book', { contract }, () => fetchVenueBook(exchange, base, quote));
+        const { book } = await observeCall(evidence, 'public-book', { contract }, () => fetchVenueBookWithDiagnostics(exchange, base, quote));
         // The shared availability predicate: both sides present, both positive
         // finite, and ask > bid. A degenerate book (one-sided, crossed) is NOT
         // quotable — return null so the loop places/replaces nothing rather than
@@ -316,15 +325,22 @@ export function gateVenue(getClients: () => Clients,
     },
 
     async takerQuote(contract: string, side: Side, qty: string, evidence?: ObservationContext, fresh = false): Promise<string | null> {
-      return cachedPrice(`depth:${contract}:${side}:${qty}`, contract, async () => {
+      const key = `depth:${contract}:${side}:${qty}`;
+      return cachedPrice(key, contract, async () => {
         try {
           const { exchange, base, quote } = parseSymbol(contract);
-          const book = await observeCall(evidence, 'public-book', { contract }, () => fetchVenueBook(exchange, base, quote));
+          const { book, failure } = await observeCall(evidence, 'public-book', { contract }, () => fetchVenueBookWithDiagnostics(exchange, base, quote));
+          entryQuoteFailures.set(key, failure);
           return depthQuote(book, side, qty);
         } catch {
+          entryQuoteFailures.set(key, { category: 'unexpected', stage: 'book', httpStatus: null, errorCode: null, elapsedMs: 0 });
           return null;
         }
       }, evidence, fresh);
+    },
+
+    entryQuoteFailure(contract, side, qty) {
+      return entryQuoteFailures.get(`depth:${contract}:${side}:${qty}`) ?? null;
     },
 
     async refPrice(contract: string, requireQuotableBook = false, evidence?: ObservationContext): Promise<string | null> {

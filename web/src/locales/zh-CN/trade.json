@@ -203,6 +203,7 @@
     "entrySpreadConvertPaused": "入场价差超出下限，暂停转 taker",
     "entrySpread": "入场价差",
     "currentEntrySpread": "当前入场价差",
+  "entryQuoteFailure": "对冲盘口读取失败（{{category}} / {{stage}}），无法验证入场价差",
     "entrySpreadObserved": "最近读取 · 数量",
     "actualEntrySpread": "实际入场价差",
     "entrySpreadPaused": "入场价差超出下限，暂停挂单",
@@ -261,11 +262,13 @@
     "serverSide": "交易任务在服务端运行 — 关闭此视图不会影响它",
     "dustTitle": "低于交易所最小下单单位的剩余数量，无法下单，保持未对冲。",
     "reprices": "改价次数",
+  "entryFloorReprises": "价差保护撤单",
     "pinnedTitle": "价格已固定。恢复自动跟随前，交易任务不会跟随盘口。",
     "autoFollowing": "自动跟随 {{family}}",
     "notAutoFollowing": "未自动跟随：价格已固定（恢复后跟随 {{family}}）",
     "pauseBookUnavailable": "盘口不可用，报价暂停",
     "pauseRepriceCap": "已达改价上限，保留最后报价",
+  "pauseEntryFloorCap": "已达价差保护撤单上限，暂停重新挂单",
     "pauseMakerBackoff": "下次报价前退避等待"
   }
 }

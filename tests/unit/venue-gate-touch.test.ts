@@ -3,7 +3,11 @@ import type { Clients } from '../../src/core/clients';
 import { fetchVenueBook } from '../../src/core/estimate/books';
 import { gateVenue } from '../../src/engine/venueGate';
 
-vi.mock('../../src/core/estimate/books', () => ({ fetchVenueBook: vi.fn() }));
+const bookMocks = vi.hoisted(() => ({ fetch: vi.fn() }));
+vi.mock('../../src/core/estimate/books', () => ({
+  fetchVenueBook: bookMocks.fetch,
+  fetchVenueBookWithDiagnostics: vi.fn(async (...args: unknown[]) => ({ book: await bookMocks.fetch(...args), failure: null })),
+}));
 
 const book = (bid: string | number, ask: string | number) =>
   ({ bids: [[bid, '1']], asks: [[ask, '1']] }) as unknown as Awaited<ReturnType<typeof fetchVenueBook>>;
