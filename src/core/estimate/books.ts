@@ -241,8 +241,39 @@ export async function fetchVenueBook(exchange: string, base: string, quote: stri
   return (await fetchVenueBookWithDiagnostics(exchange, base, quote)).book;
 }
 
-/** Same transport and normalization as fetchVenueBook, with safe failure evidence. */
+/** Max age of a book that display/preview reads may reuse instead of a new venue call. */
+export const RECENT_BOOK_MAX_AGE_MS = 2_000;
+const recentBooks = new Map<string, { book: NormalizedBook; at: number }>();
+const booksInFlight = new Map<string, Promise<VenueBookResult>>();
+const bookKey = (exchange: string, base: string, quote: string) => `${exchange.toUpperCase()}:${base}:${quote}`;
+
+/** Same transport and normalization as fetchVenueBook, with safe failure evidence.
+ * Always reads the venue; a success becomes the recent book that fetchRecentVenueBook shares. */
 export async function fetchVenueBookWithDiagnostics(exchange: string, base: string, quote: string): Promise<VenueBookResult> {
+  const key = bookKey(exchange, base, quote);
+  const read = readVenueBook(exchange, base, quote);
+  booksInFlight.set(key, read);
+  try {
+    const result = await read;
+    if (result.book) recentBooks.set(key, { book: result.book, at: Date.now() });
+    return result;
+  } finally {
+    if (booksInFlight.get(key) === read) booksInFlight.delete(key);
+  }
+}
+
+/** For UI display and previews only: reuse a book read within RECENT_BOOK_MAX_AGE_MS
+ * (usually the engine's own tick read) or join a read already in flight, so polling
+ * pages do not add venue calls against per-IP public limits (Deribit 429). Trading
+ * paths keep calling fetchVenueBook / fetchVenueBookWithDiagnostics for a fresh read. */
+export async function fetchRecentVenueBook(exchange: string, base: string, quote: string): Promise<NormalizedBook | null> {
+  const key = bookKey(exchange, base, quote);
+  const recent = recentBooks.get(key);
+  if (recent && Date.now() - recent.at < RECENT_BOOK_MAX_AGE_MS) return recent.book;
+  return (await (booksInFlight.get(key) ?? fetchVenueBookWithDiagnostics(exchange, base, quote))).book;
+}
+
+async function readVenueBook(exchange: string, base: string, quote: string): Promise<VenueBookResult> {
   const started = performance.now();
   let stage: VenueBookFailure['stage'] = 'setup';
   let httpStatus: number | null = null;

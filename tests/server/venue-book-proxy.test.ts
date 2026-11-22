@@ -79,6 +79,7 @@ describe('public venue books use the configured proxy', () => {
 
   it('loads Deribit USDC order books through the same proxy', async () => {
     vi.stubEnv('GATE_PROXY', PROXY);
+    vi.stubEnv('BOOK_DIRECT_VENUES', ''); // a local .env may route Deribit direct
     const pending = mockTransport([
       {
         url: 'https://www.deribit.com/api/v2/public/get_order_book?instrument_name=DOGE_USDC-PERPETUAL&depth=100',

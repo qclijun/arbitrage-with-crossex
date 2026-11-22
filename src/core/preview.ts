@@ -4,7 +4,7 @@
  */
 import { resolveActions, type ActionInput, type PreviewResult } from './actions';
 import type { Clients } from './clients';
-import { fetchVenueBook as realFetchVenueBook, touchOf, type fetchVenueBook } from './estimate/books';
+import { fetchRecentVenueBook, touchOf, type fetchVenueBook } from './estimate/books';
 import { estimateFill } from './estimate/fill';
 import { estimateFees, resolveFeeRates, type VenueFeeRow } from './estimate/fees';
 import { DEFAULT_STEP, parseSymbol } from './numbers';
@@ -30,7 +30,7 @@ export async function previewActions(deps: PreviewDeps, actions: ActionInput[]):
       if (crossesNow && r.qty && r.violations.length === 0) {
         const refPrice = r.refPrice?.value ?? r.closing?.mark;
         const est = await estimateFill(
-          { clients: deps.clients, fetchBook: deps.fetchBook },
+          { clients: deps.clients, fetchBook: deps.fetchBook ?? fetchRecentVenueBook },
           { symbol: r.symbol, side: r.side, qty: r.qty, refPrice },
         ).catch(() => null);
         if (est) {
@@ -55,7 +55,7 @@ export async function previewActions(deps: PreviewDeps, actions: ActionInput[]):
       // ticket can default/refresh the maker price to the top of the book.
       if (r.type === 'LIMIT' && r.tif === 'POC') {
         const { exchange, base, quote } = parseSymbol(r.symbol);
-        const book = await (deps.fetchBook ?? realFetchVenueBook)(exchange, base, quote).catch(() => null);
+        const book = await (deps.fetchBook ?? fetchRecentVenueBook)(exchange, base, quote).catch(() => null);
         const touch = touchOf(book);
         if (touch) preview.restEstimate = touch;
         else preview.warnings.push("No order book, so the maker price can't follow the market");
