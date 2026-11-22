@@ -43,6 +43,12 @@ const TIMEOUT_MS = 2500;
 
 let proxyPool: { url: string; agent: HttpsProxyAgent<string> } | undefined;
 
+/** Venues whose public books skip GATE_PROXY, e.g. when the proxy's shared exit IP
+ * exhausts that venue's per-IP public rate limit (Deribit 10028 / HTTP 429). */
+function bookDirect(exchange: string): boolean {
+  return (process.env.BOOK_DIRECT_VENUES ?? '').toUpperCase().split(',').map((v) => v.trim()).includes(exchange.toUpperCase());
+}
+
 /** Keep public market-data tunnels alive without changing signed Gate clients.
  * Axios's implicit proxy agent uses v5, which closes every completed socket. */
 export function bookRequestOptions(): AxiosRequestConfig {
@@ -253,7 +259,7 @@ export async function fetchVenueBookWithDiagnostics(exchange: string, base: stri
   deadline.unref();
   try {
     // Metadata and books share the same per-origin connection pool.
-    const requestOptions = { ...bookRequestOptions(), signal: controller.signal };
+    const requestOptions = { ...(bookDirect(exchange) ? { timeout: TIMEOUT_MS } : bookRequestOptions()), signal: controller.signal };
     let sizeMult = 1;
     if (src.meta) {
       const key = `${exchange.toUpperCase()}:${nativeSymbol(exchange, base, quote)}`;

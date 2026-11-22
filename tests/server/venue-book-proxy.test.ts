@@ -100,6 +100,24 @@ describe('public venue books use the configured proxy', () => {
     expect(pending).toEqual([]);
   });
 
+  it('sends only BOOK_DIRECT_VENUES books around the proxy', async () => {
+    vi.stubEnv('GATE_PROXY', PROXY);
+    vi.stubEnv('BOOK_DIRECT_VENUES', ' deribit ,KRAKEN');
+    const pending = mockTransport([
+      {
+        url: 'https://www.deribit.com/api/v2/public/get_order_book?instrument_name=DOGE_USDC-PERPETUAL&depth=100',
+        data: { jsonrpc: '2.0', result: { state: 'open', bids: [[0.05884, 6171]], asks: [[0.05889, 280183]] } },
+      },
+    ], false);
+    expect((await fetchVenueBook('DERIBIT', 'DOGE', 'USDC'))?.bids).toEqual([[0.05884, 6171]]);
+    expect(pending).toEqual([]);
+    const proxied = mockTransport([
+      { url: 'https://fapi.binance.com/fapi/v1/depth?symbol=ETHUSDT&limit=100', data: levels },
+    ]);
+    expect((await fetchVenueBook('BINANCE', 'ETH', 'USDT'))?.bids).toEqual([[100, 2]]);
+    expect(proxied).toEqual([]);
+  });
+
   it('keeps proxy failures UNKNOWN rather than retrying through a different route', async () => {
     vi.stubEnv('GATE_PROXY', PROXY);
     const pending = mockTransport([
