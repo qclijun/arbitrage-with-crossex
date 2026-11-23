@@ -1,4 +1,8 @@
 /** Per-round response reuse. Nothing here survives the round that owns the scope. */
+
+/** The one response `gateContracts` shares; catalog and funding feed must read the same URL. */
+export const GATE_CONTRACTS_URL = 'https://api.gateio.ws/api/v4/futures/usdt/contracts';
+
 export interface FundingRound {
   /** Shares one complete Gate contracts response; a failed attempt may be retried independently. */
   gateContracts(read: () => Promise<unknown>, validate?: (data: unknown) => void): Promise<unknown>;
