@@ -139,7 +139,7 @@ export function fundingIntentRoutes(deps: AppDeps) {
 
       let written;
       try {
-        written = writeIntent(store, confirmed, fresh.judgement.plan!, body, at);
+        written = writeIntent(store, confirmed, fresh.judgement.plan!, body, now());
       } catch (err) {
         if (!(err instanceof SliceRefusal)) throw err;
         return no(reply, `slice-${err.code}`, `${err.message}; nothing was created`);

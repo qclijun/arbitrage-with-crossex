@@ -77,15 +77,6 @@ code allowed to mutate state or call venue-mutating endpoints.
   restored records unread via `retainedLegs`, and a round with the whole catalog
   still cold fails rather than publish over them. A market poll that lists a leg
   the refresher has not tried starts a round at once.
-  The structural catalog (`core/funding/official-catalog.ts`: CrossEx rules and each
-  venue's instrument list) is an in-memory 300 s TTL cache per source, cold after a restart;
-  a failed refresh keeps last-good and its original time. Current funding is never
-  cached across rounds; within one round Gate's contracts response is shared by
-  catalog and feed (`core/funding/round.ts`). A new open needs CrossEx rules and both
-  legs' venue lists read within 120 s: preview refreshes only those stale sources
-  (`ensureFresh`, so it may reach venues) and blocks `catalog-stale` /
-  `catalog-refresh-failed`; acceptance re-checks without reading and writes nothing.
-  Closes, reduce-only legs, display and history use last-good and are never gated.
   The history refresher also saves each round to `data/funding-history.sqlite`
   (`server/funding/history-store.ts`): a rebuildable cache outside the ledger's
   version, migrations and backups. A restart shows it at once as `restored` reads,

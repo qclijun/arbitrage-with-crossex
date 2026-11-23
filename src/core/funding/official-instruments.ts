@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto';
 import type { NativeFundingContract } from './contract-identity';
 import type { PublicRead } from './official-public';
-import { GATE_CONTRACTS_URL, type FundingRound } from './round';
+import type { FundingRound } from './round';
 
 type Row = Record<string, unknown>;
 function rows(value: unknown): Row[] {
@@ -25,7 +25,7 @@ export async function readOfficialInstruments(venue: string, read: PublicRead, r
     case 'OKX': url = 'https://www.okx.com/api/v5/public/instruments?instType=SWAP'; break;
     case 'BYBIT': url = 'https://api.bybit.com/v5/market/instruments-info?category=linear&limit=1000'; break;
     case 'HYPERLIQUID': url = 'https://api.hyperliquid.xyz/info'; break;
-    case 'GATE': url = GATE_CONTRACTS_URL; break;
+    case 'GATE': url = 'https://api.gateio.ws/api/v4/futures/usdt/contracts'; break;
     case 'LIGHTER': url = 'https://mainnet.zklighter.elliot.ai/api/v1/orderBooks'; break;
     case 'KRAKEN': url = 'https://futures.kraken.com/derivatives/api/v3/instruments'; break;
     case 'DERIBIT': url = 'https://www.deribit.com/api/v2/public/get_instruments?currency=USDC&kind=future'; break;
