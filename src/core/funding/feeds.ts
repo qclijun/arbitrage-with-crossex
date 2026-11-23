@@ -10,6 +10,7 @@ import axios from 'axios';
 import { backgroundBookRequestOptions } from '../estimate/books';
 import { FUNDING_ASSETS } from '../coins';
 import { FundingFeedError } from './feed-errors';
+import type { FundingRound } from './round';
 
 export interface VenueFundingRate {
   /** The venue-native base exactly as CrossEx lists it (kPEPE, 1000PEPE, SHIB1000). */
@@ -284,12 +285,16 @@ async function binanceStyle(host: string, quotes: readonly string[]): Promise<Ve
 }
 
 /** Venue → public funding read. */
-export const FUNDING_FEEDS: Record<string, () => Promise<VenueFundingRate[]>> = {
+export const FUNDING_FEEDS: Record<string, (round?: FundingRound) => Promise<VenueFundingRate[]>> = {
   BINANCE: binanceFunding,
   ASTER: () => binanceStyle('https://fapi.asterdex.com', FUNDING_QUOTES.ASTER!),
   OKX: async () => parseOkx(await getJson('https://www.okx.com/api/v5/public/funding-rate?instId=ANY')),
   BYBIT: async () => parseBybit(await getJson('https://api.bybit.com/v5/market/tickers?category=linear')),
-  GATE: async () => parseGate(await getJson('https://api.gateio.ws/api/v4/futures/usdt/contracts')),
+  GATE: async (round) => {
+    const url = 'https://api.gateio.ws/api/v4/futures/usdt/contracts';
+    const read = () => getJson(url);
+    return parseGate(await (round ? round.gateContracts(read) : read()));
+  },
   HYPERLIQUID: async () => parseHyperliquid(await postJson('https://api.hyperliquid.xyz/info', { type: 'metaAndAssetCtxs' })),
   KRAKEN: async () => parseKraken(await getJson('https://futures.kraken.com/derivatives/api/v3/tickers')),
   LIGHTER: async () => parseLighter(await getJson('https://mainnet.zklighter.elliot.ai/api/v1/funding-rates')),

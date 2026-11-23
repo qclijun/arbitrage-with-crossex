@@ -2,6 +2,7 @@
 import { createHash } from 'node:crypto';
 import type { NativeFundingContract } from './contract-identity';
 import type { PublicRead } from './official-public';
+import type { FundingRound } from './round';
 
 type Row = Record<string, unknown>;
 function rows(value: unknown): Row[] {
@@ -16,7 +17,7 @@ function listed(value: unknown, evidence: string): NativeFundingContract['listin
 
 export const OFFICIAL_INSTRUMENT_VENUES = ['BINANCE', 'ASTER', 'OKX', 'BYBIT', 'HYPERLIQUID', 'GATE', 'LIGHTER', 'KRAKEN', 'DERIBIT'];
 const INSTRUMENT_TIMEOUT_MS = 10_000;
-export async function readOfficialInstruments(venue: string, read: PublicRead): Promise<NativeFundingContract[]> {
+export async function readOfficialInstruments(venue: string, read: PublicRead, round?: FundingRound): Promise<NativeFundingContract[]> {
   let url: string;
   switch (venue) {
     case 'BINANCE': url = 'https://fapi.binance.com/fapi/v1/exchangeInfo'; break;
@@ -34,7 +35,11 @@ export async function readOfficialInstruments(venue: string, read: PublicRead): 
   const cursors = new Set<string>();
   for (let page = 0; page < 10; page += 1) {
     const body = venue === 'HYPERLIQUID' ? { type: 'meta' } : undefined;
-    const data = await read(venue, url, AbortSignal.timeout(INSTRUMENT_TIMEOUT_MS), body) as any;
+    const fetch = () => read(venue, url, AbortSignal.timeout(INSTRUMENT_TIMEOUT_MS), body);
+    const data = await (venue === 'GATE' && round ? round.gateContracts(fetch, (value) => {
+      // Reject the same incomplete payloads as the catalog parser, allowing the feed its independent retry.
+      if (!rows(value).length) throw new Error('empty-instrument-response');
+    }) : fetch()) as any;
     const evidence = `${body ? 'POST' : 'GET'} ${url}${body ? ` ${JSON.stringify(body)}` : ''}#${createHash('sha256').update(JSON.stringify(data)).digest('hex')}`;
     if ((venue === 'OKX' && data?.code !== '0') || (venue === 'BYBIT' && data?.retCode !== 0)
       || (venue === 'LIGHTER' && data?.code !== 200) || (venue === 'KRAKEN' && data?.result !== 'success')

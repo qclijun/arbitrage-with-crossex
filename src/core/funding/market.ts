@@ -11,6 +11,7 @@ import type { VenueFundingRate } from './feeds';
 import { legKey } from './history-cache';
 import type { FundingContractDiscovery, FundingContractFailure, FundingMappingRejection } from './contract-identity';
 import type { CurrentFundingRate, LiveFundingContract } from './ranking';
+import { createFundingRound, type FundingRound } from './round';
 
 export interface FundingContractListing extends LiveFundingContract {
   /** The CrossEx symbol trading this contract; null when that mapping is unproven. */
@@ -46,8 +47,8 @@ export interface FundingMarketView {
 
 export interface FundingMarketDeps {
   /** Ticket 22's proven contract mapping. Absent, the market is unwired and reads nothing. */
-  contracts?: () => Promise<FundingContractListing[] | FundingContractDiscovery>;
-  feeds: Record<string, () => Promise<VenueFundingRate[]>>;
+  contracts?: (round?: FundingRound) => Promise<FundingContractListing[] | FundingContractDiscovery>;
+  feeds: Record<string, (round?: FundingRound) => Promise<VenueFundingRate[]>>;
   intervalMs?: number;
   now?: () => number;
   onRound?: () => void;
@@ -70,9 +71,9 @@ export function createFundingMarket(deps: FundingMarketDeps) {
   const failures = new Map<string, FundingFeedFailure>();
   let inflight: Promise<void> | null = null;
 
-  async function readContracts(read: NonNullable<FundingMarketDeps['contracts']>): Promise<void> {
+  async function readContracts(read: NonNullable<FundingMarketDeps['contracts']>, round: FundingRound): Promise<void> {
     try {
-      const result = await read();
+      const result = await read(round);
       const listings = Array.isArray(result) ? result : result.listings;
       const rejected = Array.isArray(result) ? [] : result.rejected;
       const failures = !Array.isArray(result) ? result.failures : undefined;
@@ -84,7 +85,7 @@ export function createFundingMarket(deps: FundingMarketDeps) {
     }
   }
 
-  async function readVenue(venue: string): Promise<MarketFeedStatus> {
+  async function readVenue(venue: string, round: FundingRound): Promise<MarketFeedStatus> {
     const prior = quotes.get(venue);
     const kept = { at: prior?.at ?? null, count: prior?.quotes.size ?? 0 };
     const failed = (failure: FundingFeedFailure): MarketFeedStatus => {
@@ -95,7 +96,7 @@ export function createFundingMarket(deps: FundingMarketDeps) {
     if (!feed) return failed({ at: now(), category: 'no-feed', reason: 'no public funding source is configured' });
     let rows: VenueFundingRate[];
     try {
-      rows = await feed();
+      rows = await feed(round);
     } catch (err) {
       return failed(fundingFeedFailure(err, now()));
     }
@@ -114,12 +115,13 @@ export function createFundingMarket(deps: FundingMarketDeps) {
 
   async function round(): Promise<void> {
     if (!deps.contracts) return;
-    await readContracts(deps.contracts);
+    const scope = createFundingRound();
+    await readContracts(deps.contracts, scope);
     if (contracts.state !== 'ready') return;
     const venues = [...new Set(contracts.listings.map((l) => l.venue))].sort();
     for (const venue of quotes.keys()) if (!venues.includes(venue)) quotes.delete(venue);
     for (const venue of failures.keys()) if (!venues.includes(venue)) failures.delete(venue);
-    feeds = await Promise.all(venues.map(readVenue));
+    feeds = await Promise.all(venues.map((venue) => readVenue(venue, scope)));
     deps.onRound?.();
   }
 

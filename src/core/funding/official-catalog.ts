@@ -4,6 +4,7 @@ import { safeHistoryErrorDetail } from './history-collection';
 import { createOfficialPublicReader, type PublicRead } from './official-public';
 import { OFFICIAL_INSTRUMENT_VENUES, readOfficialInstruments } from './official-instruments';
 import type { FundingHistoryLeg, FundingRuleSegment } from './history';
+import type { FundingRound } from './round';
 
 export function createOfficialFundingCatalog(opts: { rules: () => Promise<FundingRuleSymbol[]>; read?: PublicRead; now?: () => number }) {
   const read = opts.read ?? createOfficialPublicReader();
@@ -14,12 +15,12 @@ export function createOfficialFundingCatalog(opts: { rules: () => Promise<Fundin
   const lastRead = new Map<string, NativeFundingContract[]>();
   const lastFailure = new Map<string, FundingContractFailure>();
   return {
-    async contracts() {
+    async contracts(round?: FundingRound) {
       const rules = await opts.rules();
       if (!Array.isArray(rules)) throw new Error('invalid-crossex-rules');
       const venues = [...new Set(rules.filter((r) => r.businessType === 'FUTURE' && r.state === 'live'
         && (r.delistTime === '0' || r.delistTime == null)).map((r) => r.exchangeType))];
-      const results = await Promise.allSettled(venues.map((venue) => readOfficialInstruments(venue, read)));
+      const results = await Promise.allSettled(venues.map((venue) => readOfficialInstruments(venue, read, round)));
       results.forEach((r, i) => {
         const venue = venues[i]!;
         if (r.status === 'fulfilled') lastRead.set(venue, r.value);
