@@ -9,7 +9,7 @@ import { nativeFundingListings } from '../helpers/funding-hyperliquid-fixture';
 beforeEach(() => nock.disableNetConnect());
 afterEach(() => { nock.cleanAll(); nock.enableNetConnect(); });
 const host = 'https://www.deribit.com';
-const COINS = ['BTC', 'ETH', 'SOL', 'XRP', 'DOGE'] as const;
+const COINS = ['BTC', 'ETH', 'SOL', 'XRP', 'DOGE', 'HYPE'] as const;
 const rule = (symbol: string) => ({ symbol, exchangeType: symbol.split('_')[0]!, businessType: 'FUTURE', state: 'live', delistTime: '0' });
 
 // Trimmed from GET /api/v2/public/get_instruments?currency=USDC&kind=future (2026-11-19).
@@ -26,7 +26,7 @@ function mockInstruments() {
   ] });
 }
 // Trimmed from GET /api/v2/public/ticker (2026-11-19): ETH/SOL/XRP sit in the ±0.025% damper.
-const RATES: Record<string, unknown> = { BTC: 2.35e-6, ETH: 0.0, SOL: 0.0, XRP: 0.0, DOGE: -7e-6 };
+const RATES: Record<string, unknown> = { BTC: 2.35e-6, ETH: 0.0, SOL: 0.0, XRP: 0.0, DOGE: -7e-6, HYPE: 1e-6 };
 function mockTickers(rates: Record<string, unknown> = RATES) {
   for (const c of COINS) {
     nock(host).get('/api/v2/public/ticker').query({ instrument_name: `${c}_USDC-PERPETUAL` }).reply(200, { jsonrpc: '2.0', result: {
@@ -35,7 +35,7 @@ function mockTickers(rates: Record<string, unknown> = RATES) {
   }
 }
 
-it('maps exactly the open USDC linear perpetuals, with reviewed identity for the five assets only', async () => {
+it('maps exactly the open USDC linear perpetuals, with reviewed identity for the six assets only', async () => {
   mockInstruments();
   const symbols = [...COINS.map((c) => `DERIBIT_FUTURE_${c}_USDC`), 'DERIBIT_FUTURE_ADA_USDC', 'DERIBIT_FUTURE_LTC_USDC', 'DERIBIT_FUTURE_AVAX_USDC'];
   const catalog = createOfficialFundingCatalog({ rules: async () => symbols.map(rule) });
@@ -65,7 +65,8 @@ it('reads one hour of continuous funding as an exact eighth of the 8 h rate, kee
   const rates = await FUNDING_FEEDS.DERIBIT!();
   expect(rates.map((r) => [r.contractId, r.rateText, r.intervalHours, r.nextFundingTime]).sort()).toEqual([
     ['BTC_USDC-PERPETUAL', '0.00000029375', 1, null], ['DOGE_USDC-PERPETUAL', '-0.000000875', 1, null],
-    ['ETH_USDC-PERPETUAL', '0', 1, null], ['SOL_USDC-PERPETUAL', '0', 1, null], ['XRP_USDC-PERPETUAL', '0', 1, null],
+    ['ETH_USDC-PERPETUAL', '0', 1, null], ['HYPE_USDC-PERPETUAL', '0.000000125', 1, null], ['SOL_USDC-PERPETUAL', '0', 1, null],
+    ['XRP_USDC-PERPETUAL', '0', 1, null],
   ]);
   expect(parseDeribit({ result: { instrument_name: 'ETH_USDC-PERPETUAL', current_funding: 8e-7 } })[0]?.rateText).toBe('0.0000001');
 });

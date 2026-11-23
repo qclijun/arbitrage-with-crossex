@@ -141,9 +141,9 @@ it('rejects a historical boundary preceding its archive and a mismatched listed-
 
 it('wires native catalog proof through the production source to the formal settlement view', async () => {
   const catalog = createOfficialFundingCatalog({
-    rules: async () => ['BTC', 'ETH', 'HYPE'].map((coin) => ({ symbol: `HYPERLIQUID_FUTURE_${coin}_USDC`,
+    rules: async () => ['BTC', 'ETH', 'LINK'].map((coin) => ({ symbol: `HYPERLIQUID_FUTURE_${coin}_USDC`,
       exchangeType: 'HYPERLIQUID', businessType: 'FUTURE', state: 'live', delistTime: '0' })),
-    read: async () => ({ universe: ['BTC', 'ETH', 'HYPE'].map((name) => ({ name, szDecimals: 5 })) }),
+    read: async () => ({ universe: ['BTC', 'ETH', 'LINK'].map((name) => ({ name, szDecimals: 5 })) }),
   });
   const discovery = await catalog.contracts();
   const w = world({ context: (venue, id) => catalog.historyContext(venue, id) });
@@ -151,10 +151,10 @@ it('wires native catalog proof through the production source to the formal settl
   const view = buildSettlementBoard({ query: { offset: 0, limit: 20 }, history: w.cache, now: Date.now(),
     market: { contracts: { state: 'ready', at: Date.now(), lastAttempt: { at: Date.now(), ok: true }, listings: discovery.listings },
       current: new Map(), feeds: [] } });
-  for (const row of view.rows.filter((row) => row.assetCode !== 'HYPE')) {
+  for (const row of view.rows.filter((row) => row.assetCode !== 'LINK')) {
     expect(row.windows.every((window) => window.coverage === 'complete' && window.annualized !== null)).toBe(true);
   }
-  expect(view.rows.find((row) => row.assetCode === 'HYPE')!.windows.every((window) => window.coverage !== 'complete')).toBe(true);
+  expect(view.rows.find((row) => row.assetCode === 'LINK')!.windows.every((window) => window.coverage !== 'complete')).toBe(true);
   expect(discovery.listings.map((listing) => [listing.contractId, listing.underlying?.id ?? null]))
-    .toEqual([['BTC', 'BTC'], ['ETH', 'ETH'], ['HYPE', null]]);
+    .toEqual([['BTC', 'BTC'], ['ETH', 'ETH'], ['LINK', null]]);
 });

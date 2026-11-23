@@ -49,6 +49,15 @@ const ECONOMIC_PROOFS: Record<string, EconomicProof> = {
   'GATE:DOGE_USDT': { id: 'DOGE', name: 'Dogecoin', asset: 'https://www.gate.com/price/dogecoin-doge', product: GATE_SPEC },
   'HYPERLIQUID:DOGE': { id: 'DOGE', name: 'Dogecoin', asset: 'https://app.hyperliquid.xyz/trade/DOGE', product: HL_SPEC },
   'LIGHTER:DOGE': { id: 'DOGE', name: 'Dogecoin', asset: 'https://app.lighter.xyz/trade/DOGE', product: LIGHTER_SPEC },
+  // Reviewed 2026-11-24: native HYPE perps, no HIP-3 or multiplier aliases (OKX ctVal 0.1, Gate 0.1 and
+  // Deribit 0.01 HYPE are contract sizes, as for other coins). HL's oracle sits ~14 bp above Binance's
+  // spot index, accepted (.scratch/funding-hype/evidence/2026-11-24-hype-basis-review.md).
+  'BINANCE:HYPEUSDT': { id: 'HYPE', name: 'Hyperliquid', asset: 'https://www.binance.com/en/price/hyperliquid', product: BINANCE_SPEC },
+  'BYBIT:HYPEUSDT': { id: 'HYPE', name: 'Hyperliquid', asset: 'https://www.bybit.com/en/price/hyperliquid/', product: BYBIT_SPEC },
+  'OKX:HYPE-USDT-SWAP': { id: 'HYPE', name: 'Hyperliquid', asset: 'https://www.okx.com/price/hyperliquid-hype', product: OKX_SPEC },
+  'GATE:HYPE_USDT': { id: 'HYPE', name: 'Hyperliquid', asset: 'https://www.gate.com/price/hyperliquid-hype', product: GATE_SPEC },
+  'HYPERLIQUID:HYPE': { id: 'HYPE', name: 'Hyperliquid', asset: 'https://app.hyperliquid.xyz/trade/HYPE', product: HL_SPEC },
+  'LIGHTER:HYPE': { id: 'HYPE', name: 'Hyperliquid', asset: 'https://app.lighter.xyz/trade/HYPE', product: LIGHTER_SPEC },
   // Reviewed 2026-11-19: linear multi-collateral PF_ perps, one unit of the coin, USD-settled. Kraken's spec
   // lists PF_XBTUSD as "Bitcoin (BTC)" ("XBT is used on the API") and its instrument record writes base BTC.
   'KRAKEN:PF_XBTUSD': { id: 'BTC', name: 'Bitcoin', asset: 'https://www.kraken.com/prices/bitcoin', product: KRAKEN_SPEC },
@@ -56,6 +65,7 @@ const ECONOMIC_PROOFS: Record<string, EconomicProof> = {
   'KRAKEN:PF_SOLUSD': { id: 'SOL', name: 'Solana', asset: 'https://www.kraken.com/prices/solana', product: KRAKEN_SPEC },
   'KRAKEN:PF_XRPUSD': { id: 'XRP', name: 'XRP', asset: 'https://www.kraken.com/prices/xrp', product: KRAKEN_SPEC },
   'KRAKEN:PF_DOGEUSD': { id: 'DOGE', name: 'Dogecoin', asset: 'https://www.kraken.com/prices/dogecoin', product: KRAKEN_SPEC },
+  'KRAKEN:PF_HYPEUSD': { id: 'HYPE', name: 'Hyperliquid', asset: 'https://www.kraken.com/prices/hyperliquid', product: KRAKEN_SPEC },
   // Exception approved 2026-11-15: Aster publishes no page naming the asset. Proof is the official
   // instrument record (baseAsset, PERPETUAL, USDT margin, underlyingType=COIN) plus the documented
   // spot-market index (Binance, Huobi, Kraken). Not a template for other venues.
@@ -64,6 +74,7 @@ const ECONOMIC_PROOFS: Record<string, EconomicProof> = {
   'ASTER:SOLUSDT': { id: 'SOL', name: 'Solana', asset: ASTER_ASSET, product: ASTER_SPEC },
   'ASTER:XRPUSDT': { id: 'XRP', name: 'XRP', asset: ASTER_ASSET, product: ASTER_SPEC },
   'ASTER:DOGEUSDT': { id: 'DOGE', name: 'Dogecoin', asset: ASTER_ASSET, product: ASTER_SPEC },
+  'ASTER:HYPEUSDT': { id: 'HYPE', name: 'Hyperliquid', asset: ASTER_ASSET, product: ASTER_SPEC },
   // Reviewed 2026-11-19: USDC-settled linear perpetuals, one unit of the coin, mark-notional basis
   // (.scratch/funding-usdc-kraken-deribit/evidence/binance-usdc-perps.md).
   'BINANCE:BTCUSDC': { id: 'BTC', name: 'Bitcoin', asset: 'https://www.binance.com/en/price/bitcoin', product: BINANCE_SPEC },
@@ -71,6 +82,7 @@ const ECONOMIC_PROOFS: Record<string, EconomicProof> = {
   'BINANCE:SOLUSDC': { id: 'SOL', name: 'Solana', asset: 'https://www.binance.com/en/price/solana', product: BINANCE_SPEC },
   'BINANCE:XRPUSDC': { id: 'XRP', name: 'XRP', asset: 'https://www.binance.com/en/price/xrp', product: BINANCE_SPEC },
   'BINANCE:DOGEUSDC': { id: 'DOGE', name: 'Dogecoin', asset: 'https://www.binance.com/en/price/dogecoin', product: BINANCE_SPEC },
+  'BINANCE:HYPEUSDC': { id: 'HYPE', name: 'Hyperliquid', asset: 'https://www.binance.com/en/price/hyperliquid', product: BINANCE_SPEC },
   // Reviewed 2026-11-19: USDC-settled linear perpetuals, contract size in the coin, USDC-quoted index
   // (.scratch/funding-usdc-kraken-deribit/evidence/deribit-mapping-current.md).
   'DERIBIT:BTC_USDC-PERPETUAL': { id: 'BTC', name: 'Bitcoin', asset: DERIBIT_ASSET, product: DERIBIT_SPEC },
@@ -78,6 +90,7 @@ const ECONOMIC_PROOFS: Record<string, EconomicProof> = {
   'DERIBIT:SOL_USDC-PERPETUAL': { id: 'SOL', name: 'Solana', asset: DERIBIT_ASSET, product: DERIBIT_SPEC },
   'DERIBIT:XRP_USDC-PERPETUAL': { id: 'XRP', name: 'XRP', asset: DERIBIT_ASSET, product: DERIBIT_SPEC },
   'DERIBIT:DOGE_USDC-PERPETUAL': { id: 'DOGE', name: 'Dogecoin', asset: DERIBIT_ASSET, product: DERIBIT_SPEC },
+  'DERIBIT:HYPE_USDC-PERPETUAL': { id: 'HYPE', name: 'Hyperliquid', asset: DERIBIT_ASSET, product: DERIBIT_SPEC },
 };
 const FUNDING_SPECS: Record<string, string> = {
   BINANCE: 'https://www.binance.com/en/support/faq/detail/360033525031',
@@ -99,7 +112,7 @@ const RATE_BASIS: Record<string, string> = {
 };
 /** Kraken's own reviewed product codes, one per coin: no XBT/XDG rewriting rule, no case folding (PF_TSLAXUSD is base TSLAx). */
 export const KRAKEN_PERPS: Record<string, string> = {
-  BTC: 'PF_XBTUSD', ETH: 'PF_ETHUSD', SOL: 'PF_SOLUSD', XRP: 'PF_XRPUSD', DOGE: 'PF_DOGEUSD',
+  BTC: 'PF_XBTUSD', ETH: 'PF_ETHUSD', SOL: 'PF_SOLUSD', XRP: 'PF_XRPUSD', DOGE: 'PF_DOGEUSD', HYPE: 'PF_HYPEUSD',
 };
 
 /** Exact product encoding, corroborated with the official instrument record.

@@ -5,7 +5,7 @@ import { CUTOFF, D, H, flat, historyLeg } from './funding-ranking-fixture';
 import { mapFundingContracts } from '../../src/core/funding/contract-identity';
 import type { FundingContractListing } from '../../src/core/funding/market';
 
-export function nativeFundingListings(coin: 'BTC' | 'ETH' | 'SOL' | 'XRP' | 'DOGE'): FundingContractListing[] {
+export function nativeFundingListings(coin: 'BTC' | 'ETH' | 'SOL' | 'XRP' | 'DOGE' | 'HYPE'): FundingContractListing[] {
   const products = ['BINANCE', 'BYBIT', 'OKX', 'HYPERLIQUID'].map((venue) => ({
     venue, base: coin, quote: venue === 'HYPERLIQUID' ? 'USDC' : 'USDT',
     contractId: venue === 'HYPERLIQUID' ? coin : venue === 'OKX' ? `${coin}-USDT-SWAP` : `${coin}USDT`,

@@ -48,12 +48,12 @@ it('uses Aster\'s documented mark-price position-notional basis for an exact rev
 
 
 it('does not upgrade a familiar ticker to economic proof without a reviewed exact-product entry', () => {
-  const result = mapFundingContracts([rule('BINANCE_FUTURE_HYPE_USDT'), rule('ASTER_FUTURE_HYPE_USDT')],
-    [{ ...btc, base: 'HYPE', contractId: 'HYPEUSDT' }, { ...btc, venue: 'ASTER', base: 'HYPE', contractId: 'HYPEUSDT' }]);
+  const result = mapFundingContracts([rule('BINANCE_FUTURE_LINK_USDT'), rule('ASTER_FUTURE_LINK_USDT')],
+    [{ ...btc, base: 'LINK', contractId: 'LINKUSDT' }, { ...btc, venue: 'ASTER', base: 'LINK', contractId: 'LINKUSDT' }]);
   expect(result.listings.map((l) => l.underlying)).toEqual([null, null]);
 });
 
-it.each(['XBT', 'WBTC', 'kBTC', 'xyz:BTC', 'HYPE'])('keeps the unreviewed HL %s product out of native BTC/ETH identity', (asset) => {
+it.each(['XBT', 'WBTC', 'kBTC', 'xyz:BTC', 'LINK'])('keeps the unreviewed HL %s product out of native BTC/ETH identity', (asset) => {
   const native = { ...btc, venue: 'HYPERLIQUID', contractId: asset, base: asset, quote: 'USDC' };
   const result = mapFundingContracts([rule(`HYPERLIQUID_FUTURE_${asset}_USDC`)], [native]);
   expect(result.listings.every((l) => l.underlying === null)).toBe(true);
@@ -68,7 +68,7 @@ it('rejects HL BTC with a non-native settlement unit rather than reusing a ticke
 });
 
 
-it.each(['BTC', 'ETH', 'SOL', 'XRP', 'DOGE'])('proves exact reviewed %s contracts without merging funding notional bases', (asset) => {
+it.each(['BTC', 'ETH', 'SOL', 'XRP', 'DOGE', 'HYPE'])('proves exact reviewed %s contracts without merging funding notional bases', (asset) => {
   const products = [
     ['BINANCE', `${asset}USDT`, 'USDT', 'linear-mark-notional-fraction'],
     ['ASTER', `${asset}USDT`, 'USDT', 'linear-mark-notional-fraction'],

@@ -7,10 +7,11 @@ describe('isFundingCoin', () => {
     expect(isFundingCoin('sol')).toBe(true);
     expect(isFundingCoin('Xrp')).toBe(true);
     expect(isFundingCoin('DOGE')).toBe(true);
+    expect(isFundingCoin('hype')).toBe(true);
   });
 
   it('refuses a base the funding page does not collect', () => {
-    expect(isFundingCoin('HYPE')).toBe(false);
+    expect(isFundingCoin('LINK')).toBe(false);
     expect(isFundingCoin('')).toBe(false);
   });
 });

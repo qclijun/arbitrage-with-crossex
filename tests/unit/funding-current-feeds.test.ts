@@ -12,7 +12,7 @@ const addedRequests: string[] = [];
 beforeEach(() => {
   nock.disableNetConnect();
   addedRequests.length = 0;
-  for (const symbol of ['ETHUSDC', 'BTCUSDC', 'SOLUSDT', 'SOLUSDC', 'XRPUSDT', 'XRPUSDC', 'DOGEUSDT', 'DOGEUSDC']) {
+  for (const symbol of ['ETHUSDC', 'BTCUSDC', 'SOLUSDT', 'SOLUSDC', 'XRPUSDT', 'XRPUSDC', 'DOGEUSDT', 'DOGEUSDC', 'HYPEUSDT', 'HYPEUSDC']) {
     nock(host).persist().get('/fapi/v1/premiumIndex').query({ symbol }).reply(200, () => {
       addedRequests.push(symbol);
       return premium(symbol);
@@ -28,7 +28,7 @@ function success() {
     .get('/fapi/v1/fundingInfo').reply(200, [{ symbol: 'ETHUSDT', fundingIntervalHours: 4 }, { symbol: 'SOLUSDT', fundingIntervalHours: 1 }, { symbol: 'XRPUSDT', fundingIntervalHours: 2 }]);
 }
 
-it('requests only the five watched assets and applies their actual interval metadata', async () => {
+it('requests only the six watched assets and applies their actual interval metadata', async () => {
   const scope = success();
   const rates = await FUNDING_FEEDS.BINANCE();
   expect(rates.map(({ contractId, intervalHours }) => ({ contractId, intervalHours }))).toEqual([
@@ -37,9 +37,10 @@ it('requests only the five watched assets and applies their actual interval meta
     { contractId: 'SOLUSDT', intervalHours: 1 }, { contractId: 'SOLUSDC', intervalHours: 8 },
     { contractId: 'XRPUSDT', intervalHours: 2 }, { contractId: 'XRPUSDC', intervalHours: 8 },
     { contractId: 'DOGEUSDT', intervalHours: 8 }, { contractId: 'DOGEUSDC', intervalHours: 8 },
+    { contractId: 'HYPEUSDT', intervalHours: 8 }, { contractId: 'HYPEUSDC', intervalHours: 8 },
   ]);
   expect(scope.isDone()).toBe(true);
-  expect(addedRequests.sort()).toEqual(['BTCUSDC', 'DOGEUSDC', 'DOGEUSDT', 'ETHUSDC', 'SOLUSDC', 'SOLUSDT', 'XRPUSDC', 'XRPUSDT']);
+  expect(addedRequests.sort()).toEqual(['BTCUSDC', 'DOGEUSDC', 'DOGEUSDT', 'ETHUSDC', 'HYPEUSDC', 'HYPEUSDT', 'SOLUSDC', 'SOLUSDT', 'XRPUSDC', 'XRPUSDT']);
 });
 
 it('keeps safe endpoint/status failure evidence after recovery and never exposes upstream secrets', async () => {
@@ -118,7 +119,7 @@ it('retries a reset fundingInfo read once, and reports a second reset', async ()
     .get('/fapi/v1/premiumIndex').query({ symbol: 'BTCUSDT' }).reply(200, premium('BTCUSDT'))
     .get('/fapi/v1/fundingInfo').replyWithError(reset())
     .get('/fapi/v1/fundingInfo').reply(200, []);
-  expect(await FUNDING_FEEDS.BINANCE()).toHaveLength(10);
+  expect(await FUNDING_FEEDS.BINANCE()).toHaveLength(12);
   expect(scope.isDone()).toBe(true);
 
   nock(host)

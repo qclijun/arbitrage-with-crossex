@@ -16,7 +16,7 @@ export function isSupportedCoin(base: string): boolean {
  * app (Boros, opening deals) stays on SUPPORTED_COINS; reduce-only closes and
  * alerts accept both. Extend here.
  */
-export const FUNDING_ASSETS: readonly string[] = ['ETH', 'BTC', 'SOL', 'XRP', 'DOGE'];
+export const FUNDING_ASSETS: readonly string[] = ['ETH', 'BTC', 'SOL', 'XRP', 'DOGE', 'HYPE'];
 
 /** True when `base` is one of the funding assets, whatever its case. */
 export function isFundingCoin(base: string): boolean {
