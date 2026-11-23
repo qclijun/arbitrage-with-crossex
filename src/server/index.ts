@@ -20,7 +20,7 @@ import { gateVenue } from '../engine/venueGate';
 import type { Clock, VenuePort } from '../engine/types';
 import { buildApp } from './app';
 import { createOfficialFundingCatalog } from '../core/funding/official-catalog';
-import type { FundingRuleSymbol } from '../core/funding/contract-identity';
+import { parseRuleSymbols } from '../core/funding/contract-identity';
 import { createOfficialHistorySources } from '../core/funding/official-history';
 import { createOfficialPublicReader } from '../core/funding/official-public';
 import { createFundingServices } from './funding/services';
@@ -285,8 +285,8 @@ const webDist = path.join(repoRoot, 'web', 'dist');
 const fundingHistoryStore = openFundingHistoryStore(path.join(dataDir, 'funding-history.sqlite'));
 const fundingPublicRead = createOfficialPublicReader();
 const fundingCatalog = createOfficialFundingCatalog({
-  rules: () => fundingPublicRead('GATE', 'https://api.gateio.ws/api/v4/crossex/rule/symbols',
-    AbortSignal.timeout(10_000)) as Promise<FundingRuleSymbol[]>,
+  rules: async () => parseRuleSymbols(await fundingPublicRead('GATE', 'https://api.gateio.ws/api/v4/crossex/rule/symbols',
+    AbortSignal.timeout(10_000))),
   read: fundingPublicRead,
 });
 const fundingServices = createFundingServices({

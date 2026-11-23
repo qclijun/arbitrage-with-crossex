@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { mapFundingContracts, type NativeFundingContract } from '../../src/core/funding/contract-identity';
+import { mapFundingContracts, parseRuleSymbols, type NativeFundingContract } from '../../src/core/funding/contract-identity';
 
 const rule = (symbol: string, exchangeType = symbol.split('_')[0]) =>
   ({ symbol, exchangeType, businessType: 'FUTURE', state: 'live', delistTime: '0' });
@@ -84,4 +84,13 @@ it.each(['BTC', 'ETH', 'SOL', 'XRP', 'DOGE'])('proves exact reviewed %s contract
     expect(result.rejected).toEqual([]);
     expect(result.listings).toMatchObject([{ underlying: { id: asset }, rateBasis: { id: basis } }]);
   }
+});
+
+it('reads the snake_case rows the raw /crossex/rule/symbols endpoint returns', () => {
+  // Shape copied from a live response (2026-11-23), trimmed.
+  const live = [{ symbol: 'GATE_FUTURE_BTC_USDT', exchange_type: 'GATE', business_type: 'FUTURE', state: 'live',
+    min_size: '1', delist_time: '0', support_cross: 'true' }];
+  expect(parseRuleSymbols(live)).toEqual([
+    { symbol: 'GATE_FUTURE_BTC_USDT', exchangeType: 'GATE', businessType: 'FUTURE', state: 'live', delistTime: '0' }]);
+  expect(() => parseRuleSymbols({ label: 'error' })).toThrow();
 });

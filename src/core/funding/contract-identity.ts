@@ -7,6 +7,14 @@ import type { FundingHistoryLeg } from './history';
 export interface FundingRuleSymbol {
   symbol: string; exchangeType: string; businessType: string; state: string; delistTime?: string | null;
 }
+/** Raw `/crossex/rule/symbols` rows are snake_case; the SDK used to rename them, a raw read must. */
+export function parseRuleSymbols(raw: unknown): FundingRuleSymbol[] {
+  if (!Array.isArray(raw)) throw new Error('crossex rule symbols: expected an array');
+  return raw.map((r: Record<string, unknown>) => ({
+    symbol: String(r.symbol), exchangeType: String(r.exchange_type), businessType: String(r.business_type),
+    state: String(r.state), delistTime: r.delist_time == null ? null : String(r.delist_time),
+  }));
+}
 export interface NativeFundingContract {
   venue: string; contractId: string; base: string; quote: string; linear: boolean; live: boolean;
   listing: FundingHistoryLeg['listing']; evidence: string;
