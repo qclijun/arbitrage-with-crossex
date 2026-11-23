@@ -16,7 +16,7 @@ NOW = 1_792_800_000_000
 H, D = rules.HOUR_MS, rules.DAY_MS
 
 
-def series(rate, hours=8, days=15, spike=None):
+def series(rate, hours=8, days=100, spike=None):
     """Settlements every `hours` back from NOW; `spike` = (hours ago, rate)."""
     out = [(NOW - k * hours * H, rate) for k in range(days * 24 // hours)]
     if spike:
@@ -37,48 +37,57 @@ class RulesTest(unittest.TestCase):
         self.assertEqual(rules.underlying_of('SHIB1000'), ('SHIB', 1000))
         self.assertEqual(rules.underlying_of('ETH'), ('ETH', 1))
 
-    def test_daily_sums_need_every_day(self):
+    def test_daily_sums_stop_at_the_first_incomplete_day(self):
         self.assertEqual(len(rules.daily_sums(series(.0001), NOW, 14)), 14)
         gap = [x for x in series(.0001) if not NOW - 6 * D < x[0] <= NOW - 5 * D]
-        self.assertIsNone(rules.daily_sums(gap, NOW, 14))
-        self.assertIsNone(rules.daily_sums(series(.0001, days=10), NOW, 14))
+        self.assertEqual(len(rules.daily_sums(gap, NOW, 14)), 5)
+        self.assertEqual(len(rules.daily_sums(series(.0001, days=10), NOW, 14)), 10)
 
     def test_a_day_missing_one_settlement_is_unknown_not_zero(self):
         partial = [x for x in series(.0001) if x[0] != NOW - 5 * 24 * H - 8 * H]  # 2 of the day's 3
-        self.assertIsNone(rules.daily_sums(partial, NOW, 14))
+        self.assertEqual(len(rules.daily_sums(partial, NOW, 14)), 5)
 
     def test_interval_cut_keeps_the_older_days_complete(self):
         cut = [x for x in series(.0003) if x[0] <= NOW - 72 * H] + series(.0001, hours=1, days=3)
-        self.assertIsNotNone(rules.daily_sums(cut, NOW, 14))
+        self.assertEqual(len(rules.daily_sums(cut, NOW, 14)), 14)
 
     def test_steady_spread_passes(self):
         # 0.03% / 8 h vs 0.01% / 8 h: 0.06% a day, ~21.9% APR.
-        res = rules.layer1(series(.0003), series(.0001), .22, NOW)
+        res = rules.layer1(series(.0003), series(.0001), NOW)
         self.assertEqual(res['status'], 'PASS', res['reasons'])
         self.assertAlmostEqual(res['metrics']['expectedDaily'], .0006)
-        self.assertEqual(res['metrics']['positiveDays'], 14)
+        self.assertEqual((res['metrics']['judgedWindows'], res['metrics']['positiveShare']), ([90], 1.))
 
-    def test_current_spread_must_be_positive_and_above_the_line(self):
-        flipped = rules.layer1(series(.0003), series(.0001), -.1, NOW)
-        self.assertEqual(flipped['status'], 'FAIL')
-        self.assertTrue(any('current spread' in r for r in flipped['reasons']))
-        low = rules.layer1(series(.0003), series(.0001), .03, NOW, dict(rules.RULES, min_current_apr=.05))
-        self.assertIn('current spread 3.0% below 5%', low['reasons'])
+    def test_three_percent_clears_the_bar(self):
+        # 0.00004 / 8 h a day apart: 0.012% a day, ~4.4% APR — once a fail at the old 15% bar.
+        res = rules.layer1(series(.00005, days=370), series(.00001, days=370), NOW)
+        self.assertEqual(res['status'], 'PASS', res['reasons'])
+        self.assertEqual(res['metrics']['judgedWindows'], [90, 180, 365])
 
-    def test_one_day_squeeze_fails(self):
-        # Flat 0.01% both sides plus a 2% cap print 30 h ago on the short leg only.
-        res = rules.layer1(series(.0001, spike=(30, .02)), series(.0001), 9., NOW)
+    def test_short_history_is_unknown(self):
+        res = rules.layer1(series(.0003, days=60), series(.0001), NOW)
+        self.assertEqual(res['status'], 'UNKNOWN')
+        self.assertIn('60 of 90', res['reasons'][0])
+
+    def test_every_judged_window_must_clear(self):
+        # Rich for the last 100 days, paying for the 270 before: the 365 d window fails.
+        old = [(t, -.0002) for t, _ in series(0, days=370) if t <= NOW - 100 * D]
+        res = rules.layer1(old + series(.0003), series(0, days=370), NOW)
         self.assertEqual(res['status'], 'FAIL')
-        joined = ' '.join(res['reasons'])
-        for why in ('positive days', 'one day dominates', 'median spread not positive', 'short leg: extreme settlement'):
-            self.assertIn(why, joined)
+        self.assertEqual([x for x in res['reasons'] if x.startswith('realised')], [f"realised 365d APR {res['metrics']['windowApr'][365]:.1%} < 3%"])
 
-    def test_interval_cut_and_current_spike_veto(self):
+    def test_one_day_squeeze_fails_stability(self):
+        # Flat legs plus one 2% settlement: the 90 d APR clears 3%, but only the windows holding that day do.
+        res = rules.layer1(series(.0001, spike=(30, .02)), series(.0001), NOW)
+        self.assertGreater(res['metrics']['windowApr'][90], .03)
+        self.assertEqual(res['status'], 'FAIL')
+        for why in ('30d windows at 3%+', 'short leg: extreme settlement'):
+            self.assertTrue(any(why in x for x in res['reasons']), (why, res['reasons']))
+
+    def test_interval_cut_veto(self):
         cut = [x for x in series(.0003) if x[0] <= NOW - 72 * H] + series(.0001, hours=1, days=3)
-        res = rules.layer1(cut, series(.00002), .2, NOW)
+        res = rules.layer1(cut, series(.00002), NOW)
         self.assertIn('short leg: interval cut 8h->1h', res['reasons'])
-        hot = rules.layer1(series(.0003), series(.0001), 1.5, NOW)
-        self.assertIn('current spread far above median', hot['reasons'])
 
     def test_book_metrics(self):
         m = rules.book_metrics(book(100., 1000), 3000, .005)
@@ -112,7 +121,7 @@ class RulesTest(unittest.TestCase):
     def test_failures_and_unknowns(self):
         thin = rules.cost_and_capacity(self.leg(usd=50), self.leg(), .00192, .002, 1000)
         self.assertEqual(thin['layer3']['status'], 'FAIL')
-        slow = rules.cost_and_capacity(self.leg(), self.leg(), .00192, .0002, 1000)
+        slow = rules.cost_and_capacity(self.leg(), self.leg(), .00192, .00005, 1000)  # ~1.8% APR before cost
         self.assertEqual(slow['layer2']['status'], 'FAIL')
         nofee = rules.cost_and_capacity(self.leg(), dict(self.leg(), oiUsd=None), None, .002, 1000)
         self.assertEqual((nofee['layer2']['status'], nofee['layer3']['status']), ('UNKNOWN', 'UNKNOWN'))
@@ -144,7 +153,9 @@ def fake_http(rates, extra=None):
         if 'fundingRate?' in url:
             return [dict(fundingTime=t, fundingRate=str(r)) for t, r in rates['BINANCE']]
         if 'funding/history' in url:
-            return dict(result=dict(list=[dict(fundingRateTimestamp=str(t), fundingRate=str(r)) for t, r in reversed(rates['BYBIT'])]))
+            end = int(url.split('endTime=')[1].split('&')[0])  # pages of 200 back from endTime, as Bybit does
+            page = [(t, r) for t, r in reversed(rates['BYBIT']) if t <= end][:200]
+            return dict(result=dict(list=[dict(fundingRateTimestamp=str(t), fundingRate=str(r)) for t, r in page]))
         b = book(100., 4000)
         if '/depth' in url:
             return dict(bids=[[str(p), str(q)] for p, q in b['bids']], asks=[[str(p), str(q)] for p, q in b['asks']])
@@ -179,6 +190,18 @@ class VenueParsersTest(unittest.TestCase):
             got = venues.history(lambda v, url, body=None, r=reply: r, venue, 'ETH', NOW - 2 * D, NOW)
             self.assertEqual(len(got), 1, venue)
         self.assertEqual(venues.history(lambda *a, **k: replies['OKX'], 'OKX', 'ETH', NOW - 2 * D, NOW)[0][1], .0002)
+
+    def test_gate_history_pages_back_inside_its_180_day_limit(self):
+        urls, pages = [], [[dict(t=(NOW - k * H) // 1000, r='0.0001') for k in range(1000)], []]
+
+        def http(venue, url, body=None):
+            urls.append(url)
+            return pages[len(urls) - 1]
+        got = venues.history(http, 'GATE', 'ETH', NOW - 365 * D, NOW)
+        self.assertEqual(len(got), 1000)
+        start = int(urls[0].split('from=')[1].split('&')[0]) * 1000
+        self.assertTrue(NOW - 180 * D < start < NOW - 179 * D, start)
+        self.assertIn(f'to={(NOW - 999 * H) // 1000 - 1}', urls[1])
 
     def test_book_readers_and_level_caps(self):
         hl = dict(levels=[[dict(px='99', sz='1')] * 20, [dict(px='101', sz='1')] * 20])
@@ -235,13 +258,12 @@ class ScreenTest(unittest.TestCase):
         self.assertEqual((res['funnel']['allThree'], res['funnel']['withUnquotedVenues']), (1, 1))
         self.assertEqual(best['unquotedVenues'], ['OKX'])
 
-    def test_reversed_pair_fails_its_own_snapshot_line(self):
-        # The coin's best snapshot spread clears the line; its reversed pair (short BYBIT) does not.
-        pairs = screening._layer1_pairs({'AAA': spread_row('AAA')['venues'][:2]},
-                                        {('BINANCE', 'AAA'): series(.0006), ('BYBIT', 'AAA'): series(.0001)}, {}, NOW,
-                                        dict(rules.RULES, min_current_apr=.05))
-        flipped = next(p for p in pairs['AAA'] if p['short']['venue'] == 'BYBIT')
-        self.assertEqual(flipped['layer1']['status'], 'FAIL')
+    def test_pairs_are_judged_on_history_not_the_snapshot(self):
+        # Snapshot says short BYBIT; settlements say short BINANCE: history decides both ways.
+        quotes = [dict(q, apr=a) for q, a in zip(spread_row('AAA')['venues'][:2], (.01, .3))]
+        pairs = screening._layer1_pairs({'AAA': quotes}, {('BINANCE', 'AAA'): series(.0006), ('BYBIT', 'AAA'): series(.0001)}, {}, NOW, rules.RULES)
+        status = {p['short']['venue']: p['layer1']['status'] for p in pairs['AAA']}
+        self.assertEqual(status, dict(BINANCE='PASS', BYBIT='FAIL'))
 
     def test_http_encodes_non_ascii_tickers(self):
         seen = []

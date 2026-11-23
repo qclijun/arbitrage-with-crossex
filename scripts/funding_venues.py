@@ -118,8 +118,14 @@ def _bybit_stats(http, venue, sym, mid):
 # --- Gate ---------------------------------------------------------------------------------
 
 def _gate_history(http, venue, sym, since, now):
-    rows = http(venue, f'{VENUES[venue].host}/futures/usdt/funding_rate?contract={sym}&limit=1000&from={since // 1000}&to={now // 1000}')
-    return [(int(r['t']) * 1000, float(r['r'])) for r in rows]
+    # Gate refuses `from` older than 180 days and returns at most 1000 rows, newest first.
+    out, start, end = [], max(since, now - 180 * 86_400_000 + 3_600_000) // 1000, now // 1000
+    while True:
+        rows = http(venue, f'{VENUES[venue].host}/futures/usdt/funding_rate?contract={sym}&limit=1000&from={start}&to={end}')
+        out += [(int(r['t']) * 1000, float(r['r'])) for r in rows]
+        if len(rows) < 1000:
+            return out
+        end = min(int(r['t']) for r in rows) - 1
 
 
 def _gate_book(http, venue, sym):

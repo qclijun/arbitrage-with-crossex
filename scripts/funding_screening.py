@@ -109,15 +109,14 @@ def _layer1_pairs(legs, hist, errors, now, rules):
                     why = ', '.join(sorted({errors.get(leg_key(q), 'no data') for q in (short, long) if hist.get(leg_key(q)) is None}))
                     res = dict(status='UNKNOWN', reasons=[f'history read failed ({why})'], metrics={})
                 else:
-                    res = fr.layer1(short_hist, long_hist, short['apr'] - long['apr'], now, rules)
+                    res = fr.layer1(short_hist, long_hist, now, rules)
                 pairs.setdefault(coin, []).append(dict(short=short, long=long, layer1=res))
     return pairs
 
 
 def screen(rows, fee_rows, http, now, notional, min_snapshot_apr, coins=None, progress=None, rules=fr.RULES):
     """Every coin's best fully passing pair, else its furthest-reaching pair, with the funnel.
-    `min_snapshot_apr` gates the coin's best snapshot spread and, inside layer 1, each pair's own."""
-    rules = dict(rules, min_current_apr=max(rules['min_current_apr'], min_snapshot_apr))
+    `min_snapshot_apr` only narrows which coins are read (the coin's best snapshot spread); no pair is judged on it."""
     picked = [r for r in rows if r['spreadApr'] >= min_snapshot_apr and not r.get('priceMismatch')
               and (not coins or r['underlying'] in coins)]
     legs = {r['underlying']: [q for q in r['venues'] if q['venue'] in venues.SUPPORTED] for r in picked}
@@ -169,20 +168,23 @@ def row_text(b):
     l1, m = b['layer1']['metrics'], b.get('metrics', {})
     pct = lambda v: '—' if v is None else f'{v:.1%}'  # noqa: E731
     days = lambda v: '—' if v is None else f'{v:.1f}d'  # noqa: E731
+    windows = ' | '.join(pct((l1.get('windowApr') or {}).get(w)) for w in fr.RULES['windows'])
     first = next((x['reasons'][0] for x in (b['layer1'], b.get('layer2', {}), b.get('layer3', {})) if x.get('reasons')), '')
     unquoted = f" (unquoted: {', '.join(b['unquotedVenues'])})" if b.get('unquotedVenues') else ''
-    return (f"| {b['coin']} | {b['short']['venue']} / {b['long']['venue']} | {pct(l1.get('realisedApr'))} | {l1.get('positiveDays', '—')} | "
+    return (f"| {b['coin']} | {b['short']['venue']} / {b['long']['venue']} | {windows} | {pct(l1.get('rollShare'))} | {pct(l1.get('dailyVolApr'))} | "
             f"{pct(None if l1.get('expectedDaily') is None else l1['expectedDaily'] * 365)} | {pct(m.get('cost'))} | "
             f"{days(m.get('paybackDays'))} | {pct(m.get('netApr'))} | {b['stage']}/3 | {first}{unquoted} |")
 
 
 def markdown(report, top):
     f = report['funnel']
-    lines = [f"# Funding screen {report['timeTaipei']}", '', f"Leg size ${report['notionalUsd']:,.0f}; snapshot spread ≥ {report['minSnapshotApr']:.0%}; rules: `scripts/funding_rules.py`.", '']
+    lines = [f"# Funding screen {report['timeTaipei']}", '', f"Leg size ${report['notionalUsd']:,.0f}; coins read: best current spread ≥ {report['minSnapshotApr']:.0%} (not a test); rules: `scripts/funding_rules.py`.", '']
     if report['evidenceIssues']:
         lines += ['**Evidence incomplete — results are UNKNOWN-tainted:** ' + '; '.join(report['evidenceIssues']), '']
     lines += [f"Funnel: {f['snapshotCandidates']} snapshot candidates → {f['twoSupportedVenues']} with two supported venues → layer 1 {f['layer1']} → layer 2 {f['layer2']} → all three {f['allThree']} ({f['layer1Unknown']} coins UNKNOWN at layer 1; {f['withUnquotedVenues']} with unquoted venues, whose best pair may be missing).", '',
-              '| Coin | Short / Long | 14d APR | +days | E APR | Cost | Payback | Net APR | Stage | First failure |', '|---|---|---|---|---|---|---|---|---|---|']
+              '| Coin | Short / Long | ' + ' | '.join(f'{w}d APR' for w in fr.RULES['windows'])
+              + f" | {fr.RULES['roll_days']}d≥{fr.RULES['min_apr']:.0%} | Daily vol | E APR | Cost | Payback | Net APR | Stage | First failure |",
+              '|---|---|' + '---|' * len(fr.RULES['windows']) + '---|---|---|---|---|---|---|---|']
     lines += [row_text(b) for b in report['coins'][:top]]
     lines += ['', 'Not modelled: layer 4 (tail risk) and layer 5 (account fit). A PASS is a candidate, not an order.']
     return '\n'.join(lines) + '\n'
@@ -193,7 +195,7 @@ def _arguments(argv):
     parser.add_argument('--url', default='http://127.0.0.1:6688')
     parser.add_argument('--token-file', default='api-token')
     parser.add_argument('--notional', type=float, default=1000, help='USD per leg (default 1000).')
-    parser.add_argument('--min-snapshot-apr', type=float, default=.05, help='Skip coins, and fail pairs, whose current spread is below this (default 0.05 = the exit line, a third of the 15%% bar).')
+    parser.add_argument('--min-snapshot-apr', type=float, default=0., help='Skip coins whose best current spread is below this, to save venue reads; never a pass/fail test (default 0).')
     parser.add_argument('--coins', default='', help='Comma-separated coins to restrict the screen to.')
     parser.add_argument('--proxy', default=os.environ.get('GATE_PROXY') or os.environ.get('HTTPS_PROXY'), help='HTTP proxy for venue reads (default: $GATE_PROXY, then $HTTPS_PROXY), as the terminal reaches these venues.')
     parser.add_argument('--top', type=int, default=30)

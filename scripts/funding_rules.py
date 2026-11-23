@@ -12,17 +12,18 @@ DAY_MS = 86_400_000
 HOUR_MS = 3_600_000
 PRICE_TOLERANCE = .05          # legs priced further apart are two assets (spreads.ts PRICE_TOLERANCE)
 RULES = dict(
-    days=14,                   # history window the spread must survive
-    min_apr=.15,               # layer 1: 14-day realised spread, annualised
-    min_positive_days=11,      # layer 1: days the spread kept its sign
-    max_day_share=.30,         # layer 1: one day's share of the 14-day sum
-    min_current_apr=0.,        # layer 1: the pair's current spread must reach this (the screen sets its exit line)
-    max_current_vs_median=3.,  # layer 1: current spread / median daily spread
+    days=365,                  # history read per leg; venues that keep less (OKX ~3 months, Gate 180 d) judge fewer windows
+    min_history_days=90,       # layer 1: full days both legs must cover
+    windows=(30, 90, 180, 365),  # reported windows
+    judged_windows=(90, 180, 365),  # layer 1/2: every one the history covers must clear the bar
+    min_apr=.03,               # layer 1: realised spread per judged window, annualised (5-10x leverage makes 3% worth it)
+    roll_days=30,              # layer 1: rolling window for stability
+    min_roll_share=.70,        # layer 1: share of rolling windows whose APR reaches min_apr
     veto_hours=72,             # layer 1: look-back for extreme settlements and interval cuts
     extreme_rate=.005,         # layer 1: one settlement this large reads as a cap event
-    max_payback_days=3.,       # layer 2: cost / expected daily spread
-    min_net_over_cost=1.,      # layer 2: 14-day net profit must reach this multiple of cost
-    min_net_apr=.15,           # layer 2: net of cost over the 14-day hold, annualised
+    hold_days=90,              # layer 2: horizon the round-trip cost is spread over
+    min_net_over_cost=1.,      # layer 2: net profit over the hold must reach this multiple of cost
+    min_net_apr=.03,           # layer 2: net of cost over the hold, annualised
     depth_band=.005,           # layer 3: book depth counted within this distance of mid
     depth_multiple=5.,         # layer 3: depth on each side vs the leg size
     max_bid_ask_bp=5.,         # layer 3
@@ -59,9 +60,9 @@ def _interval_hours(times):
 
 
 def daily_sums(settlements, now, days):
-    """Funding per rolling day, newest first; None unless every day holds its full count of
-    settlements (24 h / the series' interval). A day with a missing settlement is UNKNOWN, not
-    a day whose missing settlements were zero."""
+    """Funding per rolling day, newest first, for the leading run of complete days (at most
+    `days`): a day short of its count of settlements (24 h / the series' interval) ends the
+    run, so a missing settlement is UNKNOWN, never zero. None when there is no series."""
     interval = _interval_hours(sorted(t for t, _ in settlements))
     if interval is None:
         return None
@@ -72,7 +73,8 @@ def daily_sums(settlements, now, days):
         if 0 <= i < days and t > now - (i + 1) * DAY_MS:
             sums[i] += rate
             counts[i] += 1
-    return sums if all(n >= need for n in counts) else None
+    full = next((i for i, n in enumerate(counts) if n < need), days)
+    return sums[:full]
 
 
 def _min_gap_hours(times):
@@ -83,7 +85,7 @@ def _min_gap_hours(times):
 def vetoes(settlements, now, rules):
     """An extreme settlement or a shortened interval in the look-back marks an event, not a regime."""
     cut = now - rules['veto_hours'] * HOUR_MS
-    window = now - rules['days'] * DAY_MS
+    window = now - rules['roll_days'] * DAY_MS
     recent = sorted((t, r) for t, r in settlements if cut < t <= now)
     older = sorted(t for t, _ in settlements if window < t <= cut)
     out = []
@@ -95,31 +97,26 @@ def vetoes(settlements, now, rules):
     return out
 
 
-def layer1(short_hist, long_hist, current_apr, now, rules=RULES):
-    """Persistence of the realised spread: short receives `short_hist`, long pays `long_hist`."""
-    days = rules['days']
-    short_days, long_days = daily_sums(short_hist, now, days), daily_sums(long_hist, now, days)
-    if short_days is None or long_days is None:
-        return dict(status='UNKNOWN', reasons=[f'history does not cover {days} full days'], metrics={})
+def layer1(short_hist, long_hist, now, rules=RULES):
+    """Persistence of the realised spread: short receives `short_hist`, long pays `long_hist`.
+    The current spread is not judged: one snapshot is noise against months of settlements."""
+    short_days = daily_sums(short_hist, now, rules['days']) or []
+    long_days = daily_sums(long_hist, now, rules['days']) or []
     spread = [a - b for a, b in zip(short_days, long_days)]
-    total = sum(spread)
-    median = statistics.median(spread)
-    mean7 = sum(spread[:7]) / 7
-    m = dict(realisedApr=total / days * 365, positiveDays=sum(x > 0 for x in spread), medianDaily=median,
-             mean7Daily=mean7, expectedDaily=min(median, mean7), currentApr=current_apr,
-             maxDayShare=max(spread) / total if total > 0 else None,
-             currentVsMedian=current_apr / (median * 365) if median > 0 else None)
-    reasons = []
-    if m['realisedApr'] < rules['min_apr']:
-        reasons.append(f"realised {days}d APR {m['realisedApr']:.1%} < {rules['min_apr']:.0%}")
-    if m['positiveDays'] < rules['min_positive_days']:
-        reasons.append(f"positive days {m['positiveDays']}/{days} < {rules['min_positive_days']}")
-    if m['maxDayShare'] is None or m['maxDayShare'] > rules['max_day_share']:
-        reasons.append('one day dominates the sum' if m['maxDayShare'] is not None else 'no positive sum')
-    if current_apr < rules['min_current_apr'] or current_apr <= 0:
-        reasons.append(f"current spread {current_apr:.1%} below {max(rules['min_current_apr'], 0):.0%}")
-    if m['currentVsMedian'] is None or m['currentVsMedian'] > rules['max_current_vs_median']:
-        reasons.append('current spread far above median' if m['currentVsMedian'] is not None else 'median spread not positive')
+    if len(spread) < rules['min_history_days']:
+        return dict(status='UNKNOWN', reasons=[f"history covers {len(spread)} of {rules['min_history_days']} full days"], metrics={})
+    apr = {w: sum(spread[:w]) / w * 365 for w in rules['windows'] if len(spread) >= w}
+    judged = [w for w in rules['judged_windows'] if w in apr]
+    n = rules['roll_days']
+    rolling = [sum(spread[i:i + n]) / n * 365 for i in range(len(spread) - n + 1)]
+    m = dict(coveredDays=len(spread), windowApr=apr, judgedWindows=judged,
+             floorApr=min(apr[w] for w in judged), positiveShare=sum(x > 0 for x in spread) / len(spread),
+             dailyVolApr=statistics.pstdev(spread) * 365, worstRollApr=min(rolling),
+             rollShare=sum(r >= rules['min_apr'] for r in rolling) / len(rolling))
+    m['expectedDaily'] = m['floorApr'] / 365
+    reasons = [f"realised {w}d APR {apr[w]:.1%} < {rules['min_apr']:.0%}" for w in judged if apr[w] < rules['min_apr']]
+    if m['rollShare'] < rules['min_roll_share']:
+        reasons.append(f"{n}d windows at {rules['min_apr']:.0%}+ {m['rollShare']:.0%} < {rules['min_roll_share']:.0%}")
     for side, hist in (('short', short_hist), ('long', long_hist)):
         reasons += [f'{side} leg: {v}' for v in vetoes(hist, now, rules)]
     return dict(status='FAIL' if reasons else 'PASS', reasons=reasons, metrics=m)
@@ -200,12 +197,11 @@ def cost_and_capacity(short, long, fee_round_trip, expected_daily, notional, rul
         if expected_daily <= 0:
             fail2.append('expected daily spread not positive')
         else:
-            net = expected_daily * rules['days'] - cost
-            m.update(paybackDays=cost / expected_daily, net14=net, netApr=net / rules['days'] * 365)
-            if m['paybackDays'] > rules['max_payback_days']:
-                fail2.append(f"payback {m['paybackDays']:.1f}d > {rules['max_payback_days']:g}d")
+            hold = rules['hold_days']
+            net = expected_daily * hold - cost
+            m.update(paybackDays=cost / expected_daily, netHold=net, netApr=net / hold * 365)
             if net < rules['min_net_over_cost'] * cost:
-                fail2.append('14-day net below cost')
+                fail2.append(f'{hold}-day net below cost')
             if m['netApr'] < rules['min_net_apr']:
                 fail2.append(f"net APR {m['netApr']:.1%} < {rules['min_net_apr']:.0%}")
 
