@@ -33,7 +33,7 @@ No qualifying candidates. Top list is not padded.
 
 - Maker entry and modeled maker exit assume a fill at mid; resting orders are not guaranteed to fill.
 - Model capital is the return denominator, not account funds or a safe budget.
-- Book ok does not prove four-leg fills; OI is only market-size context.
+- Book ok does not prove four- or three-leg fills; OI is only market-size context.
 - No client rebates added. Gas, borrowing interest and other unmodelled costs are excluded.
 - Boros price impact is already in execution APR and is not deducted again.
 - Roll avoids this period's perpetual exit costs; final exit can still cost money and future opportunities are not guaranteed.

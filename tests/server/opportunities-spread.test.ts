@@ -161,6 +161,9 @@ describe('GET /api/opportunities with spread markets', () => {
     });
     expect(pair?.grossSpreadApr).toBeCloseTo(0.060003169697689526, 12);
     expect(pair?.execSpreadApr).toBeCloseTo(0.0599, 12);
+    // The spread's own row carries the book evidence the pair was priced from.
+    const row = data.groups.find((g) => g.maturity === NOV_27 && g.tokenId === ETH)?.spreads.find((m) => m.marketId === 59);
+    expect(row).toMatchObject({ bookStatus: 'ok', execShortApr: pair?.borosLegs[0].execApr });
   });
 
   it('ETH 11-27 HL/GATE lists the spread and the two singles side by side, ranked on capital', async () => {
@@ -219,6 +222,7 @@ describe('GET /api/opportunities with spread markets', () => {
     const group = data.groups.find((g) => g.maturity === NOV_27 && g.tokenId === BTC);
     expect(group?.pairs[0]?.longLeg).toMatchObject({ crossexVenue: 'GATE', crossexSymbol: null });
     expect(group?.warnings.join(' ')).toMatch(/No live CrossEx GATE symbol for BTC/);
+    expect(group?.warningEvidence).toEqual([{ code: 'missing-perp-symbol', marketId: 58 }]);
   });
 
   it('no spread keeps two legs', async () => {

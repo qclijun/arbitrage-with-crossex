@@ -196,6 +196,8 @@ export interface OpportunityGroup {
   secondsToMaturity: number;
   underlying: string;
   markets: OpportunityMarketRow[];
+  /** Tradable spread markets, walked at the same notional as `markets`. */
+  spreads: OpportunityMarketRow[];
   pairs: OpportunityPair[];
   /** pairs[0] when its netFixedAprOnCapital is known; null otherwise. */
   bestPair: OpportunityPair | null;
@@ -1230,6 +1232,7 @@ export function buildOpportunities(
       const longLeg = spreadPerpLeg(longVenue, build, input);
       for (const leg of [shortLeg, longLeg]) {
         if (!leg.crossexSymbol) {
+          groupWarningEvidence.push({ code: 'missing-perp-symbol', marketId: build.row.marketId });
           groupWarnings.push(
             `No live CrossEx ${leg.crossexVenue} symbol for ${leg.base} — ${build.row.name} can't carry a hedge leg here.`,
           );
@@ -1253,6 +1256,7 @@ export function buildOpportunities(
       secondsToMaturity,
       underlying: plan.underlying,
       markets: builds.map((x) => x.row),
+      spreads: spreadBuilds.map((x) => x.row),
       pairs,
       bestPair: pairs.length && pairs[0].netFixedAprOnCapital !== null ? pairs[0] : null,
       warnings: groupWarnings,

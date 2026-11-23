@@ -60,7 +60,8 @@
 
 ```text
 grossSpreadApr = short 市场 midApr − long 市场 midApr
-execSpreadApr  = shortLeg.execApr − longLeg.execApr
+execSpreadApr  = shortLeg.execApr − longLeg.execApr   （普通四腿）
+               = ±Spread 市场 execApr                 （三腿：SHORT 取正，LONG 取负）
 borosImpactApr = grossSpreadApr − execSpreadApr
 
 C = Boros 各腿初始保证金之和

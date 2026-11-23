@@ -3,10 +3,8 @@
 import argparse
 import ipaddress
 import json
-import math
 import os
 from pathlib import Path
-import re
 import sys
 import time
 from datetime import datetime
@@ -14,24 +12,11 @@ from urllib import error, parse, request
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
+from opportunity_plans import CAPITAL, SPREAD_CAPITAL, group_warning_issues, identity, label, normalize_pair, number, pair_context, warning_evidence
+
 COSTS = ('borosTakerFeeUsd', 'borosSettleFeeUsd', 'perpEntryFeesUsd', 'perpEntrySlippageUsd', 'perpExitFeesUsd', 'perpExitSlippageUsd', 'totalUsd', 'annualizedApr')
-CAPITAL = ('borosShortImUsd', 'borosLongImUsd', 'perpShortImUsd', 'perpLongImUsd', 'shortLeverageMax', 'longLeverageMax')
 VALUES = ('grossSpreadApr', 'execSpreadApr', 'borosImpactApr', 'capitalUsd', 'netFixedApr', 'netFixedAprOnCapital', 'effectiveLeverage', 'estProfitUsd', 'secondsToMaturity')
-LIMITATIONS = ['Maker entry and modeled maker exit assume a fill at mid; resting orders are not guaranteed to fill.', 'Model capital is the return denominator, not account funds or a safe budget.', 'Book ok does not prove four-leg fills; OI is only market-size context.', 'No client rebates added. Gas, borrowing interest and other unmodelled costs are excluded.', 'Boros price impact is already in execution APR and is not deducted again.', 'Roll avoids this period\'s perpetual exit costs; final exit can still cost money and future opportunities are not guaranteed.']
-
-
-def number(value):
-    if type(value) not in (int, float):
-        return False
-    try:
-        return math.isfinite(value)
-    except OverflowError:
-        return False
-
-
-def label(value):
-    # Report identifiers are bounded domain labels, never upstream prose/credentials.
-    return value if isinstance(value, str) and re.fullmatch(r'[A-Za-z0-9_.:+-]{1,48}', value) else None
+LIMITATIONS = ['Maker entry and modeled maker exit assume a fill at mid; resting orders are not guaranteed to fill.', 'Model capital is the return denominator, not account funds or a safe budget.', 'Book ok does not prove four- or three-leg fills; OI is only market-size context.', 'No client rebates added. Gas, borrowing interest and other unmodelled costs are excluded.', 'Boros price impact is already in execution APR and is not deducted again.', 'Roll avoids this period\'s perpetual exit costs; final exit can still cost money and future opportunities are not guaranteed.']
 
 
 def book_failures(envelope):
@@ -90,84 +75,6 @@ def fetch_json(url, token, timeout):
         if len(raw) > 8 * 1024 * 1024:
             raise ValueError('Response exceeds size limit')
         return json.loads(raw)
-
-
-def normalize_pair(pair):
-    # v1.7.5 separates perpetual legs from Boros markets and their IM values.
-    # Preserve this report's two-market model; spread plans need their own model.
-    if 'borosLegs' not in pair:
-        return pair, []
-    boros = pair['borosLegs']
-    if (not isinstance(boros, list) or len(boros) != 2 or
-            any(not isinstance(leg, dict) or type(leg.get('marketId')) is not int or leg.get('side') not in ('SHORT', 'LONG') or leg.get('spreadVenues') is not None for leg in boros) or
-            {leg.get('side') for leg in boros} != {'SHORT', 'LONG'} or
-            len({leg['marketId'] for leg in boros}) != 2):
-        return pair, ['unsupported or incomplete Boros market plan for two-market screening']
-    result = dict(pair)
-    selected = {leg['side']: leg for leg in boros}
-    for side in ('short', 'long'):
-        perp = pair.get(side + 'Leg')
-        market = selected[side.upper()]
-        if not isinstance(perp, dict) or label(perp.get('venue')) != label(market.get('venue')):
-            return pair, ['Boros and perpetual venue mismatch']
-        result[side + 'Leg'] = dict(perp, marketId=market['marketId'], execApr=market.get('execApr'))
-    capital = pair.get('capital')
-    ims = capital.get('borosIms') if isinstance(capital, dict) else None
-    if (not isinstance(ims, list) or len(ims) != 2 or
-            any(not isinstance(item, dict) or type(item.get('marketId')) is not int for item in ims) or
-            {item['marketId'] for item in ims} != {leg['marketId'] for leg in boros}):
-        return result, ['missing or mismatched Boros capital evidence']
-    by_market = {item['marketId']: item.get('imUsd') for item in ims}
-    result['capital'] = dict(capital, borosShortImUsd=by_market[selected['SHORT']['marketId']],
-                             borosLongImUsd=by_market[selected['LONG']['marketId']])
-    return result, []
-
-
-def identity(group, pair):
-    short = pair.get('shortLeg') if isinstance(pair.get('shortLeg'), dict) else {}
-    long = pair.get('longLeg') if isinstance(pair.get('longLeg'), dict) else {}
-    raw = (group.get('underlying'), group.get('collateral'), group.get('tokenId'), group.get('maturity'), short.get('marketId'), long.get('marketId'), short.get('crossexVenue'), short.get('crossexSymbol'), long.get('crossexVenue'), long.get('crossexSymbol'))
-    return tuple(v if type(v) in (str, int, float) else None for v in raw)
-
-
-def pair_context(group, pair):
-    context = {k: label(group.get(k)) for k in ('underlying', 'collateral')}
-    context['maturity'] = group.get('maturity') if number(group.get('maturity')) else None
-    for side in ('short', 'long'):
-        leg = pair.get(side + 'Leg')
-        leg = leg if isinstance(leg, dict) else {}
-        context[side + 'Leg'] = {k: label(leg.get(k)) for k in ('venue', 'crossexVenue', 'crossexSymbol')}
-        context[side + 'Leg']['marketId'] = leg.get('marketId') if type(leg.get('marketId')) is int and number(leg['marketId']) else None
-    return context
-
-
-def warning_evidence(data):
-    warnings = data.get('warnings', [])
-    if not isinstance(warnings, list) or any(not isinstance(w, str) for w in warnings):
-        return None
-    evidence = data.get('warningEvidence', [])
-    if not isinstance(evidence, list) or len(evidence) != len(warnings) or any(not isinstance(item, dict) for item in evidence):
-        return None
-    return evidence
-
-
-def group_warning_issues(group, pair):
-    evidence = warning_evidence(group)
-    if evidence is None:
-        return ['group warning: missing or invalid machine evidence']
-    selected = {leg.get('marketId') for side in ('short', 'long') if isinstance(leg := pair.get(side + 'Leg'), dict) and type(leg.get('marketId')) is int}
-    issues = []
-    for item in evidence:
-        code, market_id = item.get('code'), item.get('marketId')
-        market = next((m for m in group['markets'] if isinstance(m, dict) and type(m.get('marketId')) is int and m['marketId'] == market_id), None)
-        scoped = (type(market_id) is int and market is not None and
-                  ((code == 'unsupported-perp-venue' and not market.get('crossexVenue')) or
-                   (code == 'missing-perp-symbol' and market.get('crossexVenue') and not market.get('crossexSymbol'))))
-        if not scoped:
-            issues.append('group warning: evidence requires review')
-        elif market_id in selected:
-            issues.append('selected market lacks a confirmed CrossEx perpetual contract')
-    return issues
 
 
 def source_issue_details(pair, failures):
@@ -257,30 +164,37 @@ def normalize(envelope, mode, args, now):
             if key in seen:
                 issues.append('duplicate combination identity')
             seen.add(key)
+            spread = pair.get('plan') == 'spread'
+            capital_keys = SPREAD_CAPITAL if spread else CAPITAL
+            plan_markets = group.get('spreads', []) if spread else group['markets']
+            if not isinstance(plan_markets, list):
+                plan_markets = []
             legs = []
             for side in ('short', 'long'):
                 leg = pair.get(side + 'Leg')
                 if not isinstance(leg, dict):
                     issues.append('missing leg')
                     continue
-                market = next((m for m in group['markets'] if isinstance(m, dict) and m.get('marketId') == leg.get('marketId')), {})
+                market = next((m for m in plan_markets if isinstance(m, dict) and m.get('marketId') == leg.get('marketId')), {})
+                # A spread row names no single perp venue; normalize_spread matched both perps to spreadVenues.
+                rate_field = 'exec' + (pair['borosSide'] if spread else side).title() + 'Apr'
                 if type(leg.get('marketId')) is not int or not all(label(leg.get(k)) for k in ('venue', 'crossexVenue', 'crossexSymbol', 'base')):
                     issues.append('missing confirmed perpetual contract')
                 if market.get('bookStatus') != 'ok':
                     issues.append('Boros target-size book unavailable or insufficient')
-                if any(market.get(k) != leg.get(k) for k in ('crossexVenue', 'crossexSymbol')):
+                if not spread and any(market.get(k) != leg.get(k) for k in ('crossexVenue', 'crossexSymbol')):
                     issues.append('market and perpetual contract mismatch')
-                if not number(leg.get('execApr')) or not number(market.get('exec' + side.title() + 'Apr')) or leg.get('execApr') != market.get('exec' + side.title() + 'Apr'):
+                if not number(leg.get('execApr')) or not number(market.get(rate_field)) or leg.get('execApr') != market.get(rate_field):
                     issues.append('missing or mismatched execution rate')
                 legs.append({k: leg.get(k) if k == 'marketId' or k == 'execApr' else label(leg.get(k)) for k in ('marketId', 'venue', 'crossexVenue', 'crossexSymbol', 'base', 'execApr')})
             costs, capital = pair.get('costs'), pair.get('capital')
             invalid_fields = []
             invalid_fields.extend('costs.' + k for k in COSTS if not isinstance(costs, dict) or not number(costs.get(k)) or costs[k] < 0)
-            invalid_fields.extend('capital.' + k for k in CAPITAL if not isinstance(capital, dict) or not number(capital.get(k)) or capital[k] < 0 or (k.endswith('Max') and capital[k] <= 0))
+            invalid_fields.extend('capital.' + k for k in capital_keys if not isinstance(capital, dict) or not number(capital.get(k)) or capital[k] < 0 or (k.endswith('Max') and capital[k] <= 0))
             invalid_fields.extend(k for k in VALUES if not number(pair.get(k)))
             if not isinstance(costs, dict) or any(not number(costs.get(k)) or costs[k] < 0 for k in COSTS):
                 issues.append('missing or invalid cost ledger')
-            if not isinstance(capital, dict) or any(not number(capital.get(k)) or capital[k] < 0 or (k.endswith('Max') and capital[k] <= 0) for k in CAPITAL):
+            if not isinstance(capital, dict) or any(not number(capital.get(k)) or capital[k] < 0 or (k.endswith('Max') and capital[k] <= 0) for k in capital_keys):
                 issues.append('missing or invalid model capital ledger')
             if any(not number(pair.get(k)) for k in VALUES):
                 issues.append('missing or invalid return values')
@@ -319,14 +233,19 @@ def normalize(envelope, mode, args, now):
                 if filters:
                     excluded.append(dict(status='FILTERED', reasons=filters, estProfitUsd=pair['estProfitUsd'], **admission, **pair_context(group, pair)))
                     continue
-            row = dict(identity=list(key), underlying=label(group['underlying']), collateral=label(group['collateral']), maturity=group['maturity'], shortLeg=legs[0], longLeg=legs[1], makerLeg=pair['makerLeg'], costs={k: costs[k] for k in COSTS}, capital={k: capital[k] for k in CAPITAL}, **{k: pair[k] for k in VALUES})
+            row = dict(identity=list(key), plan=pair['plan'], underlying=label(group['underlying']), collateral=label(group['collateral']), maturity=group['maturity'], shortLeg=legs[0], longLeg=legs[1], makerLeg=pair['makerLeg'], costs={k: costs[k] for k in COSTS}, capital={k: capital[k] for k in capital_keys}, **{k: pair[k] for k in VALUES})
             row.update(admission)
             row['holdingPeriodReturn'] = holding_return
             row['extraCostToZeroUsd'] = max(0, pair['estProfitUsd'])
-            row['oiUsd'] = [m.get('oiUsd') if number(m.get('oiUsd')) and m['oiUsd'] >= 0 else None for m in group['markets'] if isinstance(m, dict) and m.get('marketId') in (legs[0]['marketId'], legs[1]['marketId'])]
+            row['oiUsd'] = [m.get('oiUsd') if number(m.get('oiUsd')) and m['oiUsd'] >= 0 else None for m in plan_markets if isinstance(m, dict) and m.get('marketId') in (legs[0]['marketId'], legs[1]['marketId'])]
             row['reasons'] = ['Ranked by model capital efficiency, then notional return and executable spread.', 'Absolute net profit and total API costs are shown over the remaining term.']
             rows.append(row)
     return rows, excluded, sorted(set(reasons)), evidence['marketData']['observedAtMs'], meta.get('credentialId')
+
+
+def markets_text(short_id, long_id):
+    # Both perps of a three-leg plan carry the one spread market's id.
+    return f'spread market {short_id}' if short_id is not None and short_id == long_id else f'markets {short_id} → {long_id}'
 
 
 def markdown(report):
@@ -352,7 +271,7 @@ def markdown(report):
     if not report['candidates']:
         lines.append('No qualifying candidates. Top list is not padded.')
     for i, row in enumerate(report['candidates'], 1):
-        lines += [f"### {i}. {row['underlying']} / {row['collateral']} / markets {row['shortLeg']['marketId']} → {row['longLeg']['marketId']}", '', f"Maturity: {datetime.fromtimestamp(row['maturity'], ZoneInfo('Asia/Taipei')).isoformat()}; remaining days: {row['secondsToMaturity'] / 86400:.2f}", f"Capital net APR: {fmt(row['netFixedAprOnCapital'], True)}; notional net APR: {fmt(row['netFixedApr'], True)}; execution spread: {fmt(row['execSpreadApr'], True)}", f"Net profit: ${fmt(row['estProfitUsd'])}; total costs: ${fmt(row['costs']['totalUsd'])}; model capital: ${fmt(row['capitalUsd'])}; holding return: {fmt(row['holdingPeriodReturn'], True)}", f"Extra cost to erase net profit: ${fmt(row['extraCostToZeroUsd'])}", f"Maker leg: {row['makerLeg']}; short {row['shortLeg']['crossexSymbol']}; long {row['longLeg']['crossexSymbol']}", 'Costs: ' + '; '.join(f"{k}: {fmt(v, k == 'annualizedApr')}" for k, v in row['costs'].items()), 'Capital model: ' + '; '.join(f'{k}: {fmt(v)}' for k, v in row['capital'].items()), 'OI USD (reference): ' + ', '.join(fmt(v) for v in row['oiUsd']), *row['reasons']]
+        lines += [f"### {i}. {row['underlying']} / {row['collateral']} / {markets_text(row['shortLeg']['marketId'], row['longLeg']['marketId'])}", '', f"Maturity: {datetime.fromtimestamp(row['maturity'], ZoneInfo('Asia/Taipei')).isoformat()}; remaining days: {row['secondsToMaturity'] / 86400:.2f}", f"Capital net APR: {fmt(row['netFixedAprOnCapital'], True)}; notional net APR: {fmt(row['netFixedApr'], True)}; execution spread: {fmt(row['execSpreadApr'], True)}", f"Net profit: ${fmt(row['estProfitUsd'])}; total costs: ${fmt(row['costs']['totalUsd'])}; model capital: ${fmt(row['capitalUsd'])}; holding return: {fmt(row['holdingPeriodReturn'], True)}", f"Extra cost to erase net profit: ${fmt(row['extraCostToZeroUsd'])}", f"Maker leg: {row['makerLeg']}; short {row['shortLeg']['crossexSymbol']}; long {row['longLeg']['crossexSymbol']}", 'Costs: ' + '; '.join(f"{k}: {fmt(v, k == 'annualizedApr')}" for k, v in row['costs'].items()), 'Capital model: ' + '; '.join(f'{k}: {fmt(v)}' for k, v in row['capital'].items()), 'OI USD (reference): ' + ', '.join(fmt(v) for v in row['oiUsd']), *row['reasons']]
         if 'friction' in row:
             lines.append(f"Friction: {fmt(row['friction'], True)}; gross profit ${fmt(row['grossProfitUsd'])} (mid-rate spread before Boros impact and model costs).")
         roll = row['roll']
@@ -364,7 +283,7 @@ def markdown(report):
         lines += ['## Roll comparison issues', '', 'These issues affect the overall data status, including candidates outside the Top list.', '']
         for item in report['comparisonIssues']:
             short, long = item['shortLeg'], item['longLeg']
-            context = f"{item['underlying']} / {item['collateral']} / maturity {taipei_time(item['maturity'])} / markets {short['marketId']} → {long['marketId']} / short {short['crossexSymbol']} / long {long['crossexSymbol']}"
+            context = f"{item['underlying']} / {item['collateral']} / maturity {taipei_time(item['maturity'])} / {markets_text(short['marketId'], long['marketId'])} / short {short['crossexSymbol']} / long {long['crossexSymbol']}"
             lines.append(f"- [roll; rank {item['rank']}; {'in Top list' if item['inTop'] else 'outside Top list'}] {context} — UNKNOWN: {', '.join(item['reasons'])}")
         lines.append('')
     lines += ['## Exclusions and evidence', '']
@@ -375,7 +294,7 @@ def markdown(report):
         exclusions.setdefault(key, (content, []))[1].append(item.get('comparison', 'close'))
     for item, modes in exclusions.values():
         short, long = item.get('shortLeg', {}), item.get('longLeg', {})
-        context = f"{item.get('underlying') or 'UNKNOWN'} / {item.get('collateral') or 'UNKNOWN'} / maturity {taipei_time(item.get('maturity'))} / markets {short.get('marketId')} → {long.get('marketId')} / short {short.get('crossexSymbol') or 'UNKNOWN'} / long {long.get('crossexSymbol') or 'UNKNOWN'}"
+        context = f"{item.get('underlying') or 'UNKNOWN'} / {item.get('collateral') or 'UNKNOWN'} / maturity {taipei_time(item.get('maturity'))} / {markets_text(short.get('marketId'), long.get('marketId'))} / short {short.get('crossexSymbol') or 'UNKNOWN'} / long {long.get('crossexSymbol') or 'UNKNOWN'}"
         lines.append(f"- [{', '.join(modes)}] {context} — {item['status']}: {', '.join(item['reasons'])}")
         if 'friction' in item:
             lines.append(f"  Friction: {fmt(item['friction'], True)}; gross profit ${fmt(item['grossProfitUsd'])}; net profit ${fmt(item['estProfitUsd'])}")

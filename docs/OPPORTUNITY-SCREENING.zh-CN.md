@@ -38,7 +38,7 @@ python3 scripts/opportunity_screening.py \
 
 ## 1. 候选来源与固定请求口径
 
-兼容 v1.7.5 将永续腿与 `borosLegs`、`capital.borosIms` 分开返回的结构，按市场身份核对普通双市场组合。脚本仍使用双市场四腿模型；单个 spread 市场及不完整的市场/保证金证据明确记为 `UNKNOWN`，不作为有效候选。有 Spread 的场所对上，接口同时列出两个单独市场组成的普通四腿（ADR 0002），脚本按市场身份把它作为普通候选单独筛选。
+兼容 v1.7.5 将永续腿与 `borosLegs`、`capital.borosIms` 分开返回的结构，支持两种开仓路线，报告以 `plan` 区分：`singles` 为两个单独市场的普通四腿，`spread` 为单个 Spread 市场加两条永续的三腿（ADR 0002）。普通四腿按市场身份在 `group.markets` 核对；三腿要求 `spreadVenues` 为两个不同场所，SHORT 时空 `spreadVenues[0]`、多 `spreadVenues[1]`，LONG 时对调，两条永续场所必须与之一致，盘口、成交利率和 OI 在 `group.spreads` 中按 Spread 市场核对，成交利率取该方向的 `execShortApr`/`execLongApr`。接口未返回 `group.spreads`（旧版终端）、场所对不上或保证金证据不完整时，该三腿记为 `UNKNOWN`。三腿的两条永续腿都记录同一 Spread 市场编号与 `execApr`，Markdown 显示为 `spread market <id>`。
 
 1. 输入是两份 Opportunity 响应的 `data.groups[].pairs[]`，分别按 close、roll 处理。脚本遍历所有组中的所有组合，不只读取 `bestPair`，也不沿用服务端已有排序作为最终排序。
 2. 两次请求使用同一 `notionalUsd`，固定 `entryMode=maker-hedge`、`borosEntry=market`；close 为主榜，roll 仅作同组合对照。请求不带 `fresh=1`，复用终端现有缓存，并检查返回的观察时间。
@@ -89,7 +89,7 @@ close 和 roll 使用相同的结构、数值证据检查；下一节的 frictio
    totalUsd, annualizedApr
    ```
 
-7. `capital` 必须是对象，四项保证金均为有效且大于等于零的数值；两项最大杠杆必须有效且严格大于零：
+7. `capital` 必须是对象，各项保证金均为有效且大于等于零的数值；两项最大杠杆必须有效且严格大于零。普通四腿为下列六项；三腿以单项 `borosSpreadImUsd` 取代前两项 Boros 保证金：
 
    ```text
    borosShortImUsd, borosLongImUsd, perpShortImUsd, perpLongImUsd,
@@ -168,7 +168,7 @@ identity = (
 3. 脚本直接消费 API 的收益、成本和资金，不重新验证 `costs.totalUsd` 等于各费用之和、`capitalUsd` 等于四腿保证金之和，或各收益率满足模型公式；因此“字段完整”不等于独立复算通过。
 4. 不依据原始 `pair.reasons` 文案准入，不独立重走永续盘口，不额外核验逐项上游费率来源、24 小时均值、趋势、历史回撤或未来续作收益。无告警只表示 API 没有声明该类问题。
 5. close 额外派生第 5 节的 `grossProfitUsd` 和 `friction`；两种口径均派生持有期收益 `estProfitUsd / capitalUsd`、额外成本归零门槛 `max(0, estProfitUsd)` 及报告用 OI 数组；不叠加客户端返费，不重复扣除已包含在 Boros 成交利率中的盘口冲击。
-6. 模型资金是收益分母，不是实际账户余额、安全预算或执行就绪证明。maker 入场和模型 maker 退出假设按 mid 成交，挂单不保证成交；book ok 不证明四腿都能成交。Gas、借款利息等未建模成本不在当前结果内。
+6. 模型资金是收益分母，不是实际账户余额、安全预算或执行就绪证明。maker 入场和模型 maker 退出假设按 mid 成交，挂单不保证成交；book ok 不证明四腿或三腿都能成交。Gas、借款利息等未建模成本不在当前结果内。
 7. roll 只省去本期永续退出成本，最终退出仍可能付费，也不保证后续机会存在。
 
 ## 9. 报告证据与传输说明
