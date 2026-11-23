@@ -79,12 +79,14 @@ it('isolates a failed venue and never accepts a truncated or cyclic native catal
 });
 
 it('keeps a venue\'s last read when a later read fails, so its listings (and their history legs) stay', async () => {
+  let now = 1_000_000;
   const okx = { code: '0', data: [
     { instId: 'BTC-USDT-SWAP', instType: 'SWAP', ctType: 'linear', settleCcy: 'USDT', ctValCcy: 'BTC', state: 'live', listTime: '1600000000000' },
   ] };
   nock('https://www.okx.com').get('/api/v5/public/instruments').query(true).reply(200, okx);
-  const catalog = createOfficialFundingCatalog({ rules: async () => [rule('OKX_FUTURE_BTC_USDT')] });
+  const catalog = createOfficialFundingCatalog({ rules: async () => [rule('OKX_FUTURE_BTC_USDT')], now: () => now });
   await catalog.contracts();
+  now += 300_000;
   nock('https://www.okx.com').get('/api/v5/public/instruments').query(true).reply(500, {});
   const result = await catalog.contracts();
   expect(result.listings.map((l) => l.contractId)).toEqual(['BTC-USDT-SWAP']);

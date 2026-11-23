@@ -11,6 +11,7 @@ import { FundingHistoryCache, legKey, type HistoryLegKey } from '../../core/fund
 import { createFundingHistoryRefresher, type FundingHistorySource } from '../../core/funding/history-collector';
 import { captureHistory, restoredSnapshot, type HistoryPersistence, type PersistedHistory } from '../../core/funding/history-persistence';
 import { createFundingMarket, readyListings, type FundingContractListing, type FundingContractsView, type FundingMarketDeps, type FundingMarketView } from '../../core/funding/market';
+import type { OfficialFundingCatalog } from '../../core/funding/official-catalog';
 import { underlyingOf } from '../../core/funding/spreads';
 import { FUNDING_ASSETS } from '../../core/coins';
 import { parseSymbol } from '../../core/numbers';
@@ -24,15 +25,19 @@ export function listingAsset(listing: Pick<FundingContractListing, 'underlying' 
 }
 
 /** The contracts as the page, the refresher and admission see them: only the listed assets'. */
+const inScope = (listing: Pick<FundingContractListing, 'underlying' | 'symbol'>, assets: readonly string[]) =>
+  assets.includes(listingAsset(listing) ?? '');
+
 export function scopeContracts(contracts: FundingContractsView, assets: readonly string[]): FundingContractsView {
   if (contracts.state !== 'ready') return contracts;
-  const keep = (listing: Pick<FundingContractListing, 'underlying' | 'symbol'>) => assets.includes(listingAsset(listing) ?? '');
+  const keep = (listing: Pick<FundingContractListing, 'underlying' | 'symbol'>) => inScope(listing, assets);
   return { ...contracts, listings: contracts.listings.filter(keep),
     ...(contracts.rejected ? { rejected: contracts.rejected.filter((r) => keep({ underlying: null, symbol: r.symbol })) } : {}) };
 }
 
 export function createFundingServices(opts: { contracts?: FundingMarketDeps['contracts']; sources?: FundingHistorySource[];
-  persistence?: HistoryPersistence; assets?: readonly string[] } = {}) {
+  persistence?: HistoryPersistence; assets?: readonly string[];
+  catalog?: Pick<OfficialFundingCatalog, 'snapshot' | 'ensureFresh' | 'freshnessBlockers'> } = {}) {
   const assets = opts.assets ?? FUNDING_ASSETS;
   const history = new FundingHistoryCache();
   const { persistence } = opts;
@@ -135,7 +140,11 @@ export function createFundingServices(opts: { contracts?: FundingMarketDeps['con
     return restoring;
   }
   const legOf = (symbol: string): HistoryLegKey | null => {
-    const hits = listings().filter((l) => l.symbol === symbol);
+    const snapshot = opts.catalog?.snapshot();
+    const current = snapshot
+      ? snapshot.listings.filter((l) => inScope(l, assets))
+      : listings();
+    const hits = current.filter((l) => l.symbol === symbol);
     return hits.length === 1 ? { venue: hits[0]!.venue, contractId: hits[0]!.contractId } : null;
   };
   return {
@@ -145,7 +154,11 @@ export function createFundingServices(opts: { contracts?: FundingMarketDeps['con
     },
     restore,
     opportunities: { history, market },
-    funding: { history, legOf },
+    funding: { history, legOf,
+      ...(opts.catalog ? {
+        ensureFresh: async (venues: readonly string[]) => (await opts.catalog!.ensureFresh(venues)).blockers,
+        catalogFreshness: (venues: readonly string[]) => opts.catalog!.freshnessBlockers(venues),
+      } : {}) },
     start(): void {
       if (started) return;
       started = true;

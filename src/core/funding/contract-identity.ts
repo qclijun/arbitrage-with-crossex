@@ -16,6 +16,8 @@ export interface FundingContractFailure { at: number; detail: string; }
 export interface FundingContractDiscovery {
   listings: FundingContractListing[];
   rejected: FundingMappingRejection[];
+  /** Oldest last-success time across the actual sources in this snapshot, when read from the official catalog. */
+  readAt?: number;
   failures?: Record<string, FundingContractFailure>;
 }
 const GATE_SPEC = 'https://www.gate.com/docs/developers/apiv4/en/crossex/#query-symbol-information';

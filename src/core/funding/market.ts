@@ -77,8 +77,9 @@ export function createFundingMarket(deps: FundingMarketDeps) {
       const listings = Array.isArray(result) ? result : result.listings;
       const rejected = Array.isArray(result) ? [] : result.rejected;
       const failures = !Array.isArray(result) ? result.failures : undefined;
-      const at = now();
-      contracts = { state: 'ready', at, listings, rejected, ...(failures ? { failures } : {}), lastAttempt: { at, ok: true } };
+      const attemptedAt = now();
+      const at = !Array.isArray(result) && result.readAt !== undefined ? result.readAt : attemptedAt;
+      contracts = { state: 'ready', at, listings, rejected, ...(failures ? { failures } : {}), lastAttempt: { at: attemptedAt, ok: true } };
     } catch {
       const lastAttempt = { at: now(), ok: false as const };
       contracts = contracts.state === 'ready' ? { ...contracts, lastAttempt } : { state: 'cold', lastAttempt };

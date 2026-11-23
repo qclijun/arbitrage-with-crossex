@@ -57,6 +57,31 @@ describe('Gate contracts round reuse', () => {
     expect(catalog.historyContext('GATE', 'CLOSED_USDT')).toBeNull();
   });
 
+  it('refreshes current Gate funding within the catalog TTL without reusing its old contracts response', async () => {
+    let now = 1_000_000;
+    const first = [gate('BTC_USDT', { funding_rate: '0.0001' })];
+    const second = [gate('BTC_USDT', { funding_rate: '0.0002', funding_interval: 3_600 })];
+    nock('https://api.gateio.ws').get(url).once().reply(200, first);
+    const { market } = marketFor([rule('BTC')], () => now);
+    await market.runOnce();
+    const initial = market.view().contracts;
+    const evidence = initial.state === 'ready' ? initial.listings[0]!.underlying!.evidence : '';
+
+    now += 60_000;
+    const current = nock('https://api.gateio.ws').get(url).once().reply(200, second);
+    await market.runOnce();
+
+    expect(current.isDone()).toBe(true);
+    const view = market.view();
+    expect(view.contracts).toMatchObject({ state: 'ready', at: 1_000_000, lastAttempt: { at: 1_060_000, ok: true } });
+    expect(view.contracts.state === 'ready' && view.contracts.listings[0]!.underlying!.evidence).toBe(evidence);
+    expect(evidence).toContain(createHash('sha256').update(JSON.stringify(first)).digest('hex'));
+    expect(evidence).not.toContain(createHash('sha256').update(JSON.stringify(second)).digest('hex'));
+    expect(view.current.get(legKey({ venue: 'GATE', contractId: 'BTC_USDT' }))).toMatchObject({
+      rate: '0.0002', intervalHours: 1, at: 1_060_000,
+    });
+  });
+
   it('keeps a valid catalog but reports empty when every funding row is invalid', async () => {
     const payload = [gate('BTC_USDT', { funding_rate: 'invalid' })];
     const scope = nock('https://api.gateio.ws').get(url).once().reply(200, payload);
@@ -82,7 +107,7 @@ describe('Gate contracts round reuse', () => {
     const initialContracts = market.view().contracts;
     const firstEvidence = initialContracts.state === 'ready' ? initialContracts.listings[0]!.underlying!.evidence : '';
 
-    now += 60_000;
+    now += 300_000;
     const failedCatalog = nock('https://api.gateio.ws').get(url).once().reply(503, { message: 'down' });
     const retry = nock('https://api.gateio.ws').get(url).once().reply(200, second);
     await market.runOnce();
@@ -90,15 +115,15 @@ describe('Gate contracts round reuse', () => {
     expect(failedCatalog.isDone()).toBe(true);
     expect(retry.isDone()).toBe(true);
     const view = market.view();
-    expect(view.contracts).toMatchObject({ state: 'ready', failures: { GATE: { at: 1_060_000 } } });
+    expect(view.contracts).toMatchObject({ state: 'ready', failures: { GATE: { at: 1_300_000 } } });
     expect(view.contracts.state === 'ready' && view.contracts.listings[0]!.underlying!.evidence).toBe(firstEvidence);
     expect(firstEvidence).toContain(createHash('sha256').update(JSON.stringify(first)).digest('hex'));
     expect(firstEvidence).not.toContain(createHash('sha256').update(JSON.stringify(second)).digest('hex'));
     expect(catalog.historyContext('GATE', 'BTC_USDT')).toMatchObject({ listing: { at: 1_574_035_200_000 } });
     expect(view.current.get(legKey({ venue: 'GATE', contractId: 'BTC_USDT' }))).toMatchObject({
-      rate: '0.0002', intervalHours: 4, at: 1_060_000,
+      rate: '0.0002', intervalHours: 4, at: 1_300_000,
     });
-    expect(view.feeds).toEqual([{ venue: 'GATE', ok: true, at: 1_060_000, count: 1, error: null }]);
+    expect(view.feeds).toEqual([{ venue: 'GATE', ok: true, at: 1_300_000, count: 1, error: null }]);
   });
 
   it('does not reuse an incomplete successful HTTP response for the funding retry', async () => {
@@ -107,7 +132,7 @@ describe('Gate contracts round reuse', () => {
     const { market } = marketFor([rule('BTC')], () => now);
     await market.runOnce();
 
-    now += 60_000;
+    now += 300_000;
     const incomplete = nock('https://api.gateio.ws').get(url).once().reply(200, []);
     const retry = nock('https://api.gateio.ws').get(url).once().reply(200, [
       gate('BTC_USDT', { funding_rate: '0.0004', funding_interval: 3_600 }),
@@ -116,9 +141,9 @@ describe('Gate contracts round reuse', () => {
 
     expect(incomplete.isDone()).toBe(true);
     expect(retry.isDone()).toBe(true);
-    expect(market.view().feeds[0]).toMatchObject({ ok: true, at: 1_060_000, count: 1 });
+    expect(market.view().feeds[0]).toMatchObject({ ok: true, at: 1_300_000, count: 1 });
     expect(market.view().current.get(legKey({ venue: 'GATE', contractId: 'BTC_USDT' }))).toMatchObject({
-      rate: '0.0004', intervalHours: 1, at: 1_060_000,
+      rate: '0.0004', intervalHours: 1, at: 1_300_000,
     });
   });
 
@@ -131,7 +156,7 @@ describe('Gate contracts round reuse', () => {
     const { catalog, market } = marketFor([rule('BTC')], () => now);
     await market.runOnce();
 
-    now += 60_000;
+    now += 300_000;
     nock('https://api.gateio.ws').get(url).twice().reply(503, { message: 'down' });
     await market.runOnce();
     let view = market.view();
@@ -139,23 +164,23 @@ describe('Gate contracts round reuse', () => {
       rate: '0.000072', intervalHours: 8, at: 1_000_000,
     });
     expect(view.feeds[0]).toMatchObject({ ok: false, at: 1_000_000, count: 1,
-      lastFailure: { at: 1_060_000, httpStatus: 503 } });
+      lastFailure: { at: 1_300_000, httpStatus: 503 } });
     expect(catalog.historyContext('GATE', 'BTC_USDT')).toMatchObject({ listing: { at: 1_574_035_200_000 } });
 
-    now += 60_000;
+    now += 300_000;
     const recovery = nock('https://api.gateio.ws').get(url).once().reply(200, recovered);
     await market.runOnce();
     expect(recovery.isDone()).toBe(true);
     view = market.view();
     const hash = createHash('sha256').update(JSON.stringify(recovered)).digest('hex');
-    expect(view.contracts).toMatchObject({ state: 'ready', at: 1_120_000, listings: [
+    expect(view.contracts).toMatchObject({ state: 'ready', at: 1_600_000, listings: [
       { underlying: { evidence: expect.stringContaining(hash) } },
     ] });
     expect(view.current.get(legKey({ venue: 'GATE', contractId: 'BTC_USDT' }))).toEqual({
-      rate: '-0.0003', intervalHours: 1, nextAt: 1_600_003_600_000, at: 1_120_000,
+      rate: '-0.0003', intervalHours: 1, nextAt: 1_600_003_600_000, at: 1_600_000,
     });
-    expect(view.feeds[0]).toMatchObject({ ok: true, at: 1_120_000, count: 1, error: null,
-      lastFailure: { at: 1_060_000, httpStatus: 503 } });
+    expect(view.feeds[0]).toMatchObject({ ok: true, at: 1_600_000, count: 1, error: null,
+      lastFailure: { at: 1_300_000, httpStatus: 503 } });
     expect(catalog.historyContext('GATE', 'BTC_USDT')).toMatchObject({ listing: { at: 1_600_000_000_000 } });
   });
 });

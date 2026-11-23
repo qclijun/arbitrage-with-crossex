@@ -46,19 +46,28 @@ export function fundingIntentRoutes(deps: AppDeps) {
     const ready = (): { store: Store; now: () => number; ports: FundingPorts } => {
       if (!deps.engine) throw new CoreError('the engine is not running', 'not-configured');
       if (!deps.funding) throw new CoreError('funding history is not available on this install', 'not-configured');
-      const { history, legOf, reads, bookSamples } = deps.funding;
-      const ports = { history, legOf, reads: reads ?? gateFundingReads(deps.getClients), bookSamples };
+      const { history, legOf, reads, bookSamples, ensureFresh, catalogFreshness } = deps.funding;
+      const ports = { history, legOf, reads: reads ?? gateFundingReads(deps.getClients), bookSamples, ensureFresh, catalogFreshness };
       return { store: deps.engine.store, now: () => deps.engine!.clock.now(), ports };
     };
 
     const preview = async (request: PreviewRequest): Promise<Preview> => {
       const { store, now, ports } = ready();
       const generation = store.admission.read().generation;
+      const catalogBlockers = ports.ensureFresh
+        ? await ports.ensureFresh([request.short.venue, request.long.venue]).catch(() => [
+          { code: 'catalog-refresh-failed', message: 'catalog sources could not be refreshed' },
+        ])
+        : [];
       const evidence = await gatherEvidence(ports, request, now);
       // Admission is judged as of the round, at the generation it began under.
       const admission = store.admission.read();
       const asOfRound = admission.generation === generation ? admission : { ...admission, open: false, reason: 'closed' as const };
       const judgement = judge(request, evidence, ledgerView(store), asOfRound);
+      if (catalogBlockers.length) {
+        judgement.blockers.unshift(...catalogBlockers);
+        judgement.plan = null;
+      }
       return previews.mint(request, judgement, evidence.readAt, generation, now());
     };
 
@@ -83,7 +92,7 @@ export function fundingIntentRoutes(deps: AppDeps) {
 
     app.post('/funding/intents', async (req, reply) => {
       const body: AcceptBody = parseAcceptBody(req.body);
-      const { store, now } = ready();
+      const { store, now, ports } = ready();
       const answerExisting = (intent: FundingIntentRow) => intent.fingerprint === fingerprintOf(body)
         ? reply.ok({ ...receipt(store, intent), duplicate: true })
         : no(reply, 'intent-conflict', `intent ${body.intentId} was already accepted with different content; nothing was changed`);
@@ -122,9 +131,15 @@ export function fundingIntentRoutes(deps: AppDeps) {
         return refuseWithNewPreview(reply, 'preview-changed', why, confirmed.request, fresh);
       }
 
+      const catalogAtWrite = ports.catalogFreshness?.([confirmed.request.short.venue, confirmed.request.long.venue]) ?? [];
+      if (catalogAtWrite.length) {
+        const why = catalogAtWrite.map((b) => b.message).join('; ');
+        return refuseWithNewPreview(reply, 'catalog-stale', why, confirmed.request);
+      }
+
       let written;
       try {
-        written = writeIntent(store, confirmed, fresh.judgement.plan!, body, at);
+        written = writeIntent(store, confirmed, fresh.judgement.plan!, body, now());
       } catch (err) {
         if (!(err instanceof SliceRefusal)) throw err;
         return no(reply, `slice-${err.code}`, `${err.message}; nothing was created`);

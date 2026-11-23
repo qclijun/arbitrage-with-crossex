@@ -291,6 +291,7 @@ const fundingCatalog = createOfficialFundingCatalog({
 });
 const fundingServices = createFundingServices({
   contracts: fundingCatalog.contracts,
+  catalog: fundingCatalog,
   sources: createOfficialHistorySources({
     read: fundingPublicRead,
     context: (venue, contractId) => fundingCatalog.historyContext(venue, contractId),
