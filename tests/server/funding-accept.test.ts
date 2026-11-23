@@ -134,43 +134,6 @@ describe('funding acceptance', () => {
     expect((await w.preview()).body.data.blockers.map((b: { code: string }) => b.code)).toContain('contract-unreconciled');
   });
 
-  it('re-checks catalog freshness on acceptance and writes no intent when refresh fails', async () => {
-    let calls = 0;
-    w = fundingWorld({ ensureFresh: async () => {
-      calls += 1;
-      return calls === 1 ? [] : [{ code: 'catalog-refresh-failed', message: 'catalog refresh failed for OKX' }];
-    } });
-    const preview = await w.preview();
-    expect(preview.body.data.blockers).toEqual([]);
-
-    const res = await w.accept(confirm(preview));
-    expect(res.status).toBe(409);
-    expect(res.body.error.label).toBe('admission-refused');
-    expect(res.body.preview.blockers.map((b: { code: string }) => b.code)).toContain('catalog-refresh-failed');
-    expect(calls).toBe(2);
-    expect(w.store.fundingIntents.get('intent-001')).toBeNull();
-    nothingHappened(w);
-  });
-
-  it('refuses when catalog freshness expires during the acceptance evidence round', async () => {
-    let checks = 0;
-    w = fundingWorld({
-      ensureFresh: async () => [],
-      catalogFreshness: () => {
-        checks += 1;
-        return [{ code: 'catalog-stale', message: 'catalog aged beyond 120 seconds during evidence reads' }];
-      },
-    });
-    const preview = await w.preview();
-    const res = await w.accept(confirm(preview));
-
-    expect(res.status).toBe(409);
-    expect(res.body.error.label).toBe('catalog-stale');
-    expect(checks).toBe(1);
-    expect(w.store.fundingIntents.get('intent-001')).toBeNull();
-    nothingHappened(w);
-  });
-
   it('returns a new preview, without accepting, when what was confirmed changed', async () => {
     w = fundingWorld();
     const preview = await w.preview();

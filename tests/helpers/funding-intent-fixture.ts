@@ -109,8 +109,7 @@ export interface FundingWorld {
   tick(dealId: string, n?: number): Promise<void>;
 }
 
-export function fundingWorld(opts: { at?: number; funding?: boolean; bookSamples?: FundingPorts['bookSamples'];
-  ensureFresh?: FundingPorts['ensureFresh']; catalogFreshness?: FundingPorts['catalogFreshness'] } = {}): FundingWorld {
+export function fundingWorld(opts: { at?: number; funding?: boolean; bookSamples?: FundingPorts['bookSamples'] } = {}): FundingWorld {
   const store = new Store(':memory:', { programVersion: '9.9.9' });
   const venue = new FakeVenue();
   venue.refPrices.set(LONG_SYMBOL, '2500');
@@ -125,8 +124,7 @@ export function fundingWorld(opts: { at?: number; funding?: boolean; bookSamples
   const history = historyPort(clock);
   const app = makeTestApp({
     engine: { store, venue, clock },
-    ...(opts.funding === false ? {} : { funding: { history, legOf: (s: string) => LEGS[s] ?? null, reads, bookSamples: opts.bookSamples,
-      ensureFresh: opts.ensureFresh, catalogFreshness: opts.catalogFreshness } }),
+    ...(opts.funding === false ? {} : { funding: { history, legOf: (s: string) => LEGS[s] ?? null, reads, bookSamples: opts.bookSamples } }),
   });
   const send = async (method: 'GET' | 'POST', url: string, payload?: object) => {
     const res = await app.inject({ method, url, headers: HOST, ...(payload ? { payload } : {}) });

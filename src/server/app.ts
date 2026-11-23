@@ -84,7 +84,7 @@ export interface AppDeps {
    * the CrossEx-symbol → venue-contract mapping it was ranked on. Absent, the
    * preview and acceptance routes refuse (503) — never a plain-pair fallback.
    * `reads` defaults to fresh Gate reads (server/funding/reads.ts). */
-  funding?: Pick<FundingPorts, 'history' | 'legOf' | 'bookSamples' | 'ensureFresh' | 'catalogFreshness'> & { reads?: FundingReads };
+  funding?: Pick<FundingPorts, 'history' | 'legOf' | 'bookSamples'> & { reads?: FundingReads };
   /** The read-only opportunities page (ticket 18): the same published history
    * and the background market poller's memory. Absent, the page answers 503.
    * Neither is read through a venue on request. */

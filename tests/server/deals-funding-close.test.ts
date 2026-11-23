@@ -19,12 +19,7 @@ it('lets a reduce-only leg close a funding-asset coin, but never open one', asyn
   const store = new Store(':memory:');
   const venue = new FakeVenue();
   venue.refPrices.set(SOL, '150');
-  let catalogCalls = 0;
-  app = makeTestApp({ engine: { store, venue, clock: new VirtualClock() }, funding: {
-    history: { recheck: () => ({ admitted: false, reason: 'history-ineligible' }) },
-    legOf: () => null,
-    ensureFresh: async () => { catalogCalls += 1; throw new Error('stale catalog must not block closes'); },
-  } });
+  app = makeTestApp({ engine: { store, venue, clock: new VirtualClock() } });
   mockGateGet('/rule/symbols', { body: [rule], times: 2 });
   mockGateGet('/positions', { body: [{ symbol: SOL, position_qty: '3', mark_price: '150' }], times: 2 });
   gate().get('/api/v4/crossex/open_orders').query(true).times(5).reply(200, []);
@@ -43,5 +38,4 @@ it('lets a reduce-only leg close a funding-asset coin, but never open one', asyn
   const pepe = await post({ id: 'close-000003', a: { symbol: 'GATE_FUTURE_PEPE_USDT', side: 'SELL', reduceOnly: true }, ...taker });
   expect(pepe.json().error.category).toBe('symbol-invalid');
   expect(store.listPairs()).toHaveLength(1);
-  expect(catalogCalls).toBe(0);
 });

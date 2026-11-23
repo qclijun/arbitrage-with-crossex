@@ -59,19 +59,6 @@ describe('funding preview', () => {
     expect(res.body.data.previewId).toBeNull();
   });
 
-  it.each(['catalog-stale', 'catalog-refresh-failed'])('blocks an open with %s', async (code) => {
-    const calls: string[][] = [];
-    w = fundingWorld({ ensureFresh: async (venues) => {
-      calls.push([...venues]);
-      return [{ code, message: 'catalog is not fresh for OKX' }];
-    } });
-    const res = await w.preview();
-    expect(calls).toEqual([['OKX', 'BINANCE']]);
-    expect(codes(res)).toContain(code);
-    expect(res.body.data.previewId).toBeNull();
-    expect(w.store.listPairs()).toEqual([]);
-  });
-
   it('a rules failure is not also reported as an unreadable maker book', async () => {
     w = fundingWorld();
     w.state.fail.add('rules');

@@ -16,7 +16,6 @@ import { signedPositions } from '../livePositions';
 import { SAMPLED_BOOK_QUOTE } from './book-samples';
 import { readSpreadHistory, type SpreadHistory } from './book-samples/median';
 import type { BookSampleStore } from './book-samples/store';
-import type { Blocker } from './gates';
 import type { FundingReads } from './reads';
 import { currencyOf, type PreviewRequest } from './request';
 
@@ -25,10 +24,6 @@ export interface FundingPorts {
   history: { recheck(request: HistoryPairRequest & { snapshotId: string }, now: number): HistoryAdmission };
   /** The venue-native contract a CrossEx symbol trades; null when unproven. */
   legOf(symbol: string): HistoryLegKey | null;
-  /** Refresh only the CrossEx rules and these venues when their catalog snapshots are too old to open. */
-  ensureFresh?: (venues: readonly string[]) => Promise<Blocker[]>;
-  /** Synchronous age check immediately before an acceptance write; never refreshes or performs IO. */
-  catalogFreshness?: (venues: readonly string[]) => Blocker[];
   reads: FundingReads;
   /** The kept per-minute books behind the entry-spread median; absent, previews have none. */
   bookSamples?: Pick<BookSampleStore, 'read'>;
