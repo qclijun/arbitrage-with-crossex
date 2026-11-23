@@ -61,6 +61,8 @@ yarn -s attribute:carry --equity <精确权益>   # 默认 24h / 72h / 168h + �
 yarn -s attribute:carry --hours 24 --json    # 单窗口 + 结构化（不报年化时用）
 ```
 
+总结时，每个窗口必须并列完整分项：资金费、Boros 结算、毛净收益（资金费+结算）、交易手续费、借款利息、扣除费用后收益、日均、折权益年化。不得用只含扣费后收益、日均和年化的简表代替；手续费与利息保留原始正负号，并核对「毛净收益 + 交易手续费 + 借款利息 = 扣除费用后收益」的舍入误差。
+
 口径必须讲清：
 
 - 资金费来自 CrossEx 账户流水（`listCrossexAccountBook`）：CROSSEX 腿是付方、HYPERLIQUID 腿是收方，净额才是结果，不要只报单边。
