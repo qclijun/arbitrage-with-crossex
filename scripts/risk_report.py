@@ -6,6 +6,7 @@ import json
 import math
 from pathlib import Path
 import re
+import subprocess
 import sys
 
 from risk_monitor import Collector, DEFAULT_CONFIG, ROOT
@@ -122,7 +123,48 @@ def sanitize(report):
             'errors': {key: 'Read failed or stale' for key in (report.get('errors') or {})}, 'checks': visible}
 
 
-def markdown(report):
+def carry_equity(report):
+    if not report.get('complete') or report.get('errors'):
+        return None
+    values = {}
+    for check in report.get('checks', []):
+        for key in ('gate.equity_usd', 'boros.equity_usd'):
+            metric = check.get('metrics', {}).get(key)
+            if metric is not None:
+                values[key] = metric
+    if set(values) != {'gate.equity_usd', 'boros.equity_usd'}:
+        return None
+    amounts = []
+    for metric in values.values():
+        value = metric.get('value')
+        if metric.get('complete') is not True or isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+            return None
+        amounts.append(value)
+    total = sum(amounts)
+    return total if math.isfinite(total) and total > 0 else None
+
+
+def run_carry(report, risk_code):
+    equity = carry_equity(report)
+    command = ['yarn', '-s', 'attribute:carry']
+    if equity is None:
+        print('收益归因权益不可用；以下仅报绝对收益，不计算权益年化。')
+    else:
+        command += ['--equity', repr(equity)]
+    try:
+        result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, check=False)
+    except OSError:
+        print('收益归因查询失败（无法启动归因命令）；上方风险快照仍然有效。')
+        return 1
+    if result.stdout:
+        print(result.stdout, end='')
+    if result.returncode not in (0, 2):
+        print('收益归因查询失败；不要将其部分输出当作当前收益结论。')
+        return 1
+    return 2 if risk_code == 2 or result.returncode == 2 else 0
+
+
+def markdown(report, include_diagnostics=False):
     stamp = report.get('observedAt')
     when = dt.datetime.fromtimestamp(stamp, dt.timezone(dt.timedelta(hours=8))).isoformat(timespec='seconds') if stamp else 'UNKNOWN'
     lines = [f"风险总结：**{report['status']}**", f'快照时间：{when}（台北时间）']
@@ -132,11 +174,13 @@ def markdown(report):
               f"数据覆盖：{'完整' if report['complete'] else '不完整'}。"]
     if report.get('diagnostics'):
         diagnostics = report['diagnostics']
-        lines += [f"采集完成时间：{diagnostics.get('completedAt')}（Unix秒）。"]
+        if include_diagnostics:
+            lines += [f"采集完成时间：{diagnostics.get('completedAt')}（Unix秒）。"]
         for name, attempts in diagnostics.get('sources', {}).items():
+            visible = attempts if include_diagnostics else [a for a in attempts if a.get('result') != 'ok']
             lines += [f"来源 {name}：{a.get('durationMs')}ms / {a.get('result')} / 最终年龄 {a.get('ageSeconds')}s"
                       + (f"（分段 {', '.join(f'{k} {v}ms' for k, v in a['stages'].items())}）" if isinstance(a.get('stages'), dict) else '') + '。'
-                      for a in attempts]
+                      for a in visible]
     if report.get('fundingEvidence'):
         evidence = report['fundingEvidence']
         lines += [f"资金归属证据：{'已核验' if evidence.get('known') else 'UNKNOWN'}；最终年龄 positions={evidence.get('positions', {}).get('ageSeconds')}s、slices={evidence.get('slices', {}).get('ageSeconds')}s。"]
@@ -184,7 +228,10 @@ def markdown(report):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--config', default=str(DEFAULT_CONFIG))
-    parser.add_argument('--json', action='store_true', help='Print a sanitized report instead of Markdown')
+    output = parser.add_mutually_exclusive_group()
+    output.add_argument('--json', action='store_true', help='Print a sanitized report instead of Markdown')
+    output.add_argument('--carry', action='store_true', help='Also run carry attribution using equity from this report')
+    parser.add_argument('--diagnostics', action='store_true', help='Include successful per-source collection diagnostics')
     args = parser.parse_args(argv)
     try:
         report = sanitize(collect(args.config))
@@ -193,8 +240,8 @@ def main(argv=None):
         report = {'status': 'UNKNOWN', 'observedAt': None, 'complete': False, 'counts': None,
                   'checks': [], 'reason': f'风险查询失败（{type(exc).__name__}）；检查终端、配置及本机访问权限。'}
         code = 1
-    print(json.dumps(report, ensure_ascii=False, allow_nan=False) if args.json else markdown(report))
-    return code
+    print(json.dumps(report, ensure_ascii=False, allow_nan=False) if args.json else markdown(report, args.diagnostics))
+    return run_carry(report, code) if args.carry and code != 1 else code
 
 
 if __name__ == '__main__':

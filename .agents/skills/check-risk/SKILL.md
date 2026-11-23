@@ -1,6 +1,6 @@
 ---
 name: check-risk
-description: 只读检查 arbitrage-with-crossex 项目的当前持仓风险指标，并输出中文总结报告；用于检查持仓风险、保证金、对冲和监控状态。
+description: 只读检查 arbitrage-with-crossex 项目的当前持仓风险与近期已实现盈亏；用于保证金、对冲、监控状态，以及资金费、Boros 结算、手续费和利息归因。
 ---
 
 # 持仓风险检查
@@ -15,13 +15,19 @@ description: 只读检查 arbitrage-with-crossex 项目的当前持仓风险指�
 python3 scripts/risk_report.py
 ```
 
+同时检查风险与近期盈亏时，一次运行：
+
+```bash
+python3 scripts/risk_report.py --carry
+```
+
 需要逐项核对证据或结构化结果时：
 
 ```bash
 python3 scripts/risk_report.py --json
 ```
 
-输出约百行、自带截断，直接完整运行：不要接 `| head`/`| tail` 等管道（会吞掉退出码，zsh 下 `PIPESTATUS` 也取不到），在命令末尾加 `; echo EXIT=$?` 读取真实退出码。
+默认省略正常来源的逐项采集诊断，异常来源仍保留；完整诊断使用 `--diagnostics`。直接完整运行：不要接 `| head`/`| tail` 等管道（会吞掉退出码，zsh 下 `PIPESTATUS` 也取不到），在命令末尾加 `; echo EXIT=$?` 读取真实退出码。
 
 项目根目录是本 SKILL.md 向上四级的目录（含 package.json 与 scripts/risk_report.py）。脚本默认读取 data/risk-monitor/config.json，可用 --config 指定与终端配置一致的文件。
 
@@ -44,33 +50,15 @@ python3 scripts/risk_report.py --json
 
 ## 追因（用户问“为什么报这个”时）
 
-指标有契约表，也有两个独立生产者。先看契约，再定位是哪一侧算错了：
-
-- 指标契约（单位、来源、TTL）：`docs/RISK-MONITOR-CONTRACTS.md`
-- 终端报告的生产者与 reason 文案：`web/src/lib/riskSources.ts`
-- 独立监控的生产者：`scripts/risk_monitor.py`；阈值与规则：`scripts/risk-monitor-rules.json`
-
-两侧对照只读、不取锁。同一分钟的读数不一致，说明是生产者 bug，不是持仓变化：
-
-```bash
-journalctl --user -u arbitrage-risk-monitor --since "<快照前 30 分钟>" | grep -E "<指标名>"
-```
-
-同一指标时好时坏（偶发 UNKNOWN）优先怀疑两个快照被当成一个在比对，而不是数据缺失。用只读采样确认，再按上方指针查生产者：
-
-```bash
-python3 scripts/risk_sample.py --metric gate.interest_daily_usd --count 30
-```
-
-少数样本 incomplete = 竞态；全部 incomplete = 生产者或读取有问题。退出码 0 全 complete、2 有 incomplete、1 查询失败。
+先读 [风险指标追因](references/diagnosis.md)，再按其中的只读步骤定位契约、生产者和采样证据。
 
 ## 收益归因（问了“到底赚不赚钱”时）
 
-风险判定之外，若要回答“Boros 那笔流出是不是成本”“这个仓位实际收益多少”，用只读脚本把两端的已实现收付拆开。权益只有风险报告里有，所以先拿报告，再一次跑全：
+风险判定之外，若要回答“Boros 那笔流出是不是成本”“这个仓位实际收益多少”，用只读脚本把两端的已实现收付拆开。`--carry` 直接取同一份风险报告里的精确 Gate + Boros 权益，运行默认 24h / 72h / 168h 并计算折权益年化；权益缺失或覆盖不完整时只报绝对收益，不计算年化。已有精确权益或只需独立归因时使用：
 
 ```bash
-yarn -s attribute:carry --equity <Gate账户权益+Boros账户权益>   # 默认 24h / 72h / 168h + 折权益年化
-yarn -s attribute:carry --hours 24 --json            # 单窗口 + 结构化（不报年化时用）
+yarn -s attribute:carry --equity <精确权益>   # 默认 24h / 72h / 168h + 折权益年化
+yarn -s attribute:carry --hours 24 --json    # 单窗口 + 结构化（不报年化时用）
 ```
 
 口径必须讲清：
@@ -79,7 +67,7 @@ yarn -s attribute:carry --hours 24 --json            # 单窗口 + 结构化（�
 - Boros 侧读 `data/boros-ledger-<root>.json` 的 `settlementToken`，它已含费用，**不得二次扣费**。
 - USDT/USDC 按 1:1；ETH/BTC 用 Gate 现货最新价，与风险报告（Boros 抵押品价）会有小数级差异，属正常。
 - `TRANSFER_IN/OUT` 是本金移动，脚本已排除，报数时不要算成收益。
-- 退出码 0 正常、2 存在覆盖缺口（看输出里的 ⚠）、1 查询失败；同样不接管道，末尾加 `; echo EXIT=$?`。
+- `--carry` 合并风险与归因退出码：0 正常、2 存在风险、UNKNOWN 或覆盖缺口（看输出里的 ⚠）、1 任一查询失败；同样不接管道，末尾加 `; echo EXIT=$?`。
 
 Gate 读取整体失败时（`403 … Request IP not in whitelist`），`attribute:carry` 也跑不通：持仓、成交、账户流水全不可读，风险页 `gate.*`、`hedge.*` 全 UNKNOWN，`risk_report.py` 退出码 2。此时改为用公开已结算资金费逐腿重建（`.agents/skills/review-two-leg-carry`），并在结论里标「未核实当前持仓」；借款利息只有 `data/interest.json` 的账户级累计，不可分摊到单笔。
 

@@ -2,6 +2,7 @@ import contextlib
 import io
 import json
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import time
@@ -11,7 +12,7 @@ from urllib.parse import parse_qs, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts'))
 from risk_monitor import producer_scope
-from risk_report import main, sanitize
+from risk_report import carry_equity, main, sanitize
 
 
 class ReadOnlyRiskReportTest(unittest.TestCase):
@@ -43,14 +44,20 @@ class ReadOnlyRiskReportTest(unittest.TestCase):
     def response(self):
         return {'ok': True, 'meta': {'credentialId': 'private-install-id'}, 'data': self.report}
 
-    def invoke(self, json_output=False):
+    def invoke(self, json_output=False, extra_args=None):
         out = io.StringIO()
         with patch('risk_monitor.request_json', return_value=self.response()) as request, \
                 patch('risk_monitor.save', side_effect=AssertionError('State write')), \
                 patch('risk_monitor.telegram', side_effect=AssertionError('Notification')), \
                 contextlib.redirect_stdout(out):
-            code = main(['--config', str(self.config_path)] + (['--json'] if json_output else []))
+            code = main(['--config', str(self.config_path)] + (['--json'] if json_output else []) + (extra_args or []))
         return code, out.getvalue(), request
+
+    def add_equity(self):
+        self.report['checks'][0]['metrics'].update({
+            'gate.equity_usd': {'value': 9644.9801234, 'unit': 'USD', 'complete': True},
+            'boros.equity_usd': {'value': 456.7920001, 'unit': 'USD', 'complete': True},
+        })
 
     def test_shared_evidence_diagnostics_remain_visible_read_only(self):
         self.report['version'] = 2
@@ -154,6 +161,47 @@ class ReadOnlyRiskReportTest(unittest.TestCase):
         self.assertIn('/account/interest', output)
         self.assertNotIn(self.root, output)
         self.assertNotIn('private-install-id', output)
+
+    def test_carry_uses_exact_equity_from_the_same_report(self):
+        self.add_equity()
+        expected = 9644.9801234 + 456.7920001
+        completed = subprocess.CompletedProcess([], 0, stdout='carry output\n', stderr='')
+        out = io.StringIO()
+        with patch('risk_monitor.request_json', return_value=self.response()), \
+                patch('risk_report.subprocess.run', return_value=completed) as run, \
+                contextlib.redirect_stdout(out):
+            code = main(['--config', str(self.config_path), '--carry'])
+        self.assertEqual(code, 0)
+        command = run.call_args.args[0]
+        self.assertEqual(command[:4], ['yarn', '-s', 'attribute:carry', '--equity'])
+        self.assertEqual(float(command[4]), expected)
+        self.assertIn('carry output', out.getvalue())
+
+    def test_carry_omits_annualization_when_equity_is_not_complete(self):
+        self.add_equity()
+        self.report['complete'] = False
+        self.assertIsNone(carry_equity(sanitize(self.report)))
+        completed = subprocess.CompletedProcess([], 0, stdout='absolute carry only\n', stderr='')
+        out = io.StringIO()
+        with patch('risk_monitor.request_json', return_value=self.response()), \
+                patch('risk_report.subprocess.run', return_value=completed) as run, \
+                contextlib.redirect_stdout(out):
+            code = main(['--config', str(self.config_path), '--carry'])
+        self.assertEqual(code, 2)
+        self.assertEqual(run.call_args.args[0], ['yarn', '-s', 'attribute:carry'])
+        self.assertIn('不计算权益年化', out.getvalue())
+
+    def test_successful_diagnostics_are_opt_in_but_errors_remain_visible(self):
+        self.report['diagnostics'] = {'completedAt': self.report['observedAt'], 'sources': {
+            'account': [{'durationMs': 10, 'result': 'ok', 'ageSeconds': 1}],
+            'positions': [{'durationMs': 20, 'result': 'error', 'ageSeconds': None}],
+        }}
+        _, output, _ = self.invoke()
+        self.assertNotIn('来源 account', output)
+        self.assertIn('来源 positions', output)
+        _, verbose, _ = self.invoke(extra_args=['--diagnostics'])
+        self.assertIn('来源 account', verbose)
+        self.assertIn('采集完成时间', verbose)
 
     def test_expired_response_or_corrupt_state_fails_closed_without_writing(self):
         self.report['observedAt'] = time.time() - 121
