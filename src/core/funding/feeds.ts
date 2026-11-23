@@ -7,7 +7,7 @@
  * reported by the caller, never guessed.
  */
 import axios from 'axios';
-import { bookRequestOptions } from '../estimate/books';
+import { backgroundBookRequestOptions } from '../estimate/books';
 import { FUNDING_ASSETS } from '../coins';
 import { FundingFeedError } from './feed-errors';
 
@@ -238,9 +238,9 @@ async function read(url: string, call: () => Promise<{ data: unknown }>): Promis
   }
 }
 
-const getJson = (url: string) => read(url, () => axios.get(url, { ...bookRequestOptions(), timeout: FEED_TIMEOUT_MS }));
+const getJson = (url: string) => read(url, () => axios.get(url, { ...backgroundBookRequestOptions(url), timeout: FEED_TIMEOUT_MS }));
 const postJson = (url: string, body: unknown) =>
-  read(url, () => axios.post(url, body, { ...bookRequestOptions(), timeout: FEED_TIMEOUT_MS }));
+  read(url, () => axios.post(url, body, { ...backgroundBookRequestOptions(url), timeout: FEED_TIMEOUT_MS }));
 
 async function binanceFunding(): Promise<VenueFundingRate[]> {
   const host = 'https://fapi.binance.com';

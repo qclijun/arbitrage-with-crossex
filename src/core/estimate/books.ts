@@ -41,7 +41,7 @@ export type { NormalizedBook };
 
 const TIMEOUT_MS = 2500;
 
-let proxyPool: { url: string; agent: HttpsProxyAgent<string> } | undefined;
+const proxyPools = new Map<string, HttpsProxyAgent<string>>();
 
 /** Venues whose public books skip GATE_PROXY, e.g. when the proxy's shared exit IP
  * exhausts that venue's per-IP public rate limit (Deribit 10028 / HTTP 429). */
@@ -51,25 +51,33 @@ function bookDirect(exchange: string): boolean {
 
 /** Keep public market-data tunnels alive without changing signed Gate clients.
  * Axios's implicit proxy agent uses v5, which closes every completed socket. */
-export function bookRequestOptions(): AxiosRequestConfig {
-  const proxy = gateProxy();
-  if (!proxy) {
-    proxyPool?.agent.destroy();
-    proxyPool = undefined;
-    return { timeout: TIMEOUT_MS };
-  }
+function proxyRequestOptions(proxy: ReturnType<typeof gateProxy>): AxiosRequestConfig {
+  if (!proxy) return { timeout: TIMEOUT_MS };
   const host = proxy.host.includes(':') ? `[${proxy.host}]` : proxy.host;
   const url = `${proxy.protocol}://${host}:${proxy.port}`;
-  if (proxyPool?.url !== url) {
-    proxyPool?.agent.destroy();
-    proxyPool = { url, agent: new HttpsProxyAgent(url, {
+  let agent = proxyPools.get(url);
+  if (!agent) {
+    agent = new HttpsProxyAgent(url, {
       // Retain the whole bounded pool: scans request ETH/BTC/HYPE concurrently.
       // Keeping only two idle sockets made the third symbol reconnect every scan.
       keepAlive: true, maxSockets: 8, maxFreeSockets: 8, scheduling: 'lifo', timeout: 30_000,
-    }) };
+    });
+    proxyPools.set(url, agent);
   }
   // The explicit agent owns CONNECT; disable Axios's second proxy layer.
-  return { timeout: TIMEOUT_MS, proxy: false, httpsAgent: proxyPool.agent };
+  return { timeout: TIMEOUT_MS, proxy: false, httpsAgent: agent };
+}
+
+/** Live previews and execution keep the original GATE_PROXY route. */
+export function bookRequestOptions(): AxiosRequestConfig {
+  return proxyRequestOptions(gateProxy());
+}
+
+/** Background public reads may use an explicit DIRECT listener, per destination host. */
+export function backgroundBookRequestOptions(url: string): AxiosRequestConfig {
+  const hosts = (process.env.PUBLIC_MARKET_DATA_DIRECT_HOSTS ?? '').toLowerCase().split(',').map((host) => host.trim());
+  if (!hosts.includes(new URL(url).hostname.toLowerCase())) return bookRequestOptions();
+  return proxyRequestOptions(gateProxy(process.env.PUBLIC_MARKET_DATA_PROXY));
 }
 
 interface BookSource {
@@ -196,7 +204,7 @@ const SAFE_ERROR_CODES = new Set([
 
 /** Base per contract for a venue that sizes its book in contracts, 1 where sizes are already base;
  * null = unreadable. Shares the fetch path's memo, so a cached size costs no request. */
-export async function venueSizeMultiplier(exchange: string, base: string, quote: string): Promise<number | null> {
+export async function venueSizeMultiplier(exchange: string, base: string, quote: string, background = false): Promise<number | null> {
   const src = BOOK_SOURCES[exchange.toUpperCase()];
   const symbol = src ? nativeSymbol(exchange, base, quote) : null;
   if (!src || !symbol) return null;
@@ -205,7 +213,9 @@ export async function venueSizeMultiplier(exchange: string, base: string, quote:
   const cached = sizeMultCache.get(key);
   if (cached != null) return cached;
   try {
-    const m = src.meta.extract((await axios.get(src.meta.url(base, quote), { ...bookRequestOptions(), signal: AbortSignal.timeout(TIMEOUT_MS) })).data);
+    const url = src.meta.url(base, quote);
+    const options = background ? backgroundBookRequestOptions(url) : bookRequestOptions();
+    const m = src.meta.extract((await axios.get(url, { ...options, signal: AbortSignal.timeout(TIMEOUT_MS) })).data);
     if (m != null) sizeMultCache.set(key, m);
     return m;
   } catch {
@@ -223,7 +233,7 @@ let lighterWarming: Promise<void> | null = null;
 export function warmLighterMarkets(timeoutMs = 15_000): Promise<number> {
   const warm = (async () => {
     const { data } = await axios.get(BOOK_SOURCES.LIGHTER.market!.url,
-      { ...bookRequestOptions(), timeout: timeoutMs, signal: AbortSignal.timeout(timeoutMs) });
+      { ...backgroundBookRequestOptions(BOOK_SOURCES.LIGHTER.market!.url), timeout: timeoutMs, signal: AbortSignal.timeout(timeoutMs) });
     const ids = lighterMarketIds(data);
     for (const [base, id] of ids) marketIdCache.set(`LIGHTER:${base}`, id);
     return ids.size;
@@ -249,9 +259,9 @@ const bookKey = (exchange: string, base: string, quote: string) => `${exchange.t
 
 /** Same transport and normalization as fetchVenueBook, with safe failure evidence.
  * Always reads the venue; a success becomes the recent book that fetchRecentVenueBook shares. */
-export async function fetchVenueBookWithDiagnostics(exchange: string, base: string, quote: string): Promise<VenueBookResult> {
+export async function fetchVenueBookWithDiagnostics(exchange: string, base: string, quote: string, background = false): Promise<VenueBookResult> {
   const key = bookKey(exchange, base, quote);
-  const read = readVenueBook(exchange, base, quote);
+  const read = readVenueBook(exchange, base, quote, background);
   booksInFlight.set(key, read);
   try {
     const result = await read;
@@ -273,7 +283,7 @@ export async function fetchRecentVenueBook(exchange: string, base: string, quote
   return (await (booksInFlight.get(key) ?? fetchVenueBookWithDiagnostics(exchange, base, quote))).book;
 }
 
-async function readVenueBook(exchange: string, base: string, quote: string): Promise<VenueBookResult> {
+async function readVenueBook(exchange: string, base: string, quote: string, background: boolean): Promise<VenueBookResult> {
   const started = performance.now();
   let stage: VenueBookFailure['stage'] = 'setup';
   let httpStatus: number | null = null;
@@ -290,7 +300,10 @@ async function readVenueBook(exchange: string, base: string, quote: string): Pro
   deadline.unref();
   try {
     // Metadata and books share the same per-origin connection pool.
-    const requestOptions = { ...(bookDirect(exchange) ? { timeout: TIMEOUT_MS } : bookRequestOptions()), signal: controller.signal };
+    const requestOptions = (url: string) => ({
+      ...(background ? backgroundBookRequestOptions(url) : bookDirect(exchange) ? { timeout: TIMEOUT_MS } : bookRequestOptions()),
+      signal: controller.signal,
+    });
     let sizeMult = 1;
     if (src.meta) {
       const key = `${exchange.toUpperCase()}:${nativeSymbol(exchange, base, quote)}`;
@@ -299,7 +312,7 @@ async function readVenueBook(exchange: string, base: string, quote: string): Pro
         sizeMult = cached;
       } else {
         stage = 'metadata';
-        const { data, status } = await axios.get(src.meta.url(base, quote), requestOptions);
+        const { data, status } = await axios.get(src.meta.url(base, quote), requestOptions(src.meta.url(base, quote)));
         httpStatus = status;
         const m = src.meta.extract(data);
         // Without the multiplier the sizes would be off by orders of magnitude — bail.
@@ -321,7 +334,7 @@ async function readVenueBook(exchange: string, base: string, quote: string): Pro
       }
       if (marketId === null) {
         stage = 'discovery';
-        const { data, status } = await axios.get(src.market.url, requestOptions);
+        const { data, status } = await axios.get(src.market.url, requestOptions(src.market.url));
         httpStatus = status;
         marketId = src.market.extract(data, base);
         if (marketId === null) return fail('invalid-response');
@@ -333,8 +346,8 @@ async function readVenueBook(exchange: string, base: string, quote: string): Pro
     httpStatus = null;
     const { data, status } =
       src.method === 'POST'
-        ? await axios.post(url, src.body?.(base, quote), requestOptions)
-        : await axios.get(url, requestOptions);
+        ? await axios.post(url, src.body?.(base, quote), requestOptions(url))
+        : await axios.get(url, requestOptions(url));
     httpStatus = status;
     const book = src.parse(data, sizeMult);
     return book ? { book, failure: null } : fail('invalid-response');

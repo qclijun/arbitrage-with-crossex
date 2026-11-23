@@ -41,8 +41,8 @@ export interface Credentials {
  * transport. Axios CONNECT-tunnels HTTPS targets through it, so signed TLS stays
  * end-to-end and the proxy only sees the destination host.
  */
-export function gateProxy(): AxiosProxyConfig | undefined {
-  const raw = process.env.GATE_PROXY?.trim();
+export function gateProxy(raw = process.env.GATE_PROXY): AxiosProxyConfig | undefined {
+  raw = raw?.trim();
   if (!raw) return undefined;
   const u = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : `http://${raw}`);
   return {

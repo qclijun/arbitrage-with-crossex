@@ -1,9 +1,10 @@
 import axios from 'axios';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fetchVenueBook } from '../../src/core/estimate/books';
+import { fetchVenueBook, fetchVenueBookWithDiagnostics } from '../../src/core/estimate/books';
 import { axiosReply } from '../helpers/axios-reply';
 
 const PROXY = 'http://127.0.0.1:17899';
+const DIRECT_PROXY = 'http://127.0.0.1:17898';
 const levels = { bids: [['100', '2']], asks: [['101', '3']] };
 const originalAdapter = axios.defaults.adapter;
 
@@ -15,13 +16,14 @@ afterEach(() => {
 type Reply = { url: string; data?: unknown; method?: string; fail?: boolean };
 
 // Replace only the HTTP transport; exercise request routing and book normalization.
-function mockTransport(replies: Reply[], expectProxy = true): Reply[] {
+function mockTransport(replies: Reply[], expectedProxy: string | null = PROXY): Reply[] {
   const pending = [...replies];
+  const expected = expectedProxy ? new URL(expectedProxy) : null;
   axios.defaults.adapter = async (config) => {
     const agent = config.httpsAgent;
-    const configuredRoute = config.proxy === false && agent?.proxy?.hostname === '127.0.0.1'
-      && agent.proxy.port === '17899' && agent.proxy.protocol === 'http:' && agent.keepAlive === true;
-    if (expectProxy ? !configuredRoute : config.proxy !== undefined) throw new Error('route unavailable');
+    const configuredRoute = expected && config.proxy === false && agent?.proxy?.hostname === expected.hostname
+      && Number(agent.proxy.port) === Number(expected.port) && agent.proxy.protocol === expected.protocol && agent.keepAlive === true;
+    if (expected ? !configuredRoute : config.proxy !== undefined) throw new Error('route unavailable');
     expect(config.timeout).toBe(2500);
     const index = pending.findIndex((item) => item.url === config.url
       && (item.method ?? 'get') === config.method);
@@ -96,7 +98,7 @@ describe('public venue books use the configured proxy', () => {
     vi.stubEnv('GATE_PROXY', '');
     const pending = mockTransport([
       { url: 'https://fapi.binance.com/fapi/v1/depth?symbol=ETHUSDT&limit=100', data: levels },
-    ], false);
+    ], null);
     expect((await fetchVenueBook('BINANCE', 'ETH', 'USDT'))?.bids).toEqual([[100, 2]]);
     expect(pending).toEqual([]);
   });
@@ -109,7 +111,7 @@ describe('public venue books use the configured proxy', () => {
         url: 'https://www.deribit.com/api/v2/public/get_order_book?instrument_name=DOGE_USDC-PERPETUAL&depth=100',
         data: { jsonrpc: '2.0', result: { state: 'open', bids: [[0.05884, 6171]], asks: [[0.05889, 280183]] } },
       },
-    ], false);
+    ], null);
     expect((await fetchVenueBook('DERIBIT', 'DOGE', 'USDC'))?.bids).toEqual([[0.05884, 6171]]);
     expect(pending).toEqual([]);
     const proxied = mockTransport([
@@ -117,6 +119,36 @@ describe('public venue books use the configured proxy', () => {
     ]);
     expect((await fetchVenueBook('BINANCE', 'ETH', 'USDT'))?.bids).toEqual([[100, 2]]);
     expect(proxied).toEqual([]);
+  });
+
+  it('routes an allowlisted background book and its metadata through the DIRECT listener', async () => {
+    vi.stubEnv('GATE_PROXY', PROXY);
+    vi.stubEnv('PUBLIC_MARKET_DATA_PROXY', DIRECT_PROXY);
+    vi.stubEnv('PUBLIC_MARKET_DATA_DIRECT_HOSTS', 'api.gateio.ws');
+    const pending = mockTransport([
+      { url: 'https://api.gateio.ws/api/v4/futures/usdt/contracts/BTC_USDT', data: { quanto_multiplier: '1' } },
+      { url: 'https://api.gateio.ws/api/v4/futures/usdt/order_book?contract=BTC_USDT&limit=50',
+        data: { bids: [{ p: '100', s: '2' }], asks: [{ p: '101', s: '3' }] } },
+    ], DIRECT_PROXY);
+    const { book } = await fetchVenueBookWithDiagnostics('GATE', 'BTC', 'USDT', true);
+    expect(book?.bids).toEqual([[100, 2]]);
+    expect(pending).toEqual([]);
+  });
+
+  it('keeps other background books and every default live book on GATE_PROXY', async () => {
+    vi.stubEnv('GATE_PROXY', PROXY);
+    vi.stubEnv('PUBLIC_MARKET_DATA_PROXY', DIRECT_PROXY);
+    vi.stubEnv('PUBLIC_MARKET_DATA_DIRECT_HOSTS', 'api.gateio.ws');
+    const background = mockTransport([
+      { url: 'https://fapi.binance.com/fapi/v1/depth?symbol=BTCUSDT&limit=100', data: levels },
+    ]);
+    expect((await fetchVenueBookWithDiagnostics('BINANCE', 'BTC', 'USDT', true)).book?.bids).toEqual([[100, 2]]);
+    expect(background).toEqual([]);
+    const live = mockTransport([
+      { url: 'https://fapi.binance.com/fapi/v1/depth?symbol=BTCUSDT&limit=100', data: levels },
+    ]);
+    expect((await fetchVenueBook('BINANCE', 'BTC', 'USDT'))?.bids).toEqual([[100, 2]]);
+    expect(live).toEqual([]);
   });
 
   it('keeps proxy failures UNKNOWN rather than retrying through a different route', async () => {

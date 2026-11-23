@@ -9,7 +9,7 @@ import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import fastifyStatic from '@fastify/static';
 import { fetchBorosMarkets, resolveBorosFetch, resolveCollateralPricesUsd, setClientTagContext } from '../core/boros/client';
-import { gateProxy, makeClientsIfConfigured, publicCrossEx, requireClients, type Clients } from '../core/clients';
+import { gateProxy, makeClientsIfConfigured, requireClients, type Clients } from '../core/clients';
 import { Store } from '../engine/db';
 import { isSqliteLockError } from '../engine/ledger/sqlite';
 import { LedgerRefusal } from '../engine/ledger/version';
@@ -20,6 +20,7 @@ import { gateVenue } from '../engine/venueGate';
 import type { Clock, VenuePort } from '../engine/types';
 import { buildApp } from './app';
 import { createOfficialFundingCatalog } from '../core/funding/official-catalog';
+import type { FundingRuleSymbol } from '../core/funding/contract-identity';
 import { createOfficialHistorySources } from '../core/funding/official-history';
 import { createOfficialPublicReader } from '../core/funding/official-public';
 import { createFundingServices } from './funding/services';
@@ -284,7 +285,8 @@ const webDist = path.join(repoRoot, 'web', 'dist');
 const fundingHistoryStore = openFundingHistoryStore(path.join(dataDir, 'funding-history.sqlite'));
 const fundingPublicRead = createOfficialPublicReader();
 const fundingCatalog = createOfficialFundingCatalog({
-  rules: async () => (await publicCrossEx().listCrossexRuleSymbols()).body,
+  rules: () => fundingPublicRead('GATE', 'https://api.gateio.ws/api/v4/crossex/rule/symbols',
+    AbortSignal.timeout(10_000)) as Promise<FundingRuleSymbol[]>,
   read: fundingPublicRead,
 });
 const fundingServices = createFundingServices({
