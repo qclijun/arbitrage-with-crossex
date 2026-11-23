@@ -83,6 +83,8 @@ export function backgroundBookRequestOptions(url: string): AxiosRequestConfig {
 interface BookSource {
   method: 'GET' | 'POST';
   url: (base: string, quote: string, marketId: string | null) => string;
+  /** Background minute samples keep the top 5 levels only; trading reads use `url`. */
+  sampleUrl?: (base: string, quote: string) => string;
   body?: (base: string, quote: string) => unknown;
   /** sizeMult scales venue sizes to base qty (1 where sizes are already base). */
   parse: (json: unknown, sizeMult: number) => NormalizedBook | null;
@@ -115,6 +117,7 @@ const BOOK_SOURCES: Record<string, BookSource> = {
   BINANCE: {
     method: 'GET',
     url: (base, quote) => `https://fapi.binance.com/fapi/v1/depth?symbol=${nativeSymbol('BINANCE', base, quote)}&limit=100`,
+    sampleUrl: (base, quote) => `https://fapi.binance.com/fapi/v1/depth?symbol=${nativeSymbol('BINANCE', base, quote)}&limit=5`,
     parse: parseBinanceBook,
   },
   // Aster's futures API is Binance-shaped: same depth JSON, sizes already in base.
@@ -127,11 +130,14 @@ const BOOK_SOURCES: Record<string, BookSource> = {
     method: 'GET',
     url: (base, quote) =>
       `https://api.bybit.com/v5/market/orderbook?category=linear&symbol=${nativeSymbol('BYBIT', base, quote)}&limit=100`,
+    sampleUrl: (base, quote) =>
+      `https://api.bybit.com/v5/market/orderbook?category=linear&symbol=${nativeSymbol('BYBIT', base, quote)}&limit=5`,
     parse: parseBybitBook,
   },
   OKX: {
     method: 'GET',
     url: (base, quote) => `https://www.okx.com/api/v5/market/books?instId=${nativeSymbol('OKX', base, quote)}&sz=100`,
+    sampleUrl: (base, quote) => `https://www.okx.com/api/v5/market/books?instId=${nativeSymbol('OKX', base, quote)}&sz=5`,
     parse: parseOkxBook,
     meta: {
       url: (base, quote) =>
@@ -341,7 +347,7 @@ async function readVenueBook(exchange: string, base: string, quote: string, back
         marketIdCache.set(key, marketId);
       }
     }
-    const url = src.url(base, quote, marketId);
+    const url = background && src.sampleUrl ? src.sampleUrl(base, quote) : src.url(base, quote, marketId);
     stage = 'book';
     httpStatus = null;
     const { data, status } =

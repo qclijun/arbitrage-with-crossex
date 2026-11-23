@@ -1,10 +1,11 @@
 /**
  * Public websocket book feeds, one per venue. Only snapshot channels are used,
- * so every push is a whole top-of-book and no delta needs syncing, except on
- * Bybit, which has none and keeps a local 50-level book; each push is parsed
- * by the same normalizer as that venue's REST book.
+ * so every push is a whole top-of-book and no delta needs syncing; each push is
+ * parsed by the same normalizer as that venue's REST book. OKX, Binance and
+ * Bybit are polled over REST instead (`REST_POLL_VENUES`): their sockets push
+ * about every 100 ms while the sampler keeps one book a minute.
  */
-import { parseBinanceBook, parseBybitBook, parseGateBook, parseHlBook, parseOkxBook, type NormalizedBook } from '../../../core/estimate/books';
+import { parseGateBook, parseHlBook, type NormalizedBook } from '../../../core/estimate/books';
 
 export interface BookFeed {
   venue: string;
@@ -44,28 +45,6 @@ function contractSizes(venue: string, sizeOf: SizeOf) {
   };
 }
 
-/** OKX books5: 5 levels, sizes in contracts scaled by the instrument's ctVal. */
-export function okxFeed(sizeOf: SizeOf): BookFeed {
-  const ctVal = contractSizes('OKX', sizeOf);
-  const instId = (base: string) => `${base}-USDT-SWAP`;
-  return {
-    venue: 'OKX',
-    // Port 8443 is being retired (notice 64010).
-    url: 'wss://ws.okx.com/ws/v5/public',
-    subscribe: (bases) => [JSON.stringify({ op: 'subscribe', args: bases.map((b) => ({ channel: 'books5', instId: instId(b) })) })],
-    ping: 'ping',
-    prepare: ctVal.prepare,
-    parse(frame) {
-      const msg = json(frame) as { arg?: { channel?: string; instId?: string }; data?: unknown[] } | null;
-      if (msg?.arg?.channel !== 'books5' || !Array.isArray(msg.data)) return null;
-      const base = msg.arg.instId?.split('-')[0];
-      const m = base === undefined ? undefined : ctVal.get(base);
-      const book = m === undefined ? null : parseOkxBook(msg, m);
-      return book && base ? { base, book } : null;
-    },
-  };
-}
-
 /** Hyperliquid l2Book: up to 20 levels, sizes already in coins. */
 export function hyperliquidFeed(): BookFeed {
   return {
@@ -79,25 +58,6 @@ export function hyperliquidFeed(): BookFeed {
       if (msg?.channel !== 'l2Book' || typeof msg.data?.coin !== 'string') return null;
       const book = parseHlBook(msg.data);
       return book ? { base: msg.data.coin, book } : null;
-    },
-  };
-}
-
-/** Binance USD-M depth5@100ms on one combined stream: 5 levels, sizes in coins. */
-export function binanceFeed(): BookFeed {
-  return {
-    venue: 'BINANCE',
-    url: 'wss://fstream.binance.com/stream',
-    subscribe: (bases) => [JSON.stringify({ method: 'SUBSCRIBE', params: bases.map((b) => `${b.toLowerCase()}usdt@depth5@100ms`), id: 1 })],
-    // The stream takes no ping frame of ours; a listing request is answered and harmless.
-    ping: JSON.stringify({ method: 'LIST_SUBSCRIPTIONS', id: 2 }),
-    prepare: async () => {},
-    parse(frame) {
-      const msg = json(frame) as { data?: { e?: string; s?: string; b?: unknown; a?: unknown } } | null;
-      const d = msg?.data;
-      if (d?.e !== 'depthUpdate' || !d.s?.endsWith('USDT')) return null;
-      const book = parseBinanceBook({ bids: d.b, asks: d.a });
-      return book ? { base: d.s.slice(0, -4), book } : null;
     },
   };
 }
@@ -119,51 +79,6 @@ export function gateFeed(sizeOf: SizeOf): BookFeed {
       const m = quanto.get(base);
       const book = m === undefined ? null : parseGateBook(msg.result, m);
       return book ? { base, book } : null;
-    },
-  };
-}
-
-/** Bybit linear orderbook.50: a snapshot, then deltas (size 0 deletes) kept locally per coin.
- * Each delta's update id `u` is the previous one plus 1 (seen live 2026-11-13); a skip means a lost
- * delta, so the book is dropped and the socket resynced, since only a new subscription re-sends a snapshot. */
-export function bybitFeed(): BookFeed {
-  const books = new Map<string, { b: Map<string, string>; a: Map<string, string>; u: number }>();
-  const apply = (side: Map<string, string>, rows: unknown) => {
-    if (!Array.isArray(rows)) return;
-    for (const row of rows) {
-      if (!Array.isArray(row) || typeof row[0] !== 'string' || typeof row[1] !== 'string') continue;
-      if (Number(row[1]) === 0) side.delete(row[0]);
-      else side.set(row[0], row[1]);
-    }
-  };
-  return {
-    venue: 'BYBIT',
-    url: 'wss://stream.bybit.com/v5/public/linear',
-    subscribe(bases) {
-      books.clear();
-      return [JSON.stringify({ op: 'subscribe', args: bases.map((b) => `orderbook.50.${b}USDT`) })];
-    },
-    ping: JSON.stringify({ op: 'ping' }),
-    prepare: async () => {},
-    parse(frame) {
-      const msg = json(frame) as { topic?: string; type?: string; data?: { s?: string; b?: unknown; a?: unknown; u?: number } } | null;
-      const d = msg?.data;
-      if (!msg?.topic?.startsWith('orderbook.50.') || !d?.s?.endsWith('USDT')) return null;
-      const base = d.s.slice(0, -4);
-      // u = 1 is a snapshot sent after Bybit restarts its service, whatever the type says.
-      if (typeof d.u !== 'number' || (msg.type !== 'snapshot' && msg.type !== 'delta')) return null;
-      if (msg.type === 'snapshot' || d.u === 1) books.set(base, { b: new Map(), a: new Map(), u: d.u - 1 });
-      const book = books.get(base);
-      if (!book) return null;
-      if (d.u !== book.u + 1) {
-        books.delete(base);
-        return 'resync';
-      }
-      book.u = d.u;
-      apply(book.b, d.b);
-      apply(book.a, d.a);
-      const parsed = parseBybitBook({ result: { b: [...book.b], a: [...book.a] } });
-      return parsed ? { base, book: parsed } : null;
     },
   };
 }

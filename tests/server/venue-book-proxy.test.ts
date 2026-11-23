@@ -140,7 +140,7 @@ describe('public venue books use the configured proxy', () => {
     vi.stubEnv('PUBLIC_MARKET_DATA_PROXY', DIRECT_PROXY);
     vi.stubEnv('PUBLIC_MARKET_DATA_DIRECT_HOSTS', 'api.gateio.ws');
     const background = mockTransport([
-      { url: 'https://fapi.binance.com/fapi/v1/depth?symbol=BTCUSDT&limit=100', data: levels },
+      { url: 'https://fapi.binance.com/fapi/v1/depth?symbol=BTCUSDT&limit=5', data: levels },
     ]);
     expect((await fetchVenueBookWithDiagnostics('BINANCE', 'BTC', 'USDT', true)).book?.bids).toEqual([[100, 2]]);
     expect(background).toEqual([]);

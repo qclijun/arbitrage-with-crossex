@@ -6,7 +6,7 @@ import WebSocket from 'ws';
 import { FUNDING_ASSETS } from '../../../core/coins';
 import { backgroundBookRequestOptions, fetchVenueBookWithDiagnostics, venueSizeMultiplier, type NormalizedBook } from '../../../core/estimate/books';
 import { primaryQuote } from '../../../core/funding/primary-quote';
-import { binanceFeed, bybitFeed, gateFeed, hyperliquidFeed, okxFeed } from './feeds';
+import { gateFeed, hyperliquidFeed } from './feeds';
 import { createBookSampler, type BookPoll } from './sampler';
 import { openBookSampleStore, type BookSampleStore } from './store';
 
@@ -28,7 +28,7 @@ export const SAMPLED_BOOK_QUOTE: Readonly<Record<string, string>> = Object.fromE
   SAMPLED_VENUES.map((venue) => [venue, primaryQuote(venue)]),
 );
 
-const REST_POLL_VENUES = ['KRAKEN', 'LIGHTER', 'DERIBIT'] as const;
+const REST_POLL_VENUES = ['OKX', 'BINANCE', 'BYBIT', 'KRAKEN', 'LIGHTER', 'DERIBIT'] as const;
 
 /** Minute REST polls for venues without a websocket snapshot channel. */
 export function restBookPolls(): BookPoll[] {
@@ -49,7 +49,7 @@ export function openBookSampling(file: string, log: (message: string) => void): 
   }
   const sizeOf = (venue: string, base: string, quote: string) => venueSizeMultiplier(venue, base, quote, true);
   const sampler = createBookSampler({
-    feeds: [okxFeed(sizeOf), hyperliquidFeed(), binanceFeed(), bybitFeed(), gateFeed(sizeOf)],
+    feeds: [hyperliquidFeed(), gateFeed(sizeOf)],
     bases: FUNDING_ASSETS,
     store,
     polls: restBookPolls(),

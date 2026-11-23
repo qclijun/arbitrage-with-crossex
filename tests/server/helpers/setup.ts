@@ -11,9 +11,10 @@ import { afterAll, afterEach, beforeAll } from 'vitest';
 // Setting '' here creates the own-property first, so dotenv will not overwrite it —
 // otherwise mocked Gate calls would be CONNECT-tunneled to the real local proxy.
 process.env.GATE_PROXY = '';
-// Same for the background DIRECT route (PUBLIC_MARKET_DATA_*); tests needing it use vi.stubEnv.
+// Same for the DIRECT routes (PUBLIC_MARKET_DATA_*, BOOK_DIRECT_VENUES); tests needing it use vi.stubEnv.
 process.env.PUBLIC_MARKET_DATA_PROXY = '';
 process.env.PUBLIC_MARKET_DATA_DIRECT_HOSTS = '';
+process.env.BOOK_DIRECT_VENUES = '';
 
 beforeAll(() => {
   nock.disableNetConnect();
