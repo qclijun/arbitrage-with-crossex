@@ -239,18 +239,21 @@ describe('excluded USDC twins', () => {
     expect(rows.every((r) => r.base === 'ETH')).toBe(true);
   });
 
-  it('the by-symbol detail agrees: an excluded twin is not found', async () => {
+  it('the by-symbol detail drops OKX/Bybit twins but serves the Binance USDC perps funding opens trade', async () => {
     app = makeTestApp();
     mockGateGet('/rule/symbols', {
-      body: [row('BINANCE_FUTURE_BTC_USDT'), row('BINANCE_FUTURE_BTC_USDC')],
+      body: [row('BINANCE_FUTURE_BTC_USDT'), row('BINANCE_FUTURE_BTC_USDC'), row('OKX_FUTURE_BTC_USDC'), row('BYBIT_FUTURE_BTC_USDC')],
     });
+    mockGateGet('/rule/risk_limits', { body: [] });
+    const detail = (symbol: string) => app.inject({ method: 'GET', url: `/api/symbols/${symbol}`, headers: HOST });
 
-    const res = await app.inject({
-      method: 'GET',
-      url: '/api/symbols/BINANCE_FUTURE_BTC_USDC',
-      headers: HOST,
-    });
-    expect(res.statusCode).toBe(400);
-    expect(res.json().error.category).toBe('symbol-invalid');
+    const binance = await detail('BINANCE_FUTURE_BTC_USDC');
+    expect(binance.statusCode).toBe(200);
+    expect(binance.json().data.symbol).toBe('BINANCE_FUTURE_BTC_USDC');
+    for (const twin of ['OKX_FUTURE_BTC_USDC', 'BYBIT_FUTURE_BTC_USDC']) {
+      const res = await detail(twin);
+      expect(res.statusCode).toBe(400);
+      expect(res.json().error.category).toBe('symbol-invalid');
+    }
   });
 });
