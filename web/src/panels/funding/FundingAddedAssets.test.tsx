@@ -7,10 +7,10 @@ import { serveDefaults } from '../../test/fundingOrderForm';
 import { env, server } from '../../test/server';
 import { FundingOpportunitiesPanel } from '../FundingOpportunitiesPanel';
 
-it.each(['SOL', 'XRP', 'DOGE'])('lets users inspect %s windows and current rates while explaining the opening restriction', async (asset) => {
+it.each(['SOL', 'XRP', 'DOGE', 'HYPE'])('lets users inspect %s windows and current rates while explaining the opening restriction', async (asset) => {
   serveDefaults();
   const requests: URL[] = [];
-  const rows = ['BTC', 'ETH', 'SOL', 'XRP', 'DOGE'].map((coin, i) => boardRow(
+  const rows = ['BTC', 'ETH', 'SOL', 'XRP', 'DOGE', 'HYPE'].map((coin, i) => boardRow(
     coin, `BINANCE ${coin}USDT`, `BYBIT ${coin}USDT`, i + 1, '0.04', {
       executionBlockers: ['coin-unsupported'],
       current: { short: { rate: '0.0001', intervalHours: 8, at: 0 },
@@ -23,7 +23,7 @@ it.each(['SOL', 'XRP', 'DOGE'])('lets users inspect %s windows and current rates
     requests.push(url);
     const filtered = rows.filter((row) => !url.searchParams.get('underlying') || row.underlying === url.searchParams.get('underlying'));
     return HttpResponse.json(env(fundingBoard({ rows: filtered, matched: filtered.length,
-      options: { underlyings: ['BTC', 'DOGE', 'ETH', 'SOL', 'XRP'], venues: ['BINANCE', 'BYBIT'] } })));
+      options: { underlyings: ['BTC', 'DOGE', 'ETH', 'HYPE', 'SOL', 'XRP'], venues: ['BINANCE', 'BYBIT'] } })));
   }));
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}><FundingOpportunitiesPanel /></QueryClientProvider>);

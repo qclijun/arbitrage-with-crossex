@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { enumerateFundingCandidates } from '../../src/core/funding/ranking';
 import { nativeFundingListings } from '../helpers/funding-hyperliquid-fixture';
 
-it.each(['BTC', 'ETH', 'SOL', 'XRP', 'DOGE'] as const)('includes twelve distinct directed %s pairs and labels HL rate estimates', (coin) => {
+it.each(['BTC', 'ETH', 'SOL', 'XRP', 'DOGE', 'HYPE'] as const)('includes twelve distinct directed %s pairs and labels HL rate estimates', (coin) => {
   const listings = nativeFundingListings(coin);
   const result = enumerateFundingCandidates(listings);
   expect(result.unpaired).toEqual([]);

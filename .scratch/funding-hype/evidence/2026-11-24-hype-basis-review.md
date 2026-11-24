@@ -23,6 +23,8 @@
 
 合约面值不为 1 的（OKX、Gate、Deribit）和其他币一样，由面值处理，不是乘数别名。
 
+结算币种：HL、Lighter、Deribit 和 Binance 的 USDC 本位合约以 USDC 结算，Kraken 以 USD 结算，其余以 USDT 结算。估算沿用 1 USDC = 1 USDT = 1 USD（2026-11-01 用户口径，同 11-09 审核），不建模汇率。
+
 资产页：OKX、Kraken、Bybit（`/en/price/hyperliquid/`）、HL、Lighter 的页面标题都写明 Hyperliquid/HYPE。
 
 - Binance：curl 会拿到 202 和 `x-amzn-waf-action: challenge`（AWS WAF 的 JS 质询，和出口 IP 无关）。改用真浏览器（agent-browser，Chromium）打开，标题为「Hyperliquid Price (HYPE/USD) Today」，页面上的合约地址为 `0x0d01...4011ec`。
@@ -46,3 +48,12 @@ HL 的 HYPE oracle 稳定地比 Binance 现货指数高约 14 bp，SOL/XRP/DOGE 
 - 只用公开接口，没有凭据，没有下单；临时脚本在 /tmp，未入库。
 - Binance 历史数据用 `markPriceKlines` / `indexPriceKlines`，实时数据用 `premiumIndex`；HL 用 `metaAndAssetCtxs` 的 `oraclePx`。
 - 实时采样只有 2–4 分钟，没有覆盖剧烈波动时段。
+
+## 只读验收（2026-11-24，终端 `yarn restart`，代码 `b6ded62`）
+
+- 看板 `GET /api/funding/opportunities?underlying=HYPE`：10 个合约（9 个场所）、80 个有向腿对，`executionBlockers` 全为空。Aster 只与 Binance、Bybit、Gate、OKX 配对，和 SOL 相同。
+- 预览 `POST /api/funding/preview`：覆盖每个合约各当一次空腿、一次多腿，共 18 次，每次取最新历史快照，全部 200，无 blocker、无 warning。没有提交 intent，也没有下单。
+- 下单表单杠杆来源 `GET /api/symbols/:symbol`：10 个合约都能读到上限，Binance USDC 本位要在 `b6ded62` 之后才有：Aster 20x、Binance USDT 本位 25x、Binance USDC 本位 25x、Bybit 20x、Deribit 40x、Gate 25x、HL 10x、Kraken 25x、Lighter 20x、OKX 20x。
+- 历史：重启后 7 天窗口全部完整，30 天大部分完整，90 天及以上还在回填。
+- 离线：后端 4488 个、web 2756 个测试全部通过，tsc 和生产 UI 构建通过。
+- 没有做的：没有实盘下单；没有在浏览器里点开下单表单；CrossEx 是否真的接受 Binance USDC 本位合约的订单，未经实盘验证。

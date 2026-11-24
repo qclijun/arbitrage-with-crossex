@@ -52,6 +52,8 @@ const ECONOMIC_PROOFS: Record<string, EconomicProof> = {
   // Reviewed 2026-11-24: native HYPE perps, no HIP-3 or multiplier aliases (OKX ctVal 0.1, Gate 0.1 and
   // Deribit 0.01 HYPE are contract sizes, as for other coins). HL's oracle sits ~14 bp above Binance's
   // spot index, accepted (.scratch/funding-hype/evidence/2026-11-24-hype-basis-review.md).
+  // Gate's price page denies this host (Akamai); its identity comes from GET api.gateio.ws/api/v4/spot/currencies/HYPE
+  // (name Hyperliquid, the chain address Binance's page shows). Not a template for other entries.
   'BINANCE:HYPEUSDT': { id: 'HYPE', name: 'Hyperliquid', asset: 'https://www.binance.com/en/price/hyperliquid', product: BINANCE_SPEC },
   'BYBIT:HYPEUSDT': { id: 'HYPE', name: 'Hyperliquid', asset: 'https://www.bybit.com/en/price/hyperliquid/', product: BYBIT_SPEC },
   'OKX:HYPE-USDT-SWAP': { id: 'HYPE', name: 'Hyperliquid', asset: 'https://www.okx.com/price/hyperliquid-hype', product: OKX_SPEC },

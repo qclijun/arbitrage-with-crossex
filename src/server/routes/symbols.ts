@@ -2,7 +2,7 @@ import type { Symbol as RuleSymbol } from 'gate-api';
 import type { FastifyInstance } from 'fastify';
 import { isFundingOpenCoin, isSupportedCoin } from '../../core/coins';
 import { CoreError } from '../../core/errors';
-import { nativeFundingId } from '../../core/funding/contract-evidence';
+import { nativeFundingId, reviewedContractEvidence } from '../../core/funding/contract-evidence';
 import { isQuoteTwin, parseSymbol } from '../../core/numbers';
 import { readCrossEx, type AppDeps } from '../app';
 import { TTL } from '../cache';
@@ -51,14 +51,19 @@ function toInfo(rule: RuleSymbol): SymbolInfo {
   };
 }
 
+/** A USDC twin with a reviewed funding product proof (Binance's, 2026-11-19): the funding page lists and trades it. */
+function isReviewedFundingTwin(s: SymbolInfo): boolean {
+  const contractId = nativeFundingId(s.exchange, s.base, s.quote);
+  return contractId !== null && reviewedContractEvidence(s.exchange, contractId, s.base, '').underlying !== null;
+}
+
 /** Cached full rule list mapped to SymbolInfo, filtered to live FUTURE perps
- * (minus the excluded USDC twins, unless `fundingTwins` keeps those the funding
- * page trades) on the bases `acceptsBase` allows. */
+ * (minus the excluded USDC twins `keepTwin` does not take back) on the bases `acceptsBase` allows. */
 export async function livePerps(
   deps: AppDeps,
   fresh: boolean,
   acceptsBase: (base: string) => boolean = isSupportedCoin,
-  fundingTwins = false,
+  keepTwin: (s: SymbolInfo) => boolean = () => false,
 ): Promise<{ list: SymbolInfo[]; stale: boolean }> {
   const { value, stale } = await deps.cache.get(
     'rules:all',
@@ -69,7 +74,7 @@ export async function livePerps(
   const list = value
     .filter((r) => r.businessType === 'FUTURE' && r.state === 'live' && Number(r.delistTime ?? '0') === 0)
     .map(toInfo)
-    .filter((s) => !isQuoteTwin(s.exchange, s.quote) || (fundingTwins && nativeFundingId(s.exchange, s.base, s.quote) !== null))
+    .filter((s) => !isQuoteTwin(s.exchange, s.quote) || keepTwin(s))
     .filter((s) => acceptsBase(s.base));
   return { list, stale };
 }
@@ -115,7 +120,7 @@ export function symbolsRoutes(deps: AppDeps) {
       const fresh = (req.query as { fresh?: string }).fresh === '1';
       // Funding opens trade FUNDING_ASSETS too, and their form reads each leg's max leverage here,
       // including on the Binance USDC perps the funding page lists (never in the /symbols pickers).
-      const { list, stale } = await livePerps(deps, fresh, isFundingOpenCoin, true);
+      const { list, stale } = await livePerps(deps, fresh, isFundingOpenCoin, isReviewedFundingTwin);
       const info = list.find((s) => s.symbol === symbol);
       if (!info) throw new CoreError(`${symbol} is not on CrossEx`, 'symbol-invalid');
       const limit = await positionLimitFor(deps, symbol, fresh).catch((err: unknown) => {

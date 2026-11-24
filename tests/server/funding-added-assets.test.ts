@@ -5,7 +5,7 @@ import { flat, historyLeg, live, publish } from '../helpers/funding-ranking-fixt
 let w: BoardWorld;
 afterEach(async () => { await w?.app.close(); });
 
-const assets = ['BTC', 'ETH', 'SOL', 'XRP', 'DOGE'];
+const assets = ['BTC', 'ETH', 'SOL', 'XRP', 'DOGE', 'HYPE'];
 const listings = assets.flatMap((asset) => ['BINANCE', 'BYBIT'].map((venue) => ({
   ...live(venue, `${asset}USDT`, asset), symbol: `${venue}_FUTURE_${asset}_USDT`,
 })));
@@ -17,9 +17,9 @@ it('filters and pages the added assets without reading venues, retaining UNKNOWN
   w = await boardWorld({ listings, history: history() });
   const calls = [...w.sourceCalls];
   const all = await w.get();
-  expect(all.body.data.options.underlyings).toEqual(['BTC', 'DOGE', 'ETH', 'SOL', 'XRP']);
-  expect(all.body.data.candidateCount).toBe(10);
-  for (const asset of ['SOL', 'XRP', 'DOGE']) {
+  expect(all.body.data.options.underlyings).toEqual(['BTC', 'DOGE', 'ETH', 'HYPE', 'SOL', 'XRP']);
+  expect(all.body.data.candidateCount).toBe(12);
+  for (const asset of ['SOL', 'XRP', 'DOGE', 'HYPE']) {
     const res = await w.get(`?underlying=${asset}&venue=BYBIT`);
     expect(res.status).toBe(200);
     expect(res.body.data.rows).toHaveLength(2);
@@ -46,7 +46,7 @@ it('filters and pages the added assets without reading venues, retaining UNKNOWN
   expect(w.sourceCalls).toEqual(calls);
 });
 
-it.each(['SOL', 'XRP', 'DOGE'])('admits %s as a tradable unit in preview without trading', async (asset) => {
+it.each(['SOL', 'XRP', 'DOGE', 'HYPE'])('admits %s as a tradable unit in preview without trading', async (asset) => {
   w = await boardWorld({ listings, history: history() });
   const res = await w.post('/api/funding/preview', {
     underlying: asset, snapshotId: 'snap-1', windowDays: 30, quantity: '1', makerLeg: 'long',
