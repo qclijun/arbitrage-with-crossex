@@ -23,7 +23,10 @@
 
 合约面值不为 1 的（OKX、Gate、Deribit）和其他币一样，由面值处理，不是乘数别名。
 
-资产页：OKX、Kraken、Bybit（`/en/price/hyperliquid/`）、HL、Lighter 的页面标题都写明 Hyperliquid/HYPE。Binance 返回 202（WAF 质询），Gate 返回 403，这两个 URL 按各自既有的命名规则填写，没有实际打开过。
+资产页：OKX、Kraken、Bybit（`/en/price/hyperliquid/`）、HL、Lighter 的页面标题都写明 Hyperliquid/HYPE。
+
+- Binance：curl 会拿到 202 和 `x-amzn-waf-action: challenge`（AWS WAF 的 JS 质询，和出口 IP 无关）。改用真浏览器（agent-browser，Chromium）打开，标题为「Hyperliquid Price (HYPE/USD) Today」，页面上的合约地址为 `0x0d01...4011ec`。
+- Gate：网页被 Akamai Bot Manager 拦截。直连、7899、7897 三个出口都返回 403，无头 Chromium 也是 Access Denied，SOL 的页面同样被拒，所以是整个站点不放行这台机器，与 HYPE 无关。身份改由官方 API 证明：`GET https://api.gateio.ws/api/v4/spot/currencies/HYPE` 返回 `name: "Hyperliquid"`，链地址为 `HYPE:0x0d01dc56dcaaca66ad901c959b4011ec`，与 Binance 页面上的 HYPE 合约地址一致。`contract-evidence.ts` 里保留 Gate 的价格页 URL，与其他币的写法一致。
 
 ## 价格基准
 
