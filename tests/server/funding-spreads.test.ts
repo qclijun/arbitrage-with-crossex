@@ -43,7 +43,7 @@ describe('GET /api/funding-spreads', () => {
     nock('https://api.hyperliquid.xyz')
       .post('/info', { type: 'metaAndAssetCtxs' })
       .reply(200, [{ universe: [{ name: 'DOGE' }] }, [{ funding: '-0.00001', markPx: '0.2001' }]]);
-    nock('https://www.deribit.com').get('/api/v2/public/ticker').query(true).times(5).reply(503, {});
+    nock('https://www.deribit.com').get('/api/v2/public/get_book_summary_by_currency').query(true).reply(503, {});
     nock('https://www.okx.com').get('/api/v5/public/funding-rate').query({ instId: 'ANY' }).reply(503, {});
     // A 200 that prices nothing is a broken feed, not a venue with no contracts.
     nock('https://futures.kraken.com').get('/derivatives/api/v3/tickers').reply(200, { tickers: [] });

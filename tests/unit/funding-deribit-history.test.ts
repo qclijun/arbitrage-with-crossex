@@ -99,7 +99,7 @@ it.each([
 });
 
 it('puts settled interest_1h in the same 1h unit as parseDeribit current_funding / 8', () => {
-  const [current] = parseDeribit({ result: { instrument_name: 'ETH_USDC-PERPETUAL', current_funding: 8e-7, mark_price: 1800 } });
+  const [current] = parseDeribit({ result: [{ instrument_name: 'ETH_USDC-PERPETUAL', current_funding: 8e-7, mark_price: 1800 }] });
   const ref = { venue: 'DERIBIT', api: DERIBIT_HISTORY_API, contractId: 'ETH_USDC-PERPETUAL' };
   const settled = normalizeOfficialSettlement(ref, { ...row(cutoff, 1e-7), instrument_name: 'ETH_USDC-PERPETUAL' }, 1, 'e')!;
   expect(settled).toMatchObject({ rate: current!.rateText, intervalHours: current!.intervalHours });

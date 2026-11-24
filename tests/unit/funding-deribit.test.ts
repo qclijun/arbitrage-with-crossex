@@ -25,14 +25,17 @@ function mockInstruments() {
     instrument('AVAX', { settlement_currency: 'USDT' }),
   ] });
 }
-// Trimmed from GET /api/v2/public/ticker (2026-11-19): ETH/SOL/XRP sit in the ±0.025% damper.
+// Trimmed from GET /api/v2/public/get_book_summary_by_currency?currency=USDC&kind=future (2026-11-25):
+// ETH/SOL/XRP sit in the ±0.025% damper; dated futures and other perps share the response.
 const RATES: Record<string, unknown> = { BTC: 2.35e-6, ETH: 0.0, SOL: 0.0, XRP: 0.0, DOGE: -7e-6, HYPE: 1e-6 };
+const SUMMARY = '/api/v2/public/get_book_summary_by_currency';
 function mockTickers(rates: Record<string, unknown> = RATES) {
-  for (const c of COINS) {
-    nock(host).get('/api/v2/public/ticker').query({ instrument_name: `${c}_USDC-PERPETUAL` }).reply(200, { jsonrpc: '2.0', result: {
-      instrument_name: `${c}_USDC-PERPETUAL`, state: 'open', mark_price: 62469.12, index_price: 62453.36,
-      funding_8h: 3.61e-6, ...(rates[c] === undefined ? {} : { current_funding: rates[c] }) } });
-  }
+  nock(host).get(SUMMARY).query({ currency: 'USDC', kind: 'future' }).reply(200, { jsonrpc: '2.0', result: [
+    ...COINS.map((c) => ({ instrument_name: `${c}_USDC-PERPETUAL`, mark_price: 62469.12, funding_8h: 3.61e-6,
+      ...(rates[c] === undefined ? {} : { current_funding: rates[c] }) })),
+    { instrument_name: 'BTC_USDC-27NOV26', mark_price: 62500 },
+    { instrument_name: 'ADA_USDC-PERPETUAL', mark_price: 0.4, current_funding: 1e-5 },
+  ] });
 }
 
 it('maps exactly the open USDC linear perpetuals, with reviewed identity for the six assets only', async () => {
@@ -68,13 +71,13 @@ it('reads one hour of continuous funding as an exact eighth of the 8 h rate, kee
     ['ETH_USDC-PERPETUAL', '0', 1, null], ['HYPE_USDC-PERPETUAL', '0.000000125', 1, null], ['SOL_USDC-PERPETUAL', '0', 1, null],
     ['XRP_USDC-PERPETUAL', '0', 1, null],
   ]);
-  expect(parseDeribit({ result: { instrument_name: 'ETH_USDC-PERPETUAL', current_funding: 8e-7 } })[0]?.rateText).toBe('0.0000001');
+  expect(parseDeribit({ result: [{ instrument_name: 'ETH_USDC-PERPETUAL', current_funding: 8e-7 }] })[0]?.rateText).toBe('0.0000001');
 });
 
 it.each([['missing', undefined], ['null', null], ['non-numeric', 'n/a']])('fails the venue on a %s rate instead of reading it as zero', async (_, value) => {
   mockTickers({ ...RATES, SOL: value });
   await expect(FUNDING_FEEDS.DERIBIT!()).rejects.toMatchObject({ details: {
-    endpoint: `${host}/api/v2/public/ticker?instrument_name=SOL_USDC-PERPETUAL`, code: 'INVALID_RESPONSE' } });
+    endpoint: `${host}${SUMMARY}`, code: 'INVALID_RESPONSE' } });
   nock.cleanAll();
   mockTickers({ ...RATES, SOL: value });
   const market = createFundingMarket({ feeds: FUNDING_FEEDS, contracts: async () => [{ venue: 'DERIBIT', contractId: 'SOL_USDC-PERPETUAL',

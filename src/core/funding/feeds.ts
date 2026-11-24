@@ -215,15 +215,16 @@ export function parseLighter(json: unknown): VenueFundingRate[] {
   return out;
 }
 
-/** Deribit ticker: funding accrues continuously and `current_funding` is the instantaneous rate
+/** Deribit USDC book summaries: funding accrues continuously and `current_funding` is the instantaneous rate
  * quoted per 8 h, so one hour accrues exactly an eighth of it — the same hour `interest_1h` settles.
  * https://support.deribit.com/hc/en-us/articles/31424939178397-Funding-Specifications */
 export function parseDeribit(json: unknown): VenueFundingRate[] {
-  const r = (json as { result?: Record<string, unknown> } | null)?.result;
-  const m = typeof r?.instrument_name === 'string' ? /^(.+)_USDC-PERPETUAL$/.exec(r.instrument_name) : null;
-  const text = m ? decimalText(r!.current_funding) : null;
   const out: VenueFundingRate[] = [];
-  if (m && text !== null) push(out, m[1]!, 'USDC', m[0], eighth(text), 1, r!.mark_price, null);
+  for (const r of rows((json as { result?: unknown } | null)?.result)) {
+    const m = typeof r.instrument_name === 'string' ? /^(.+)_USDC-PERPETUAL$/.exec(r.instrument_name) : null;
+    const text = m ? decimalText(r.current_funding) : null;
+    if (m && text !== null) push(out, m[1]!, 'USDC', m[0], eighth(text), 1, r.mark_price, null);
+  }
   return out;
 }
 
@@ -268,15 +269,16 @@ async function binanceFunding(): Promise<VenueFundingRate[]> {
   });
 }
 
-/** One ticker per watched asset: Deribit has no bulk funding read. A missing rate fails the venue, never reads as zero. */
+/** One bulk read: per-asset tickers burst past Deribit's per-IP budget the engine's book reads share,
+ * and one 429 among them failed the venue. A missing rate fails the venue, never reads as zero. */
 async function deribitFunding(): Promise<VenueFundingRate[]> {
-  return Promise.all(FUNDING_ASSETS.map(async (asset) => {
-    const contractId = `${asset}_USDC-PERPETUAL`;
-    const url = `https://www.deribit.com/api/v2/public/ticker?instrument_name=${encodeURIComponent(contractId)}`;
-    const rates = parseDeribit(await getJson(url));
-    if (rates.length !== 1 || rates[0].contractId !== contractId) throw new FundingFeedError(url, { code: 'INVALID_RESPONSE' });
-    return rates[0];
-  }));
+  const url = 'https://www.deribit.com/api/v2/public/get_book_summary_by_currency?currency=USDC&kind=future';
+  const rates = new Map(parseDeribit(await getJson(url)).map((r) => [r.contractId, r]));
+  return FUNDING_ASSETS.map((asset) => {
+    const rate = rates.get(`${asset}_USDC-PERPETUAL`);
+    if (!rate) throw new FundingFeedError(url, { code: 'INVALID_RESPONSE' });
+    return rate;
+  });
 }
 
 async function binanceStyle(host: string, quotes: readonly string[]): Promise<VenueFundingRate[]> {
