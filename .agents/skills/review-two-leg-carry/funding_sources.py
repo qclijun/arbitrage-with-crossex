@@ -1,0 +1,206 @@
+"""Read-only sources the carry review measures with.
+
+Every settlement series and price this review multiplies comes from here:
+Binance's hourly close (one series for both legs, because a cross-venue basis
+is a few bp), and each venue's own settled funding — Lighter's unsigned percent
+per hour with its `direction`, Deribit's additive `interest_1h`, and the rest
+through scripts/funding_venues.py.
+
+Kept apart from collect.py so both stay readable in one pass. Nothing here
+knows about deals, intents or fees: it answers "what did this venue settle,
+and at what price", and raises Gap when it cannot.
+"""
+
+import json
+import os
+import sys
+import urllib.parse
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / 'scripts'))
+
+import funding_venues  # noqa: E402  public settled funding for 7 venues
+
+HOUR_MS = 3_600_000
+DAY_MS = 86_400_000
+
+
+class Gap(Exception):
+    """A leg or source that cannot be measured; reported, never filled with 0."""
+
+
+def read_env_proxy():
+    env = ROOT / '.env'
+    if not env.exists():
+        return None
+    for line in env.read_text().splitlines():
+        name, _, value = line.partition('=')
+        if name.strip() == 'GATE_PROXY' and value.strip():
+            return value.strip()
+    return None
+
+
+PROXY = read_env_proxy()
+OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({'https': PROXY} if PROXY else {}))
+
+
+def get_json(url, body=None):
+    data = None if body is None else json.dumps(body).encode()
+    req = urllib.request.Request(url, data=data,
+                                 headers={'Accept': 'application/json', 'Content-Type': 'application/json'})
+    with OPENER.open(req, timeout=25) as reply:
+        return json.loads(reply.read())
+
+
+def api(path):
+    """Terminal read-only endpoint on 127.0.0.1, never through the proxy."""
+    port = os.environ.get('PORT') or '6688'
+    token = (ROOT / 'api-token').read_text().strip()
+    req = urllib.request.Request(f'http://127.0.0.1:{port}{path}', headers={'x-arb-token': token})
+    with urllib.request.urlopen(req, timeout=20) as reply:
+        body = json.loads(reply.read())
+    if not body.get('ok'):
+        raise Gap(f'GET {path}: {(body.get("error") or {}).get("message")}')
+    return body['data']
+
+
+def utc(ms):
+    return datetime.fromtimestamp(ms / 1000, timezone.utc).strftime('%Y-%m-%d %H:%M')
+
+
+def price_series(coin, since_ms, now_ms):
+    """Hourly close of Binance's <coin>USDT perp, one series for both legs:
+    cross-venue basis is a few bp and cannot move a funding total by a percent."""
+    out, start = {}, since_ms - 4 * HOUR_MS
+    while start < now_ms:
+        rows = get_json(f'https://fapi.binance.com/fapi/v1/klines?symbol={coin}USDT'
+                        f'&interval=1h&startTime={start}&limit=1000')
+        if not rows:
+            break
+        for row in rows:
+            out[int(row[0])] = float(row[4])
+        start = int(rows[-1][0]) + HOUR_MS
+        if len(rows) < 1000:
+            break
+    if not out:
+        raise Gap(f'no price series for {coin}USDT')
+    return out
+
+
+def hour_floor(ts):
+    return ts - (ts % HOUR_MS)
+
+
+def price_at(series, ts):
+    key = hour_floor(ts)
+    for _ in range(4):
+        if key in series:
+            return series[key]
+        key -= HOUR_MS
+    raise Gap(f'no price within 4h of {utc(ts)}')
+
+
+def rates_public(http, venue, coin, since, now):
+    try:
+        rows = funding_venues.history(http, venue, coin, since, now)
+    except Exception as exc:  # noqa: BLE001 - any venue breakage is a coverage gap
+        raise Gap(f'{venue} history: {exc}') from exc
+    if not rows:
+        raise Gap(f'{venue} history: empty for {coin}')
+    return [(int(t), float(r), None) for t, r in rows]
+
+
+_LIGHTER = {}
+
+
+def lighter_rate(raw, direction):
+    """Lighter writes an unsigned percent per hour; `direction: short` means
+    shorts pay, so the signed hourly fraction is negative."""
+    value = float(raw or 0) / 100
+    return -value if direction == 'short' else value
+
+
+def lighter_page(since_ms, end_ms):
+    """Whole-hour (start, end) in milliseconds. Lighter refuses a range that is
+    not on hour boundaries, and caps a page at 30 days."""
+    end = hour_floor(end_ms)
+    return max(hour_floor(since_ms), end - 30 * DAY_MS), end
+
+
+def funding_cash(side, qty, price, rate):
+    """A short leg receives a positive rate; a long leg pays it."""
+    return (1 if side == 'sell' else -1) * qty * price * rate
+
+
+def rates_lighter(coin, since, now):
+    if 'books' not in _LIGHTER:  # one market list per process
+        _LIGHTER['books'] = get_json('https://mainnet.zklighter.elliot.ai/api/v1/orderBooks')
+    market = next((b for b in _LIGHTER['books'].get('order_books') or []
+                   if b.get('symbol') == coin and b.get('market_type') == 'perp'), None)
+    if market is None:
+        raise Gap(f'LIGHTER: no perp market for {coin}')
+    rows, end = {}, hour_floor(now)
+    while end > since:
+        start, end = lighter_page(since, end)
+        query = urllib.parse.urlencode({'market_id': market['market_id'], 'resolution': '1h',
+                                        'start_timestamp': start // 1000,
+                                        'end_timestamp': end // 1000, 'count_back': 0})
+        data = get_json(f'https://mainnet.zklighter.elliot.ai/api/v1/fundings?{query}')
+        if data.get('code') != 200 or data.get('resolution') != '1h':
+            raise Gap(f'LIGHTER fundings: {data.get("message")}')
+        batch = data.get('fundings') or []
+        for row in batch:
+            rows[int(row['timestamp']) * 1000] = lighter_rate(row.get('rate'), row.get('direction'))
+        if not batch:
+            break
+        end = min(int(r['timestamp']) for r in batch) * 1000
+    if not rows:
+        raise Gap('LIGHTER: no funding rows')
+    return [(t, r, None) for t, r in sorted(rows.items()) if t >= since]
+
+
+def rates_deribit(coin, since, now):
+    rows, end = {}, now
+    while end > since:
+        start = max(since, end - 30 * DAY_MS)
+        url = ('https://www.deribit.com/api/v2/public/get_funding_rate_history'
+               f'?instrument_name={coin}_USDC-PERPETUAL&start_timestamp={start}&end_timestamp={end}')
+        data = get_json(url)
+        if data.get('error'):
+            raise Gap(f'DERIBIT: {data["error"].get("message")}')
+        batch = data.get('result') or []
+        for row in batch:
+            rows[int(row['timestamp'])] = (float(row['interest_1h']), float(row.get('index_price') or 0))
+        if not batch:
+            break
+        end = min(int(r['timestamp']) for r in batch) - HOUR_MS
+    if not rows:
+        raise Gap('DERIBIT: no funding rows')
+    return [(t, r, p or None) for t, (r, p) in sorted(rows.items()) if t >= since]
+
+
+def rates(http, venue, coin, since, now):
+    """[(ms, rate, own price or None)]. Any transport/format failure is a Gap."""
+    try:
+        if venue == 'LIGHTER':
+            return rates_lighter(coin, since, now)
+        if venue == 'DERIBIT':
+            return rates_deribit(coin, since, now)
+        return rates_public(http, venue, coin, since, now)
+    except Gap:
+        raise
+    except Exception as exc:  # noqa: BLE001 - 503, maintenance, schema drift
+        raise Gap(f'{venue}: {exc}') from exc
+
+
+def cadence_gap(rows):
+    """Largest gap between settlements as a multiple of the series' own cadence."""
+    times = [t for t, _, _ in rows]
+    if len(times) < 2:
+        return None
+    diffs = [b - a for a, b in zip(times, times[1:])]
+    step = sorted(diffs)[len(diffs) // 2]
+    return max(diffs) / step if step else None

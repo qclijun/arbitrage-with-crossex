@@ -6,7 +6,10 @@ boundaries Lighter refuses to page outside of, and the gap detection that turns
 a missing settlement into a coverage gap instead of a zero. No network, no
 terminal, no account.
 """
+import contextlib
 import importlib.util
+import io
+import json
 from pathlib import Path
 import unittest
 
@@ -122,6 +125,54 @@ class EntrySpreadTest(unittest.TestCase):
     def test_a_part_filled_leg_has_no_spread(self):
         sides = {'A': {'side': 'SELL'}, 'B': {'side': 'BUY'}}
         self.assertIsNone(collect.entry_spread({'A': 100.0, 'B': None}, sides, 4.0))
+
+
+class DealQuantityTest(unittest.TestCase):
+    def test_a_part_filled_deal_counts_only_what_filled(self):
+        # fi-d878dc3e asked for 17,970 and got 1,499; counting the target
+        # inflated its funding, notional and fees by 12x.
+        pair = {'targetQty': '17970'}
+        self.assertEqual(collect.deal_qty(pair, {'aFilled': '1499', 'bFilled': '1499'}), 1499.0)
+
+    def test_a_fully_filled_deal_keeps_its_target(self):
+        pair = {'targetQty': '54830'}
+        self.assertEqual(collect.deal_qty(pair, {'aFilled': '54830', 'bFilled': '54830'}), 54830.0)
+
+    def test_a_deal_without_a_fill_report_falls_back_to_the_target(self):
+        self.assertEqual(collect.deal_qty({'targetQty': '100'}, {}), 100.0)
+
+
+class DealListTest(unittest.TestCase):
+    def setUp(self):
+        self.real_api = collect.api
+
+    def tearDown(self):
+        collect.api = self.real_api
+
+    @staticmethod
+    def deal(coin, asked, filled='10'):
+        return {'pair': {'id': f'fi-{coin}-{asked}', 'purpose': 'funding-two-leg',
+                         'a': {'contract': f'LIGHTER_FUTURE_{coin}_USDC'},
+                         'reportJson': json.dumps({'aFilled': filled, 'bFilled': filled})}}
+
+    def test_old_deals_beyond_the_default_page_are_still_reviewed(self):
+        # The route answers the newest 20 unless asked for more; the 2026-11-25
+        # DOGE review silently dropped 243,730 DOGE because of that default.
+        asked = []
+
+        def api(path):
+            asked.append(path)
+            return [self.deal('DOGE', 'new'), self.deal('DOGE', 'old')]
+
+        collect.api = api
+        self.assertEqual(len(collect.pick('DOGE', None)), 2)
+        self.assertEqual(asked, [f'/api/deals?limit={collect.DEAL_LIST_CAP}'])
+
+    def test_a_full_page_says_so_instead_of_passing_as_complete(self):
+        collect.api = lambda path: [self.deal('DOGE', str(i)) for i in range(collect.DEAL_LIST_CAP)]
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            collect.pick('DOGE', None)
+        self.assertIn('older deals are missing', err.getvalue())
 
 
 class ContractNameTest(unittest.TestCase):
