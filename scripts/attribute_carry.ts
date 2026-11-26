@@ -18,7 +18,7 @@
  * risk report, which prices collateral from Boros market metadata.
  *
  *   npx tsx scripts/attribute_carry.ts
- *   npx tsx scripts/attribute_carry.ts --hours 24,168 --equity 3813
+ *   npx tsx scripts/attribute_carry.ts --hours 24,72,168 --equity 3813
  *   npx tsx scripts/attribute_carry.ts --json
  *
  * Exit codes: 0 = computed; 2 = computed but a window exceeds what a feed
@@ -28,11 +28,14 @@
 import { readFileSync } from 'node:fs';
 import { makeClients } from '../src/core/clients';
 import {
+  PAGE_LIMIT,
   buildWindowReport,
   fetchAccountBook,
   hasCoverageGap,
   type LedgerRow,
+  type TradeFill,
 } from './attribute_carry_core';
+import { buildStrategySplit, type StrategyPosition, type StrategySliceLeg } from './strategy_split';
 
 const argv = process.argv.slice(2);
 const flag = (name: string): string | undefined => {
@@ -40,13 +43,105 @@ const flag = (name: string): string | undefined => {
   return i >= 0 ? argv[i + 1] : undefined;
 };
 const asJson = argv.includes('--json');
-const windows = [...new Set((flag('--hours') ?? '24,72,168')
+const windows = [...new Set((flag('--hours') ?? '24,168')
   .split(',')
   .map((h) => Number(h.trim()))
   .filter((h) => Number.isFinite(h) && h > 0))].sort((a, b) => a - b);
 const equity = Number(flag('--equity'));
 
 const fmt = (n: number, digits = 4) => (n >= 0 ? '+' : '') + n.toFixed(digits);
+
+const kindLabel = { fixed: '固定利差(四腿/三腿)', floating: '浮动利差(两腿)', unknown: '无法归类' } as const;
+
+/** Read the terminal's slice record: `funding-two-leg` is the floating book. */
+async function readSlices(): Promise<{ legs: StrategySliceLeg[] }> {
+  const port = process.env.PORT ?? '6688';
+  const token = readFileSync('api-token', 'utf8').trim();
+  const res = await fetch(`http://127.0.0.1:${port}/api/slices`, { headers: { 'x-arb-token': token } });
+  if (!res.ok) throw new Error(`GET /api/slices → ${res.status}`);
+  const body = (await res.json()) as { data?: { slices?: unknown } };
+  const slices = (body.data?.slices ?? []) as Array<{
+    kind?: string; createdAt?: number; legs?: Array<{ contract?: string; side?: string; unit?: string; qty?: string }>;
+  }>;
+  const legs: StrategySliceLeg[] = [];
+  for (const s of slices) {
+    if (s.kind !== 'funding-two-leg') continue;
+    for (const leg of s.legs ?? []) {
+      const qty = Number(leg.qty);
+      if (leg.unit !== 'base' || !leg.contract || (leg.side !== 'short' && leg.side !== 'long')) continue;
+      if (!Number.isFinite(qty) || qty <= 0) continue;
+      legs.push({ contract: leg.contract, side: leg.side, qty, createdAtSec: Math.floor(Number(s.createdAt) / 1000) });
+    }
+  }
+  return { legs };
+}
+
+/**
+ * Live venue positions with the initial margin each one occupies — the perp
+ * half of a strategy's capital, exactly the figure the position page shows.
+ */
+async function readPositions(c: ReturnType<typeof makeClients>): Promise<StrategyPosition[]> {
+  const body = ((await c.crossEx.listCrossexPositions()).body ?? []) as Array<{
+    positionId?: string; symbol?: string; positionQty?: string; initialMargin?: string;
+  }>;
+  const out: StrategyPosition[] = [];
+  for (const p of body) {
+    const qty = Number(p.positionQty);
+    if (!p.positionId || !p.symbol || !Number.isFinite(qty) || qty === 0) continue;
+    const margin = Math.abs(Number(p.initialMargin));
+    out.push({ positionId: p.positionId, symbol: p.symbol, qty, marginUsd: Number.isFinite(margin) ? margin : 0 });
+  }
+  return out;
+}
+
+/**
+ * Boros initial margin per coin from the position page (`/api/asset-view`), the
+ * only feed that prices a Boros leg's margin. A locked spread's capital is its
+ * perps PLUS this; without it the return would be flattered, so a failure is
+ * reported as a gap and the fixed buckets' annualisation stays empty.
+ */
+async function readBorosMargin(root: string): Promise<Record<string, number>> {
+  const port = process.env.PORT ?? '6688';
+  const token = readFileSync('api-token', 'utf8').trim();
+  const res = await fetch(`http://127.0.0.1:${port}/api/asset-view/${root}`, { headers: { 'x-arb-token': token } });
+  if (!res.ok) throw new Error(`GET /api/asset-view → ${res.status}`);
+  const body = (await res.json()) as { data?: { assets?: Array<{ base?: string; borosOpen?: Array<{ imUsd?: number }> }> } };
+  const out: Record<string, number> = {};
+  for (const asset of body.data?.assets ?? []) {
+    if (!asset.base) continue;
+    const usd = (asset.borosOpen ?? []).reduce((sum, leg) => sum + (Number.isFinite(leg.imUsd) ? Number(leg.imUsd) : 0), 0);
+    if (usd > 0) out[asset.base] = usd;
+  }
+  return out;
+}
+
+/** Trade fills, the only feed naming the CONTRACT a fee was charged on. */
+async function readFills(c: ReturnType<typeof makeClients>, fromMs: number) {
+  const fills: TradeFill[] = [];
+  const notes: string[] = [];
+  let capped = false;
+  for (let page = 1; page <= 50; page += 1) {
+    const body = ((await c.crossEx.listCrossexHistoryTrades({ page, limit: PAGE_LIMIT, from: fromMs })).body ?? []) as Array<{
+      symbol?: string; fee?: string; feeCoin?: string; createTime?: string;
+    }>;
+    for (const f of body) {
+      const sec = Math.floor(Number(f.createTime) / 1000);
+      const fee = Number(f.fee);
+      if (!f.symbol || !Number.isFinite(sec) || !Number.isFinite(fee)) continue;
+      if (f.feeCoin && !['USDT', 'USDC'].includes(f.feeCoin)) {
+        notes.push(`成交手续费以 ${f.feeCoin} 计（未折算）· ${f.symbol}`);
+        continue;
+      }
+      if (sec * 1000 < fromMs) continue;
+      fills.push({ symbol: f.symbol, sec, feeUsd: Math.abs(fee) });
+    }
+    if (body.length < PAGE_LIMIT) break;
+    if (page === 50) capped = true;
+  }
+  if (capped) notes.push('成交记录达到 50 页上限 — 分币手续费不完整');
+  return { fills, notes };
+}
+
 const stamp = (sec: number) =>
   new Date(sec * 1000).toLocaleString('zh-CN', { timeZone: 'Asia/Taipei', hour12: false });
 
@@ -78,6 +173,61 @@ function loadLedger(root: string) {
   return rows;
 }
 
+/** Terminal width: a CJK glyph takes two columns, so padEnd alone misaligns. */
+const widthOf = (text: string) =>
+  [...text].reduce((n, ch) => n + ((ch.codePointAt(0) ?? 0) > 0x2e80 ? 2 : 1), 0);
+const padTo = (text: string, width: number) => text + ' '.repeat(Math.max(0, width - widthOf(text)));
+
+/** Thousands separator for margin, the one figure read at a glance. */
+const money = (n: number) => n.toFixed(0).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+
+interface Cell {
+  netUsd: number | null;
+  marginUsd: number | null;
+  annualizedOnMargin: number | null;
+}
+
+/** `净 / 保证金 / 年化`, the three numbers a construction is judged by. */
+function cellOf(s: Cell | undefined): string {
+  if (!s) return '—';
+  const net = s.netUsd === null ? '未知' : fmt(s.netUsd, 2);
+  const margin = s.marginUsd === null ? '未知' : money(s.marginUsd);
+  const annual = s.annualizedOnMargin === null
+    ? '未知'
+    : `${s.annualizedOnMargin >= 0 ? '+' : ''}${(s.annualizedOnMargin * 100).toFixed(1)}%`;
+  return `${net} / ${margin} / ${annual}`;
+}
+
+/** Sum of a kind's buckets; a null anywhere makes the total null, never a guess. */
+function combine(list: Cell[], hours: number): Cell {
+  const net = list.length === 0 || list.some((s) => s.netUsd === null)
+    ? null
+    : list.reduce((a, s) => a + (s.netUsd as number), 0);
+  const margin = list.length === 0 || list.some((s) => s.marginUsd === null)
+    ? null
+    : list.reduce((a, s) => a + (s.marginUsd as number), 0);
+  const annualizedOnMargin = net !== null && margin !== null && margin > 0
+    ? (net * (365 * 24)) / hours / margin
+    : null;
+  return { netUsd: net, marginUsd: margin, annualizedOnMargin };
+}
+
+/** One row per coin, fixed and floating side by side, then the two totals. */
+function printCoinTable(w: ReturnType<typeof buildWindowReport>) {
+  const buckets = w.byStrategy ?? [];
+  const pick = (base: string, kind: string) => buckets.find((s) => s.base === base && s.kind === kind);
+  const bases = [...new Set(buckets.filter((s) => s.kind !== 'unknown').map((s) => s.base))];
+  const fixed = buckets.filter((s) => s.kind === 'fixed');
+  const floating = buckets.filter((s) => s.kind === 'floating');
+  console.log(`  ${padTo('币种', 6)}${padTo('固定利差 净/保证金/年化', 30)}浮动利差 净/保证金/年化`);
+  for (const base of bases) {
+    console.log(`  ${padTo(base, 6)}${padTo(cellOf(pick(base, 'fixed')), 30)}${cellOf(pick(base, 'floating'))}`);
+  }
+  const unplaced = buckets.filter((s) => s.kind === 'unknown');
+  if (unplaced.length > 0) console.log(`  ${padTo('未归类', 6)}${cellOf(combine(unplaced, w.hours))}`);
+  console.log(`  ${padTo('小计', 6)}${padTo(cellOf(combine(fixed, w.hours)), 30)}${cellOf(combine(floating, w.hours))}`);
+}
+
 async function main() {
   if (windows.length === 0) throw new Error('--hours needs at least one positive number');
   const maxHours = windows[windows.length - 1];
@@ -93,6 +243,45 @@ async function main() {
     spotPrices(c),
     Promise.resolve(loadLedger(root)),
   ]);
+
+  /* Per coin × construction. Every piece is optional and self-reporting: a
+     failed slice or fill read degrades the split, never the totals. */
+  const splitNotes: string[] = [];
+  let split = null as ReturnType<typeof buildStrategySplit> | null;
+  let fills: TradeFill[] | null = null;
+  let splitGap: string | null = null;
+  try {
+    const [positions, slices, borosMargin] = await Promise.all([
+      readPositions(c),
+      readSlices(),
+      readBorosMargin(root).catch((err) => {
+        splitNotes.push(`Boros 保证金读不到（${(err as Error).message}）— 固定利差的保证金与年化留空`);
+        return null;
+      }),
+    ]);
+    // A Boros leg settles hourly, so a coin that settled inside the longest
+    // window still holds one; its residual perp quantity is that hedge.
+    const borosCoins = new Set<string>();
+    for (const r of ledger) {
+      if (Number(r.timeSec) <= nowSec - maxHours * 3600) continue;
+      const tokenId = /^0x[0-9a-f]{40}[0-9a-f]{4}([0-9a-f]{2})[0-9a-f]{6}$/.exec(String(r.marketAcc ?? '').toLowerCase())?.[1];
+      const base = tokenId === '02' ? 'ETH' : tokenId === '01' ? 'BTC' : null;
+      if (base) borosCoins.add(base);
+    }
+    split = buildStrategySplit({ positions, slices: slices.legs, borosCoins, borosMargin });
+  } catch (err) {
+    splitGap = `策略分类不可用（${(err as Error).message}）— 下方按币种×策略的数字缺失`;
+  }
+  if (split) {
+    try {
+      const read = await readFills(c, maxFromMs);
+      fills = read.fills;
+      splitNotes.push(...read.notes);
+    } catch (err) {
+      splitNotes.push(`成交记录读不到（${(err as Error).message}）— 分币手续费显示为未知`);
+    }
+  }
+
   const report = windows.map((hours) => buildWindowReport({
     hours,
     nowSec,
@@ -100,33 +289,35 @@ async function main() {
     ledger,
     prices,
     equityUsd: equity,
+    split,
+    fills,
+    splitGap,
   }));
   const partial = hasCoverageGap(report, book.truncated);
 
   if (asJson) {
-    console.log(JSON.stringify({ observedAt: nowSec, prices, equityUsd: Number.isFinite(equity) ? equity : null, truncated: book.truncated, partial, windows: report }, null, 2));
+    console.log(JSON.stringify({ observedAt: nowSec, prices, equityUsd: Number.isFinite(equity) ? equity : null, truncated: book.truncated, partial, splitNotes, windows: report }, null, 2));
   } else {
     console.log(`资金费 vs Boros 结算归因  快照 ${stamp(nowSec)}（台北）`);
     console.log(`价格：ETH ${prices.ETH} / BTC ${prices.BTC}（Gate 现货最新价）· USDT/USDC 按 1:1`);
+    for (const note of splitNotes) console.log(`⚠ ${note}`);
     for (const w of report) {
-      console.log(`\n【${w.hours}h】${stamp(w.fromSec)} → ${stamp(w.toSec)}`);
-      for (const f of w.funding.byVenue) console.log(`  ${f.venue.padEnd(12)} 资金费 ${fmt(f.usd)} USD`);
-      console.log(`  ${''.padEnd(12)} 小计   ${fmt(w.funding.usd)} USD`);
-      for (const p of w.boros.pools) {
-        console.log(`  ${p.pool.padEnd(12)} 结算   ${fmt(p.usd)} USD  (${p.native.toPrecision(6)} 原生币, ${p.events} 次)`);
-      }
-      console.log(`  ${''.padEnd(12)} 小计   ${fmt(w.boros.usd)} USD`);
-      console.log(`  ── 毛净收益（资金费+结算）      ${fmt(w.netExclFeesUsd)} USD`);
-      console.log(`  ── 交易手续费                  ${fmt(w.tradingFee.usd)} USD`);
-      console.log(`  ── 借款利息                    ${fmt(w.interest.usd)} USD`);
-      console.log(`  ══ 扣除费用后                  ${fmt(w.netInclFeesUsd)} USD  （日均 ${fmt(w.perDayUsd)}）`);
-      if (w.annualizedOnEquity !== null) console.log(`     折权益年化 ${(w.annualizedOnEquity * 100).toFixed(1)}%（权益 ${equity}）`);
-      if (w.excludedTransfers > 0) console.log(`     已排除 ${w.excludedTransfers} 笔划转（本金移动，不计收益）`);
+      console.log(`\n【${w.hours === 168 ? '7d' : `${w.hours}h`}】${stamp(w.fromSec)} → ${stamp(w.toSec)}`);
+      if (w.byStrategy) printCoinTable(w);
+      const venues = w.funding.byVenue.map((f) => `${f.venue} ${fmt(f.usd, 2)}`).join(' / ');
+      const boros = w.boros.pools.map((p) => `${p.pool.replace(' cross', '')} ${fmt(p.usd, 2)}`).join(' / ');
+      console.log(`  资金费 ${fmt(w.funding.usd)} USD（${venues || '无'}）· Boros ${fmt(w.boros.usd)} USD（${boros || '无'}）`);
+      const equityApr = w.annualizedOnEquity === null ? '' : ` · 折权益年化 ${(w.annualizedOnEquity * 100).toFixed(1)}%`;
+      console.log(`  ══ 毛净 ${fmt(w.netExclFeesUsd)} · 费用 ${fmt(w.tradingFee.usd)} · 利息 ${fmt(w.interest.usd)}`
+        + ` → 净 ${fmt(w.netInclFeesUsd)}（日均 ${fmt(w.perDayUsd)}）${equityApr}`);
+      if (w.excludedTransfers > 0) console.log(`     已排除 ${w.excludedTransfers} 笔划转（本金移动）`);
       if (w.unsupportedCoins.length > 0) console.log(`     ⚠ 未折算币种：${w.unsupportedCoins.join(', ')}（已跳过，合计偏低）`);
       for (const p of w.boros.pools.filter((x) => x.unknownPrice)) {
         console.log(`     ⚠ ${p.pool} 无可用价：${p.native.toPrecision(6)} 原生币未折算成 USD`);
       }
       if (w.boros.partial) console.log(`     ⚠ Boros 账本覆盖不足：最早记录 ${w.boros.firstEventSec ? stamp(w.boros.firstEventSec) : '缺失'}，本窗口结算可能不完整`);
+      for (const note of w.strategyProblems) console.log(`     ⚠ ${note}`);
+      if (w.strategyGap) console.log(`     ⚠ ${w.strategyGap}`);
     }
     console.log(`\n结论：读数为已实现收付，不含未结算浮盈亏；单窗口样本不足以外推年化。${partial ? ' 存在覆盖缺口，见上方 ⚠。' : ''}`);
   }
