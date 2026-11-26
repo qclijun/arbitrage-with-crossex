@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { rollGroups, watchPreview, nextWatchProbe, watchRequest, type RollGroup, type RollMarket, type WatchSimulation } from '../../src/core/rolloverWatch';
+import { rollGroups, floatingCarryApr, watchPreview, nextWatchProbe, watchRequest, type RollGroup, type RollMarket, type WatchSimulation } from '../../src/core/rolloverWatch';
 import type { RiskBorosPosition } from '../../src/core/risk';
 
 const now = 1792280000, OLD = 1793318400, NEW = 1795737600, LATER = NEW + 28 * 86400;
@@ -91,5 +91,14 @@ describe('watchPreview policy', () => {
     expect(nextWatchProbe(2, 1, 2500)).toBe(.5);
     expect(nextWatchProbe(.001, null, 2500)).toBeNull();
     expect(nextWatchProbe(1, null, null)).toBeNull();
+  });
+});
+
+describe('floatingCarryApr', () => {
+  it('receives on SHORT legs, pays on LONG legs, and stays unknown on a missing rate', () => {
+    const rates: Record<number, number> = { 213: .0933, 209: .0892, 233: .0359 };
+    expect(floatingCarryApr(pair, id => rates[id])).toBeCloseTo(-.0041);
+    expect(floatingCarryApr({ legs: [{ marketId: 233, targetId: 243, side: 'SHORT' }] }, id => rates[id])).toBeCloseTo(.0359);
+    expect(floatingCarryApr(pair, () => null)).toBeNull();
   });
 });

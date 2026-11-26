@@ -1,6 +1,6 @@
 ---
 name: check-risk
-description: 只读检查 arbitrage-with-crossex 项目的当前持仓风险与近期已实现盈亏；用于保证金、对冲、监控状态，以及资金费、Boros 结算、手续费和利息归因。
+description: 只读检查 arbitrage-with-crossex 项目的当前持仓风险与近期已实现盈亏；用于保证金、对冲、监控状态，资金费、Boros 结算、手续费和利息归因；以及到期仓位展期、转浮动或平仓的比较。
 ---
 
 # 持仓风险检查
@@ -47,6 +47,10 @@ python3 scripts/risk_report.py --json
 脚本退出码：0 为当前判定正常；2 为存在风险、UNKNOWN 或覆盖缺口，仍须读取输出；1 为查询或配置失败，不能据此判断持仓安全。失败时不使用旧报告冒充当前快照。JSON 已去除账户/钱包身份与原始 collection；不要额外打印 API token、配置凭据或完整响应。
 
 按实际触发的阈值解释结果，不把初始保证金预警线当作交易所强平线。避免仅凭单腿浮亏或杠杆倍数判定整个对冲组合的风险。
+
+## 到期决策（问“展期、转浮动还是平仓”时）
+
+先读 [到期决策](references/rollover-decision.md)，按其中步骤用 `yarn -s roll:candidates` 逐批比较，不用固定回退费率或单个浮动快照下结论。
 
 ## 追因（用户问“为什么报这个”时）
 

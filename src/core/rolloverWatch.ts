@@ -128,3 +128,10 @@ export function nextWatchProbe(upper: number, previous: number | null, price: nu
   const size = Math.floor((previous === null ? upper : previous / 2) * grid) / grid;
   return size > 0 && size * price >= MIN_ORDER_VALUE_USD ? size : null;
 }
+
+/** What the hedge perps earn if the batch is NOT re-locked: each Boros SHORT leg
+ * sits on a short perp (receives that funding), each LONG on a long perp (pays). */
+export function floatingCarryApr(group: Pick<RollGroup, 'legs'>, floatingApr: (marketId: number) => number | null | undefined) {
+  const rates = group.legs.map(l => floatingApr(l.marketId));
+  return rates.every(watchFinite) ? group.legs.reduce((sum, l, i) => sum + (l.side === 'SHORT' ? 1 : -1) * (rates[i] as number), 0) : null;
+}
