@@ -71,7 +71,7 @@ describe('rendered Risk / shared API evidence', () => {
   it('distinguishes a blocked full roll from an available A′ batch and displays remaining progress', async () => {
     const now = Date.now() / 1000;
     const values: Record<string, unknown> = { 'rollover.full_batch_ready': false, 'rollover.atomic_batch_ready': true,
-      'rollover.batch_size_eth': 1.5, 'rollover.remaining_eth': 2.9888313, 'rollover.rolled_eth': 1,
+      'rollover.batch_size_usd': 3750, 'rollover.remaining_usd': 14944.16, 'rollover.rolled_usd': 2500,
       'rollover.roll_path': 'A_PRIME', 'rollover.execution_admission': 'UNKNOWN', 'rollover.atomic_margin_need_usd': 40,
       'rollover.atomic_available_after_usd': 200, 'rollover.atomic_margin_shortfall_usd': 0 };
     for (const [id, value] of Object.entries(values)) external[id] = { value, unit: contracts[id].unit,
@@ -80,8 +80,8 @@ describe('rendered Risk / shared API evidence', () => {
     await waitFor(() => expect(check('rollover.incremental_margin_usd').querySelector('summary')).toHaveTextContent('WARNING'));
     const panel = check('rollover.incremental_margin_usd');
     expect(panel).toHaveTextContent('A_PRIME');
-    expect(panel).toHaveTextContent('1.500000 ETH');
-    expect(panel).toHaveTextContent('2.988831 ETH');
+    expect(panel).toHaveTextContent(/3,?750(\.0+)? USD/);
+    expect(panel).toHaveTextContent(/14,?944\.16\d* USD/);
     expect(panel).toHaveTextContent('Complete applicable evidence');
     expect(panel).toHaveTextContent('全量失败但小批预检通过时保留A′候选');
   });

@@ -8,11 +8,12 @@ import { TtlCache } from '../../src/server/cache';
 import { credentialIdentity } from '../../src/server/readScope';
 import { riskEvidenceRoutes, producerConfigId } from '../../src/server/routes/riskEvidence';
 import { riskReportRoutes } from '../../src/server/routes/riskReport';
-import { rolloverEvidence, WATCH_ADDRESS } from '../../src/server/rolloverEvidence';
+import { rolloverEvidence } from '../../src/server/rolloverEvidence';
 import { MIN_ORDER_VALUE_USD, type RiskScope } from '../../src/core/risk';
 
 const NOW_SEC = 1792280000;
 const SIZE = 3.9888313;
+const WATCH_ADDRESS = '0x' + 'c'.repeat(40);
 const HEADERS = { host: 'localhost:6688', 'x-arb-token': 'synthetic-token' };
 
 let app: FastifyInstance | undefined;
@@ -125,6 +126,10 @@ function buildFixture(opts: { dust?: boolean; observedAgeMs?: number; positionsC
       },
     }, { credentialId: opts.assetMetaCred ?? credId } as unknown as { observedAt?: number });
   });
+  const market = (marketId: number, venue: string, maturity: number) =>
+    ({ marketId, venue, base: 'ETH', tokenId: 2, collateral: 'ETH', maturity, closeOnly: false, paused: false, spreadVenues: null });
+  server.get('/api/boros/pair/context', async (_req, reply) => reply.ok({ spreadMarkets: [], markets: [
+    market(198, 'OKX', 1793318400), market(196, 'Hyperliquid', 1793318400), market(213, 'OKX', 1795737600), market(209, 'Hyperliquid', 1795737600)] }));
   server.post('/api/boros/roll/simulate', async (_req, reply) => {
     simulateCalls++;
     return reply.ok(sim);
@@ -172,7 +177,7 @@ describe('risk report supplement reuses report asset snapshot', () => {
     const check = report.checks.find((c: any) => c.id === 'rollover.incremental_margin_usd');
     expect(check.status).toBe('OK');
     expect(check.metrics['rollover.atomic_batch_ready']).toMatchObject({ value: null, applicability: 'NA', complete: true });
-    expect(check.metrics['rollover.roll_path'].value).toBe('UNKNOWN');
+    expect(check.metrics['rollover.roll_path'].value).toBe('DONE');
   });
 
   it('keeps UNKNOWN when the shared snapshot exceeds 120s age or has incomplete positions', async () => {

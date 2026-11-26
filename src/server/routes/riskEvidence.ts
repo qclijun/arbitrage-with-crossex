@@ -97,7 +97,10 @@ export function riskEvidenceRoutes(deps: AppDeps) {
       const sharedAsset = typeof snapshotHeader === 'string' && snapshotHeader
         ? consumeSharedAssetSnapshot(deps, snapshotHeader)
         : undefined;
-      const rollover = sharedAsset
+      // Roll previews run against this process; a request arriving on another
+      // terminal's host/port is not the configured terminal's evidence.
+      const rollover = !sameRiskTerminal(config.terminal_url, `http://${req.headers.host}`) ? { value: {} }
+        : sharedAsset
         ? { value: await rolloverEvidence(app, deps, scope, evidenceHeaders, sharedAsset) }
         : await deps.cache.get(`risk:rollover:${scope.credentialId}:${address}:${accountId}`, 30_000,
             () => rolloverEvidence(app, deps, scope, evidenceHeaders));

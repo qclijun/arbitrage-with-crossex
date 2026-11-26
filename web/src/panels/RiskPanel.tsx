@@ -15,7 +15,7 @@ const featured = ['gate.equity_usd', 'gate.upnl_usd', 'gate.loss_equity_ratio', 
   'boros.mtm_loss_equity_ratio', 'hedge.perp_net_eth', 'hedge.perp_net_btc', 'hedge.residual_equity_ratio',
   'hedge.funding_gap_ratio', 'hedge.funding_gap_usd', 'boros.settlement_net_24h_usd', 'boros.buffer_runway_days', 'rollover.days_to_maturity',
   'rollover.next_net_apr', 'rollover.depth_coverage_ratio', 'rollover.full_batch_ready', 'rollover.atomic_batch_ready',
-  'rollover.roll_path', 'rollover.execution_admission', 'rollover.batch_size_eth', 'rollover.remaining_eth', 'rollover.rolled_eth', 'rollover.atomic_available_after_usd'];
+  'rollover.roll_path', 'rollover.execution_admission', 'rollover.batch_size_usd', 'rollover.remaining_usd', 'rollover.rolled_usd', 'rollover.atomic_available_after_usd'];
 const dots: Record<RiskStatus, string> = { CRITICAL: 'bg-guava', WARNING: 'bg-warning', UNKNOWN: 'bg-ink-400', OK: 'bg-grass', PAUSED: 'bg-ink-600' };
 const ops: Record<string, string> = { lt: '<', gt: '>', eq: '=', ne: '≠' };
 const keyFigures: [string, string][] = [['gate.upnl_usd', 'Gate unrealised PnL'], ['hedge.residual_equity_ratio', 'Hedge residual / equity']];
