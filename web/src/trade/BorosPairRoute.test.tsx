@@ -345,4 +345,32 @@ describe('BorosPairTicket — Spread or two single markets', () => {
     await waitFor(() => expect(lastLegs(bodies)).toEqual([[GATE, 'long'], [HL, 'short']]));
     expect(within(routeGroup()!).getByRole('radio', { name: '2 single markets' })).toBeChecked();
   });
+
+  it('moving from chosen singles to a spread-only date drops the singles choice and only states the spread', async () => {
+    const bodies: Body[] = [];
+    const LATER = MATURITY + 64 * 86_400;
+    server.use(
+      ...handlers({
+        markets: [...singles(), row({ marketId: 219, name: 'Hyperliquid ETH 29 Jan 2027', venue: 'Hyperliquid', maturity: LATER })],
+        spreadMarkets: [spread(), spread({ marketId: 299, name: 'ETH Spread HL-GATE 29 Jan 2027', maturity: LATER })],
+        onSimulate: (b) => bodies.push(b),
+      }),
+    );
+    const user = userEvent.setup();
+    await pickHlGate(user);
+    await waitFor(() => expect(routeGroup()).toBeInTheDocument());
+    await user.click(within(routeGroup()!).getByRole('radio', { name: '2 single markets' }));
+    await waitFor(() => expect(lastLegs(bodies)).toEqual([[GATE, 'long'], [HL, 'short']]));
+
+    const chips = () => within(screen.getByRole('group', { name: 'Maturity' })).getAllByRole('button');
+    await user.click(chips()[1]);
+    await waitFor(() => expect(lastLegs(bodies)).toEqual([[299, 'short']]));
+    expect(chips()[1]).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('ETH Spread HL-GATE')).toBeInTheDocument();
+    expect(routeGroup()).not.toBeInTheDocument();
+
+    await user.click(chips()[0]);
+    await waitFor(() => expect(lastLegs(bodies)).toEqual([[SPREAD, 'short']]));
+    await waitFor(() => expect(routeGroup()).toBeInTheDocument());
+  });
 });
