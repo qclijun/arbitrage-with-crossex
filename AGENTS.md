@@ -35,7 +35,7 @@ Why: in 1.7.5 a held Boros single that covered only part of a perp unit turned t
 - Before changing risk evaluation, the Risk page, or `risk_monitor`: read [risk monitor contracts](docs/RISK-MONITOR-CONTRACTS.md).
 - When locating modules or changing engine, venue clients, API security, credentials, installers, or UI boundaries: read [architecture](docs/agents/architecture.md).
 - Before development setup, selecting tests, or preparing commits/PRs: read [development](docs/agents/development.md).
-- Before preparing or publishing a release: read [release workflow](docs/agents/release.md).
+- Before preparing a release or merging `main` into `dev`: read [release workflow](docs/agents/release.md).
 - 创建、读取或更新工单与规格：[issue tracker](docs/agents/issue-tracker.md)。
 - 分诊工单：[triage labels](docs/agents/triage-labels.md)。
 - 探索领域术语或架构决策：[domain docs](docs/agents/domain.md)。

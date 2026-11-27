@@ -34,3 +34,17 @@ next bundle a clean diff on top of `main`.
 There is no changeset tool, and the repo does not need one. The bundle is
 what `dev` has on top of `main` (`git diff main dev`, since `dev` is reset to
 `main` after every release). `version.json` highlights stay hand-written.
+
+### Merging `main` into a diverged `dev`
+
+When `dev` carries unreleased work ahead of `main` and cannot be reset, merge
+`main` into `dev` instead (`git merge main`):
+
+- Scope the merge before reading diffs: use `git merge-tree --write-tree dev main`
+  and `git log --stat dev..main`, then inspect full diffs only for conflicting
+  or semantically overlapping files.
+- `main` has no token-budget guard, so a merged release may push existing
+  baseline files past tolerance. Record only those `main`-grown paths as debt
+  in `.token-budget-baseline.json` with `--update-baseline --allow-growth`
+  (see [file size budget](development.md#file-size-budget)) and explain why in
+  the merge commit message rather than splitting files inside a merge.
