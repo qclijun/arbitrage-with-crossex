@@ -1,8 +1,8 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import type { ActionInput, DealOrder, DealProgress } from '../api/types';
-import { baseHandlers, makeDealView, makeFourLegDealView, previewFor } from '../test/fixtures';
+import { baseHandlers, echoPreviewHandler, makeDealView, makeFourLegDealView, previewFor } from '../test/fixtures';
 import { env, server } from '../test/server';
 import { renderWithClient } from '../test/utils';
 import { DealModal } from './DealModal';
@@ -43,6 +43,10 @@ function renderModal(view = makeDealView()) {
     </TradeFlowProvider>,
   );
 }
+
+beforeEach(() => {
+  server.use(echoPreviewHandler());
+});
 
 describe('DealModal', () => {
   it('OPENING: shows the mode strip and the maker controls', async () => {

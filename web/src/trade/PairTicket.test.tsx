@@ -725,6 +725,9 @@ describe('PairTicket prefill — stale symbol-rules cache', () => {
 });
 
 describe('notional validation', () => {
+  beforeEach(() => {
+    server.use(http.get('/api/symbols', () => HttpResponse.json(env([]))));
+  });
   // Reported live: someone pasted a spreadsheet-formatted "7,668.31" and the
   // ticket went silently dead — Number() gives NaN, so the actions were nulled
   // and Execute just never armed, with nothing on screen saying why.

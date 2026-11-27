@@ -194,6 +194,7 @@ describe('the card, by the grouping DoD', () => {
   });
 
   it('ED-6648 shared long closes once', async () => {
+    previewSpy();
     const user = userEvent.setup();
     renderCard(groupOf(['G L 2', 'H S 1', 'LI S 1', 'G LONG 2 N', 'H SHORT 1 N', 'LI SHORT 1 N']));
     await showPairs(user);

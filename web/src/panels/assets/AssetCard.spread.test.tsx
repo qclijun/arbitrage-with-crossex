@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { delay, http, HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AssetBorosHistory, AssetBorosOpen, AssetGroup, AssetPerpOpen } from '../../api/types';
-import { server } from '../../test/server';
+import { env, server } from '../../test/server';
 import { renderWithClient } from '../../test/utils';
 import { useTradeFlowOptional } from '../../trade/TradeFlow';
 import { STRATEGY_STORAGE_KEY } from '../HomeControls';
@@ -132,6 +132,17 @@ beforeEach(() => {
   localStorage.setItem(STRATEGY_STORAGE_KEY, JSON.stringify({ address: ADDRESS }));
   server.use(
     http.get('/api/positions', () => HttpResponse.json({ positions: [] })),
+    http.post('/api/boros/pair/simulate', () =>
+      HttpResponse.json(
+        env({
+          simulation: { legs: [], collateralPriceUsd: PX },
+          gate: { blockers: [], warnings: [], requiresAcknowledgement: false, opposingLegs: [] },
+          eligibility: { eligible: true, code: null, reason: null },
+          simulatedAtMs: Date.now(),
+          gasBalanceUsd: null,
+        }),
+      ),
+    ),
     http.get('/api/boros/pair/context', () =>
       HttpResponse.json({
         ok: true,

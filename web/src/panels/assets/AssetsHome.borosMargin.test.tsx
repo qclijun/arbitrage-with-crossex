@@ -74,6 +74,7 @@ const view = (borosMargin?: AssetBorosMargin[]): AssetViewResponse => ({
 function serve(response: AssetViewResponse, borosMargin: AssetBorosMargin[] = response.borosMargin ?? []) {
   localStorage.setItem(STRATEGY_STORAGE_KEY, JSON.stringify({ address: ROOT, walletUpgraded: true }));
   server.use(
+    http.get('/api/credentials', () => HttpResponse.json(env({ configured: true, keyMasked: 'gk_****abcd' }))),
     http.get('/api/boros/agent', () =>
       HttpResponse.json(env(agentStatus({ configured: true, root: ROOT, rootMasked: '0x1111…1111' }))),
     ),

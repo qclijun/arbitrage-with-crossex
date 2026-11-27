@@ -632,7 +632,22 @@ describe('CloseBorosForm — a slice of a shared leg', () => {
     );
 
   it.each([0.02, 2, 40, 400, 2_400])('S-CLOSE-08 the kept part of a part-excluded leg is never flat (%s ETH)', async (kept) => {
-    server.use(versionHandler(), agentReady(), heldOnChain(kept * 2.5));
+    server.use(
+      versionHandler(),
+      agentReady(),
+      heldOnChain(kept * 2.5),
+      http.post('/api/boros/pair/simulate', () =>
+        HttpResponse.json(
+          env({
+            simulation: { legs: [], collateralPriceUsd: 2_460 },
+            gate: { blockers: [], warnings: [], requiresAcknowledgement: false, opposingLegs: [] },
+            eligibility: { eligible: true, code: null, reason: null },
+            simulatedAtMs: Date.now(),
+            gasBalanceUsd: null,
+          }),
+        ),
+      ),
+    );
     renderWithClient(<CloseBorosForm legs={[{ ...leg(), notionalToken: kept, share: 1 }]} />);
     expect(await screen.findByText(/the rest of the shared position stays open/)).toBeInTheDocument();
     expect(screen.queryByText(/flat after/)).not.toBeInTheDocument();

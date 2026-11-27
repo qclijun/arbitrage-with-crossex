@@ -2,7 +2,10 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   test: {
-    reporters: process.stdout.isTTY && process.env.TERM !== 'dumb' && !process.env.CI ? ['default'] : ['dot'],
+    reporters:
+      process.stdout.isTTY && process.env.TERM !== 'dumb' && !process.env.CI
+        ? ['default']
+        : [['dot', { isTTY: false }]],
     projects: [
       {
         test: {

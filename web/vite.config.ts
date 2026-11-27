@@ -53,7 +53,10 @@ export default defineConfig(() => ({
     },
   },
   test: {
-    reporters: process.stdout.isTTY && process.env.TERM !== 'dumb' && !process.env.CI ? ['default'] : ['dot'],
+    reporters:
+      process.stdout.isTTY && process.env.TERM !== 'dumb' && !process.env.CI
+        ? ['default']
+        : [['dot', { isTTY: false }]],
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
     css: false,
