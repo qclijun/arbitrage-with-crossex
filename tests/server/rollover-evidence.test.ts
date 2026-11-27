@@ -188,6 +188,17 @@ describe('position-derived read-only roll evidence', () => {
     expect(atomic(m).status).toBe('OK');
     expect(evaluateRisk(scope, m, now).checks.find(c => c.id === 'rollover.next_net_apr')?.status).toBe('OK');
   });
+  it('treats already-matured positions as done instead of previewing or demanding a roll batch', async () => {
+    const f = fixture();
+    for (const p of f.asset.risk.positions) p.maturity = now - 1;
+    const m = await f.read();
+    expect(f.calls.filter(c => c.method === 'POST')).toHaveLength(0);
+    expect(m['rollover.roll_path'].value).toBe('DONE');
+    expect(m['rollover.remaining_usd'].value).toBe(0);
+    expect(m['rollover.roll_path'].details).toContainEqual(expect.objectContaining({ value: 'Only matured Boros legs remain; no live legs to roll' }));
+    expect(m['rollover.atomic_batch_ready']).toMatchObject({ value: null, applicability: 'NA', complete: true });
+    expect(atomic(m).status).toBe('OK');
+  });
   it('skips previews while the nearest maturity is outside the 14-day window', async () => {
     const f = fixture();
     vi.spyOn(Date, 'now').mockReturnValue((OLD - 15 * 86400) * 1000);

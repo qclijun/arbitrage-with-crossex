@@ -138,6 +138,8 @@ USD valuation uses the existing highest verified perpetual mark for the base; a 
 
 These are management defaults, not venue liquidation thresholds or calibrated loss guarantees. The $10 floor denotes funding principal, not a current loss, fee quote or stress-loss estimate. No orders, transfers, execution sizing or notification scheduling are changed.
 
+In account mode, `rollover.days_to_maturity` tracks live (`maturity > now`) material Boros legs, and `hedge.maturity_match` clears matured legs once their perps are verified covered, closed, or in fresh `funding-two-leg` slices (`CRITICAL` on mismatch; `UNKNOWN` if unverified beyond <=$10 dust).
+
 ## External heartbeat deployment and acceptance
 
 Run the receiver on a different host with independent connectivity and its own confirmed Telegram credentials. Copy the `scripts/` directory and configuration examples there. Mirror the producer's `data/risk-monitor/heartbeat.json` with an atomic file replacement. Preserve its timestamps; never replace them with transfer time. Do not mirror API tokens, wallet data, local monitor state or the producer's Telegram file. Provision the transfer using your existing SSH access; no credentials belong in commands saved to Git.

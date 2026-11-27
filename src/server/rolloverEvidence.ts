@@ -148,8 +148,10 @@ export async function rolloverEvidence(app: FastifyInstance, _deps: AppDeps, sco
     put('rollover.execution_admission', 'UNKNOWN', seen, [{ label: 'Missing admission evidence', value: 'Per-batch cost, cumulative budget, income review, approved deadline, operator attendance and prior receipt must be verified independently; this monitor never authorizes execution.', unit: '' }]);
     // Dust (at or below the minimum order value) only settles; rollGroups skips it too.
     if (!risk.positions.some(p => materialBorosLeg(p) && finite(p.maturity) && p.maturity > now)) {
-      put('rollover.roll_path', 'DONE', seen, [{ label: 'Progress', value: risk.positions.length
-        ? `Only sub-minimum legs remain (each at or below $${MIN_ORDER_VALUE_USD}); they settle at maturity` : 'No live Boros legs', unit: '' }]);
+      const hasLive = risk.positions.some(p => finite(p.maturity) && p.maturity > now);
+      put('rollover.roll_path', 'DONE', seen, [{ label: 'Progress', value: !risk.positions.length ? 'No live Boros legs'
+        : hasLive ? `Only sub-minimum legs remain (each at or below $${MIN_ORDER_VALUE_USD}); they settle at maturity`
+          : 'Only matured Boros legs remain; no live legs to roll', unit: '' }]);
       put('rollover.remaining_usd', 0, seen);
       put('rollover.rolled_usd', 0, seen);
       notApplicable(seen, 'Complete positions prove no material legs to roll; no preview is required', 'No material legs to roll');

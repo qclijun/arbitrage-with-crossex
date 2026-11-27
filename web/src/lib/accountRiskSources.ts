@@ -6,7 +6,7 @@ import type { RiskInputs } from './riskSources';
 import { fundingEvidence } from './fundingEvidence';
 import { fx, fxStr, type Fx } from '../../../src/engine/fx';
 import { formatDecimal18, parseDecimal18 } from '../../../src/core/boros/decimal18';
-import { expiredBorosResiduals } from './expiredBorosResiduals';
+import { expiredBorosResiduals, type ExpiredSourceState } from './expiredBorosResiduals';
 
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const number = (v: unknown) => typeof v === 'string' || typeof v === 'number' ? gateNumber(v) : null;
@@ -269,6 +269,7 @@ export function accountRiskMeasurements(scope: RiskScope, input: RiskInputs, now
   const { applicability: floating, evidence: floatingEvidence } = fundingEvidence(input, scope.credentialId, now, evidenceFor, exactLegs);
   const keys = new Set([...legs.map(p => `${p.base}:${p.exchange}:${p.side}`), ...fundingSources.map(b => `${b.base}:${b.venue}:${b.side}`)]);
   const gaps: Detail[] = [], ratios: Detail[] = [], dollars: Detail[] = [], exactGaps = new Map<string, bigint | null>();
+  const expiredSourceStates = new Map<string, ExpiredSourceState>();
   let maxRatio = 0, maxMaterialRatio = 0, maxGapUsd = 0n, pricesComplete = true, unmatched = false;
   for (const key of keys) {
     const [base, venue, side] = key.split(':');
@@ -284,11 +285,16 @@ export function accountRiskMeasurements(scope: RiskScope, input: RiskInputs, now
     const gap = funding === null || uncertain && required >= funding && required > 0n ? null : required - funding;
     exactGaps.set(key, gap);
     gaps.push({ label: key, value: gap === null ? null : metricNumber18(gap), unit: base });
-    if (gap === null) { ratios.push({ label: key, value: null, unit: 'ratio', reason: floatingEvidence.reasons.join('; ') }); continue; }
+    if (gap === null) {
+      expiredSourceStates.set(key, 'unknown');
+      ratios.push({ label: key, value: null, unit: 'ratio', reason: floatingEvidence.reasons.join('; ') });
+      continue;
+    }
     const ratio = required > 0n ? Number(abs18(gap)) / Number(required) : funding! > 0n ? 1 : 0;
     if (ratio > maxRatio) maxRatio = ratio;
     // A missing side is an independent danger, including tiny orphan positions.
-    unmatched ||= required === 0n && funding! > 0n || required > 0n && funding === 0n;
+    const keyUnmatched = required === 0n && funding! > 0n || required > 0n && funding === 0n;
+    unmatched ||= keyUnmatched;
     const price = fundingPrices.get(base);
     const gapUsd = gap === 0n ? 0n : price === null || price === undefined ? null : abs18(gap) * price;
     if (gapUsd === null) pricesComplete = false;
@@ -304,6 +310,15 @@ export function accountRiskMeasurements(scope: RiskScope, input: RiskInputs, now
     const material = gapUsd !== null && gapUsd > BigInt(FUNDING_GAP_MIN_USD) * SCALE30
       && (step === null || abs18(gap) > step);
     if (material && ratio > maxMaterialRatio) maxMaterialRatio = ratio;
+    const opposite = side === 'LONG' ? 'SHORT' : 'LONG';
+    const keyDirectionMismatch = required > 0n
+      && fundingSources.some(b => b.base === base && b.venue === venue && b.side === opposite && b.maturity! > now)
+      && !fundingSources.some(b => b.base === base && b.venue === venue && b.side === side && b.maturity! > now);
+    expiredSourceStates.set(key, !matchComplete || uncertain ? 'unknown'
+      : keyUnmatched || keyDirectionMismatch ? 'mismatch'
+        : gap === 0n ? 'verified'
+          : gapUsd === null || !finite(ratio) ? 'unknown'
+            : material && !fundingQuantityVerified(ratio, false, true) ? 'mismatch' : 'verified');
     ratios.push({ label: key, value: finite(ratio) ? ratio : null, unit: 'ratio',
       reason: `Perpetual ${formatDecimal18(actual)} ${base}${floating.notes.has(key) ? `; ${floating.notes.get(key)}` : ''}; Boros ${formatDecimal18(funding!)} ${base}; signed gap ${formatDecimal18(gap)} ${base}; ${(ratio * 100).toFixed(6)}%; verified executable lot ${step === null ? 'unavailable (no lot exemption)' : formatDecimal18(step) + ' ' + base}; minimum gap $${FUNDING_GAP_MIN_USD}; material ${material}; coverage judged per source, not per strategy` });
     dollars.push({ label: key, value: gapUsd === null ? null : metricNumber30(gapUsd), unit: 'USD' });
@@ -358,18 +373,21 @@ export function accountRiskMeasurements(scope: RiskScope, input: RiskInputs, now
     put(`hedge.${id}_size_gap_eth`, verified ? metricNumber18(entries.reduce((max, [, gap]) => abs18(gap!) > max ? abs18(gap!) : max, 0n)) : null,
       seenAt, verified, 'Unverified funding applicability: ' + floatingEvidence.reasons.join('; '), gaps);
   }
-  const { maturityMatch, details: expiredDetails } = expiredBorosResiduals(boros, now, borosComplete);
-  put('hedge.maturity_match', maturityMatch, asset?.time ?? null, borosComplete && maturityMatch !== null,
-    'Incomplete funding maturities or expired position USD valuations', expiredDetails);
-  // Dust (at or below the venue's minimum order value) can only settle, so it
-  // must not set the rollover clock: a $2 remainder would otherwise keep a fully
-  // rolled position "9 days from maturity" and page the operator forever.
-  const clockLegs = boros.filter(materialBorosLeg);
+  const { maturityMatch, usedFundingEvidence, reason: maturityReason, details: expiredDetails } = expiredBorosResiduals(boros, now, borosComplete, expiredSourceStates);
+  const maturityObservedAt = !usedFundingEvidence ? (asset?.time ?? null)
+    : asset ? Math.min(asset.time, seenAt, ...(floatingEvidence.slices.observedAt !== null ? [floatingEvidence.slices.observedAt] : [])) : null;
+  put('hedge.maturity_match', maturityMatch, maturityObservedAt, borosComplete && maturityMatch !== null,
+    maturityReason || 'Incomplete funding maturities or expired position USD valuations', expiredDetails);
+  // Dust (at or below the venue's minimum order value) and already-matured legs
+  // cannot be rolled, so neither sets the upcoming rollover clock.
+  const clockLegs = boros.filter(b => b.maturity! > now && materialBorosLeg(b));
   const days = borosComplete && clockLegs.length ? (Math.min(...clockLegs.map(b => b.maturity!)) - now) / 86400 : null;
   put('rollover.days_to_maturity', days, asset?.time ?? null, borosComplete, 'Missing complete live maturities; empty account has no maturity clock');
   if (borosComplete && boros.length && !clockLegs.length) {
     metrics['rollover.days_to_maturity'].applicability = 'NA';
-    metrics['rollover.days_to_maturity'].reason = `Only sub-minimum legs remain (each at or below $${MIN_ORDER_VALUE_USD}); nothing is executable, so there is no rollover clock`;
+    metrics['rollover.days_to_maturity'].reason = boros.some(b => b.maturity! > now)
+      ? `Only sub-minimum live legs remain (each at or below $${MIN_ORDER_VALUE_USD}); nothing is executable, so there is no rollover clock`
+      : 'All Boros positions have already matured; no upcoming maturity clock';
   }
   const complete = Boolean(account && perpsComplete && borosComplete && poolComplete && settlementComplete
     && settlementUsdComplete && borosPnl !== null && borosEquity !== null && gatePnl !== null && residual !== null);
