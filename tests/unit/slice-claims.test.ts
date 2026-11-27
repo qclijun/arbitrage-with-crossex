@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Store } from '../../src/engine/db';
 import { previewClaim } from '../../src/engine/claim-preview';
 import type { ClaimEvidence, ClaimInput } from '../../src/engine/claim-types';
-import { processSliceClaims } from '../../src/engine/slice-claims';
+import { CLAIM_READ_TIMEOUT_MS, processSliceClaims } from '../../src/engine/slice-claims';
 import { reconcileContract } from '../../src/engine/slice-reconcile';
 import { floatingApplicability } from '../../web/src/lib/fundingApplicability';
 import { parseDecimal18 } from '../../src/core/boros/decimal18';
@@ -27,7 +27,7 @@ describe('current-time ownership commands', () => {
     world(); enqueue('one'); vi.useFakeTimers();
     let resolve!: (value: ClaimEvidence) => void;
     const work = processSliceClaims(store, () => new Promise((r) => { resolve = r; }), () => 100);
-    await vi.advanceTimersByTimeAsync(1001); await work;
+    await vi.advanceTimersByTimeAsync(CLAIM_READ_TIMEOUT_MS + 1); await work;
     expect(store.claims.get('one')?.status).toBe('rejected');
     resolve(evidence()); await Promise.resolve();
     expect(store.slices.list()).toEqual([]);

@@ -111,20 +111,33 @@ describe('ownership preview / confirm / normal engine', () => {
 });
 
 describe('production ownership evidence adapter', () => {
-  function reads(body: unknown) {
+  function reads(body: unknown, legs?: Array<{ contract: string }>, query?: Record<string, string>) {
     mockGateGet('/positions', { body }); mockGateGet('/open_orders', { body: [] });
-    mockGateGet('/rule/symbols', { body: [LONG_C, SHORT_C].map((symbol) => ({ symbol, state: 'live', business_type: 'FUTURE' })) });
-    return claimReader(() => makeClients({ key: TEST_KEY, secret: TEST_SECRET }), () => 100)({});
+    mockGateGet('/rule/symbols', { query, body: [LONG_C, SHORT_C].map((symbol) => ({ symbol, state: 'live', business_type: 'FUTURE' })) });
+    return claimReader(() => makeClients({ key: TEST_KEY, secret: TEST_SECRET }), () => 100)({ legs });
   }
   it('reads fresh exact live contracts and signed positions with no wire mutations', async () => {
     const e = await reads([{ symbol: LONG_C, position_qty: '1', position_side: 'LONG' }, { symbol: SHORT_C, position_qty: '1', position_side: 'SHORT' }]);
     expect(e.positions).toEqual({ [LONG_C]: '1', [SHORT_C]: '-1' });
     expect(e.contracts).toEqual([LONG_C, SHORT_C]);
   });
+  it('accepts CrossEx one-way NONE positions and infers direction from signed quantity', async () => {
+    const e = await reads([{ symbol: LONG_C, position_qty: '1.5', position_side: 'NONE' }, { symbol: SHORT_C, position_qty: '-1.5', position_side: 'NONE' }]);
+    expect(e.positions).toEqual({ [LONG_C]: '1.5', [SHORT_C]: '-1.5' });
+  });
+  it('filters /rule/symbols by leg contracts when legs are supplied', async () => {
+    const e = await reads(
+      [{ symbol: LONG_C, position_qty: '1', position_side: 'NONE' }, { symbol: SHORT_C, position_qty: '-1', position_side: 'NONE' }],
+      [{ contract: LONG_C }, { contract: SHORT_C }],
+      { symbols: `${LONG_C},${SHORT_C}` },
+    );
+    expect(e.contracts).toEqual([LONG_C, SHORT_C]);
+  });
   it.each([
     { body: [{ symbol: LONG_C }] },
     { body: [{ symbol: LONG_C, position_qty: '1', position_side: 'future-state' }] },
     { body: [{ symbol: LONG_C, position_qty: '1', position_side: 'LONG' }, { symbol: LONG_C, position_qty: '1', position_side: 'SHORT' }] },
+    { body: [{ symbol: LONG_C, position_qty: '1', position_side: 'NONE' }, { symbol: LONG_C, position_qty: '-1', position_side: 'NONE' }] },
   ])('refuses incomplete or internally opposed position evidence %#', async ({ body }) => {
     await expect(reads(body)).rejects.toThrow();
   });

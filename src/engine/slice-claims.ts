@@ -5,11 +5,13 @@ import { CLAIM_MAX_AGE_MS, ClaimRefusal, previewClaim } from './claim-preview';
 import type { ClaimEvidence, ClaimInput, ClaimPreview, ClaimRow } from './claim-types';
 import { SliceRefusal } from './slices';
 
+export const CLAIM_READ_TIMEOUT_MS = 4_000;
+
 async function readBounded(read: () => Promise<ClaimEvidence>): Promise<ClaimEvidence> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([read(), new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error('Ownership evidence timed out')), 1_000);
+      timer = setTimeout(() => reject(new Error('Ownership evidence timed out')), CLAIM_READ_TIMEOUT_MS);
     })]);
   } finally { clearTimeout(timer); }
 }

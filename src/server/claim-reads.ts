@@ -8,18 +8,19 @@ import { signedPositions } from './livePositions';
 import { loggedInRoot } from './borosRebate';
 
 export function claimReader(getClients: () => Clients, now: () => number, borosFetch?: FetchLike, ownerRoot = loggedInRoot) {
-  return async (input: { root?: string }): Promise<ClaimEvidence> => {
+  return async (input: { root?: string; legs?: ReadonlyArray<{ contract: string }> }): Promise<ClaimEvidence> => {
     const readAt = now();
     const crossEx = getClients().crossEx;
+    const symbols = [...new Set((input.legs ?? []).map((l) => l.contract).filter(Boolean))];
     const [positions, orders, rules] = await Promise.all([
       crossEx.listCrossexPositions().then((r) => r.body),
       crossEx.listCrossexOpenOrders({}).then((r) => r.body),
-      crossEx.listCrossexRuleSymbols({}).then((r) => r.body),
+      crossEx.listCrossexRuleSymbols(symbols.length ? { symbols: symbols.join(',') } : {}).then((r) => r.body),
     ]);
     if (!Array.isArray(positions) || !Array.isArray(orders) || !Array.isArray(rules)) throw new Error('Incomplete current account evidence.');
     const sides = new Map<string, Set<string>>();
     for (const p of positions) {
-      if (!p.symbol || typeof p.positionQty !== 'string' || !['LONG', 'SHORT', 'BOTH', undefined].includes(p.positionSide)) throw new Error('Incomplete position identity or quantity.');
+      if (!p.symbol || typeof p.positionQty !== 'string' || !['LONG', 'SHORT', 'BOTH', 'NONE', undefined].includes(p.positionSide)) throw new Error('Incomplete position identity or quantity.');
       const q = fx(p.positionQty);
       if (q !== 0n) {
         const s = sides.get(p.symbol) ?? new Set<string>();
