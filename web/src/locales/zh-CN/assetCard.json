@@ -520,5 +520,16 @@
     "note": "结算已扣除结算手续费。手续费指交易手续费。",
     "rebateNote": "Boros 结算手续费返佣已计入盈亏，可在您的 Boros 账户页面领取（<a>此处</a>）。"
   },
-  "feeHistoryPartial": "手续费历史不完整：显示的合计只是部分数据。"
+  "feeHistoryPartial": "手续费历史不完整：显示的合计只是部分数据。",
+  "ownership": {
+    "floating": "浮动利差",
+    "floatingTitle": "策略切片 {{ids}}：按设计浮动的两腿资金费仓位，没有 Boros 腿。",
+    "unknown": "归属未知",
+    "unknownNote": "切片账本未加载或读取失败，以下卡片只按场所数量推算。账本加载前不能平永续。",
+    "closeUnknownTitle": "归属未知：读不到切片账本，这笔平仓可能动到别的切片的数量。",
+    "pickSlice": "要减仓的切片",
+    "chooseSlice": "选择切片",
+    "sliceOption": "{{id}} · 最多 {{size}} {{base}}",
+    "nothingToReduce": "该切片已无可减数量，未完成的平仓已占用。"
+  }
 }

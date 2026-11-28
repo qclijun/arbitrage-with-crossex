@@ -29,7 +29,9 @@ import type {
 import { sizeUnitForBase } from '../../lib/boros';
 import { rebatedSettleApr } from '../../lib/rebate';
 import { isSpreadLeg, venueLegsOf } from '../../lib/spread';
+import type { SlicesResponse } from '../../lib/fundingApplicability';
 import { groupBook, sameSize, type GroupCard, type WrongSide } from './grouping';
+import { floatingUnit, ledgerSlices } from './sliceUnits';
 
 export const SECONDS_IN_YEAR = 365 * 24 * 3600;
 
@@ -642,6 +644,9 @@ export interface PerpOnlyPair {
   excludedNetsShort: ExcludedNet[];
   otherWay: PendingLeg[];
   offerMaturity: number | null;
+  /** Set on a unit the slice ledger owns (funding-two-leg, floating by
+   * design): its slices, each with what both legs may still reduce (coin). */
+  slices?: Array<{ id: string; reducible: number }>;
 }
 
 export type HeldElsewhere = { legs: PendingLeg[]; room: number };
@@ -794,6 +799,9 @@ export interface AssetDerived {
    * the card's bundle/leg views share the ONE discount (per-market, per-mode).
    * Null = not rebated. */
   rebate: Rebate | null;
+  /** The slice ledger could not be read: cards are the solver's guess, and
+   * closes that may move a slice's position are withheld. */
+  ownershipUnknown: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -883,6 +891,9 @@ export function deriveAsset(
    * locked-rate math (current fixed APR, per-pair est. APR), per market — realized
    * rebate rides on each history row's `rebateUsd`. Null = none. */
   rebate?: Rebate | null,
+  /** GET /api/slices' slices: claimed perps group by slice first. Null =
+   * unreadable (ownership unknown); omitted = not consulted. */
+  slices?: SlicesResponse['slices'] | null,
 ): AssetDerived {
   const unit = sizeUnitForBase(group.base);
   /** Taker rate for a perp symbol from the account's schedule, or null. */
@@ -1251,7 +1262,9 @@ export function deriveAsset(
   const keptBoros = group.borosOpen.filter((b) => borosKeepOf(b) > 0);
   const borosById = new Map(keptBoros.map((b) => [b.marketId, b]));
   const histByMarket = new Map(group.borosHistory.map((h) => [h.marketId, h]));
+  const ledger = ledgerSlices(slices ?? [], keptPerps, unit);
   const result = groupBook({
+    slices: ledger,
     perps: keptPerps.map((l) => ({
       venue: l.venue,
       side: l.side,
@@ -1457,6 +1470,10 @@ export function deriveAsset(
     const longPerp = perpRowOf(card.perps.find((p) => p.side === 'LONG'));
     const shortPerp = perpRowOf(card.perps.find((p) => p.side === 'SHORT'));
     const borosLegs = pendingRowsOf(card.boros);
+    if (card.kind === 'floating') {
+      if (longPerp && shortPerp) perpOnly.push(floatingUnit(card, longPerp, shortPerp, ledger));
+      continue;
+    }
     if (card.kind === 'perpMissing') {
       const notionalUsd = borosLegs.reduce((t, y) => t + y.notionalUsd, 0);
       borosOnly.push({
@@ -1610,5 +1627,6 @@ export function deriveAsset(
     pendingLegs,
     unpairedPerps,
     rebate: rebate ?? null,
+    ownershipUnknown: slices === null,
   };
 }

@@ -43,8 +43,11 @@ export function ClosePairForm({
   base,
   legs,
   livePositions,
+  slice,
 }: {
   base: string;
+  /** The strategy slice this close reduces; the server caps it at the slice's room. */
+  slice?: { id: string };
   /** `partial`: close exactly `qty` rather than the whole venue position —
    * a pair's attributed share of a leg two pairs sit on. */
   legs: Array<{ symbol: string; qty: number; venue: string; partial?: boolean }>;
@@ -307,7 +310,7 @@ export function ClosePairForm({
 
       <div className="flex flex-col gap-1.5">
         <ExecuteControl
-          purpose={REDUCE_PURPOSE}
+          purpose={slice ? { purpose: 'reduce', slice } : REDUCE_PURPOSE}
           scope={`close-both-${base}`}
           actions={actions}
           tone="red"
@@ -330,7 +333,7 @@ export function ClosePairForm({
           // lost-response confirm at 0.5 followed by "max" resent the same deal
           // id, the server deduped it to the 0.5 close, and the form reported
           // the full close as done.
-          intentKey={['closeBoth', String(slip), qtyStr, ...legs.map((l) => `${l.symbol}:${l.qty}`)].join('|')}
+          intentKey={['closeBoth', String(slip), qtyStr, slice?.id ?? '', ...legs.map((l) => `${l.symbol}:${l.qty}`)].join('|')}
           buttonClassName="w-full"
           // The panel above already reviews this close; the hover card would
           // repeat it on top of the dialog. Errors still surface.

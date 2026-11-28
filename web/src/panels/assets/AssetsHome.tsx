@@ -28,6 +28,7 @@ import {
   useRebate,
   type AssetPrefsPatch,
 } from '../../api/queries';
+import { useStrategySlices } from '../../api/sliceQueries';
 import type { AssetViewPrefs } from '../../api/types';
 import { EmptyState } from '../../components/EmptyState';
 import { QueryError } from '../../components/QueryError';
@@ -128,6 +129,10 @@ function AssetsHomeContent() {
   const currentRebate = useRebate().data ?? null;
   const viewingOwn = address !== null && loggedInRoot !== null && isSameAddress(address, loggedInRoot);
   const rebate = viewingOwn ? currentRebate : null;
+  // Who owns each perp quantity: cards group by slice first. An unread or
+  // failing ledger is UNKNOWN, never "no slices".
+  const sliceQuery = useStrategySlices();
+  const ledger = sliceQuery.isError ? null : (sliceQuery.data?.slices ?? null);
   const extraSinces = useMemo(
     () => [...new Set(Object.values(prefs.sinceByAsset).filter((n) => n >= 0))],
     [prefs.sinceByAsset],
@@ -154,10 +159,10 @@ function AssetsHomeContent() {
             storedSinceSec: stored,
             backfilling: meta?.coverage.backfilling === true,
             windowPending: stored !== undefined && !win && !windowFailed,
-            derived: deriveAsset(group, prefs.exclusions, sinceSec, meta?.nowSec ?? 0, feeRows, rebate),
+            derived: deriveAsset(group, prefs.exclusions, sinceSec, meta?.nowSec ?? 0, feeRows, rebate, ledger),
           };
         }),
-    [data, windows.bySince, windows.errorBySince, prefs.exclusions, prefs.sinceByAsset, feeRows, rebate],
+    [data, windows.bySince, windows.errorBySince, prefs.exclusions, prefs.sinceByAsset, feeRows, rebate, ledger],
   );
   /**
    * "Hide inactive pairs": on by default, the list shows only assets with

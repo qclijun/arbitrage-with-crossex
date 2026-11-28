@@ -525,5 +525,16 @@
     "note": "Settlement is net of its fee. Fees are trade fees.",
     "rebateNote": "Boros settlement-fee rebates are added into PnL. Claim them on your Boros account page <a>here</a>."
   },
-  "feeHistoryPartial": "Fee history incomplete — displayed totals are partial."
+  "feeHistoryPartial": "Fee history incomplete — displayed totals are partial.",
+  "ownership": {
+    "floating": "Floating spread",
+    "floatingTitle": "Strategy slice {{ids}}: a two-leg funding position that floats by design, with no Boros leg.",
+    "unknown": "Ownership unknown",
+    "unknownNote": "The slice ledger is not loaded or could not be read, so these cards are inferred from venue sizes only. Perp closes are off until it loads.",
+    "closeUnknownTitle": "Ownership unknown: the slice ledger could not be read, so this close could take another slice's quantity.",
+    "pickSlice": "Slice to reduce",
+    "chooseSlice": "Choose a slice",
+    "sliceOption": "{{id}} · up to {{size}} {{base}}",
+    "nothingToReduce": "This slice has nothing left to reduce; unfinished closes already reserve it."
+  }
 }

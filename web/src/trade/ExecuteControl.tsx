@@ -303,7 +303,8 @@ export function ExecuteControl({
     const withPurpose = (d: DealRequest | null): DealRequest | null => {
       if (!d) return null;
       const closes = Boolean(d.a.reduceOnly) && (!d.b || Boolean(d.b.reduceOnly));
-      return { ...d, ...(closes ? { purpose: 'reduce' as const } : purpose) };
+      // A slice the caller named stays on the close.
+      return { ...d, ...(closes ? (purpose.purpose === 'reduce' ? purpose : { purpose: 'reduce' as const }) : purpose) };
     };
     const deal = withPurpose(dealFromActions(basketIdRef.current, decorated, previews, entryFloorBp));
     if (!deal && splitClose) {

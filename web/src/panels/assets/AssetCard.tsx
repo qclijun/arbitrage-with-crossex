@@ -42,6 +42,7 @@ import { Skeleton } from '../../components/Skeleton';
 import { microLabelClass } from '../../components/Th';
 import { SharePositionModal } from '../SharePositionModal';
 import { ClosePairForm } from '../PerpOnlyBox';
+import { SliceCloseForm } from './SliceClose';
 import { BorosLogInButton } from '../../trade/BorosAgentSetup';
 import { CloseBorosForm } from '../../trade/CloseBorosForm';
 import { pickOpenMarkets } from '../../trade/BorosPairTicket';
@@ -736,7 +737,7 @@ function PairCard({
   /** This card is the one "Show me" scrolls to — the first that can roll,
    * with `scroll-mt-36` clearing the sticky header and the column band. */
   focusOnShow?: boolean;
-  onClosePerps: () => void;
+  onClosePerps: (() => void) | null;
   onCloseBoros: () => void;
   /** Opens the roll-over popup for this pair (offered until it matures). */
   onRollOver: () => void;
@@ -1154,13 +1155,15 @@ function PairCard({
               <button
                 type="button"
                 className={`${pill} hover:!border-guava/60 hover:!text-guava`}
-                disabled={pair.unit !== 'base'}
+                disabled={pair.unit !== 'base' || !onClosePerps}
                 title={
-                  pair.unit === 'base'
-                    ? t('assetCard.actions.closePerpsTitle')
-                    : t('assetCard.actions.closePerpsUsdTitle')
+                  !onClosePerps
+                    ? t('assetCard.ownership.closeUnknownTitle')
+                    : pair.unit === 'base'
+                      ? t('assetCard.actions.closePerpsTitle')
+                      : t('assetCard.actions.closePerpsUsdTitle')
                 }
-                onClick={onClosePerps}
+                onClick={onClosePerps ?? undefined}
               >
                 {t('assetCard.actions.closePerps')}
               </button>
@@ -3509,12 +3512,14 @@ function PerpOnlyPairCard({
   onCloseBoros: (leg: PendingLeg) => void;
   /** Opens the close form on this unit's two perp slices — the other way
    * out of a hedge with no rate side: stop farming it. */
-  onClosePerps: () => void;
+  onClosePerps: (() => void) | null;
   /** Arms the Boros ticket for the named side(s) at this size; null when
    * there is no trade flow to arm (a provider-less render). */
   onOpenBoros: ((sides: { long: boolean; short: boolean }) => void) | null;
 }) {
   const [open, setOpen] = useState(true);
+  // A slice-owned unit floats by design: no Boros rows, nothing to open.
+  const floating = pair.slices;
   const needLong = pair.missingLong > 0;
   const needShort = pair.missingShort > 0;
   const both = needLong && needShort;
@@ -3633,14 +3638,15 @@ function PerpOnlyPairCard({
                   {prettyVenue(pair.shortVenue)}
                   <span className="text-[9.5px] font-semibold tracking-[0.1em] text-guava">{t('common.shortUpper')}</span>
                 </span>
-                <Chip
-                  sm
-                  tone="amber"
-                  className="!font-medium"
-                  title={t('assetCard.perpOnly.chipTitle')}
-                >
-                  {!spread && rowMissing(pair.longYu, pair.missingLong) && rowMissing(pair.shortYu, pair.missingShort) ? t('assetCard.perpOnly.legsMissing') : t('assetCard.perpOnly.legMissing')}
-                </Chip>
+                {floating ? (
+                  <Chip sm className="!font-medium" title={t('assetCard.ownership.floatingTitle', { ids: floating.map((s) => s.id).join(', ') })}>
+                    {t('assetCard.ownership.floating')}
+                  </Chip>
+                ) : (
+                  <Chip sm tone="amber" className="!font-medium" title={t('assetCard.perpOnly.chipTitle')}>
+                    {!spread && rowMissing(pair.longYu, pair.missingLong) && rowMissing(pair.shortYu, pair.missingShort) ? t('assetCard.perpOnly.legsMissing') : t('assetCard.perpOnly.legMissing')}
+                  </Chip>
+                )}
                 </span>
                 {/* The maturity rides under the venues, as on a full pair. */}
                 <span className="num text-[11.5px] font-normal leading-none text-ink-400">
@@ -3693,7 +3699,7 @@ function PerpOnlyPairCard({
                     <MenuCell show={hasMenu} cell={cell} />
                   </tr>
                 ))}
-                {spread ? (
+                {floating ? null : spread ? (
                   <tr className="bg-warning/[0.04]">
                     <td className={`${cell} whitespace-nowrap`}>
                       <span className="inline-flex items-center gap-[7px]">
@@ -3760,8 +3766,9 @@ function PerpOnlyPairCard({
             <button
               type="button"
               className={`${pill} hover:!border-guava/50 hover:!text-guava`}
-              title={t('assetCard.perpOnly.closePerpsTitle', { size: sizeText(pair.size) })}
-              onClick={onClosePerps}
+              disabled={!onClosePerps}
+              title={onClosePerps ? t('assetCard.perpOnly.closePerpsTitle', { size: sizeText(pair.size) }) : t('assetCard.ownership.closeUnknownTitle')}
+              onClick={onClosePerps ?? undefined}
             >
               {t('assetCard.actions.closePerps')}
             </button>
@@ -4063,9 +4070,12 @@ function UngroupedCard({
   livePositions,
   excludeMenu,
   onCloseLeg,
+  ownershipUnknown = false,
 }: {
   perps: UnpairedPerp[];
   yus: PendingLeg[];
+  /** No slice ledger: a perp close here may take a slice's quantity. */
+  ownershipUnknown?: boolean;
   group: AssetGroup;
   base: string;
   nowSec: number;
@@ -4180,7 +4190,7 @@ function UngroupedCard({
               {perps.map((l) => {
                 const leg = group.perpOpen.find((p) => p.symbol === l.symbol);
                 const live = leg !== undefined && livePositions.has(l.symbol);
-                const can = live && leg !== undefined;
+                const can = live && leg !== undefined && !ownershipUnknown;
                 return (
                   <tr key={`p-${l.symbol}`}>
                     <td className="whitespace-nowrap">
@@ -4219,7 +4229,9 @@ function UngroupedCard({
                         can ? () => onCloseLeg({ kind: 'perp', leg, qty: whole(l.share) ? undefined : l.sizeBase }) : undefined,
                         !live
                           ? t('assetCard.ungrouped.notLoaded')
-                          : whole(l.share)
+                          : ownershipUnknown
+                            ? t('assetCard.ownership.closeUnknownTitle')
+                            : whole(l.share)
                             ? t('assetCard.ungrouped.closePerpWhole')
                             : t('assetCard.ungrouped.closePerpSlice'),
                       )}
@@ -6446,6 +6458,11 @@ export function AssetCard({
       >
         {derived.pairs.length > 0 || derived.perpOnly.length > 0 || derived.borosOnly.length > 0 || ungroupedCount > 0 ? (
           <div className="flex flex-col gap-2">
+            {derived.ownershipUnknown && (
+              <p role="status" className="text-[12px] text-amber-200">
+                <span className="font-medium">{t('assetCard.ownership.unknown')}</span> · {t('assetCard.ownership.unknownNote')}
+              </p>
+            )}
             <PairListHeader />
             {derived.pairs.map((p) => (
               <PairCard
@@ -6462,7 +6479,7 @@ export function AssetCard({
                 defaultOpen={pairRollDue(p, nowSec)}
                 showRollNonce={showRollNonce}
                 focusOnShow={p === showTarget}
-                onClosePerps={() => setClosePerps(p)}
+                onClosePerps={derived.ownershipUnknown ? null : () => setClosePerps(p)}
                 onCloseBoros={() => setCloseBoros(p)}
                 onRollOver={() => setRollOver(p)}
                 onRollSignal={(opps) =>
@@ -6492,7 +6509,7 @@ export function AssetCard({
                   wrongSideLegs={wrongSideLegs}
                   onOpenBoros={flow ? (sides) => openBorosFor(p, sides) : null}
                   onCloseBoros={closeBorosRow}
-                  onClosePerps={() => setClosePerpOnly(p)}
+                  onClosePerps={derived.ownershipUnknown ? null : () => setClosePerpOnly(p)}
                 />
               ),
             )}
@@ -6519,6 +6536,7 @@ export function AssetCard({
                 livePositions={livePositions}
                 excludeMenu={excludeMenu}
                 onCloseLeg={setCloseLeg}
+                ownershipUnknown={derived.ownershipUnknown}
               />
             )}
           </div>
@@ -6640,7 +6658,11 @@ export function AssetCard({
           widthClass="w-[620px]"
         >
           <div className="flex flex-col gap-3">
-            <ClosePairForm base={group.base} legs={perpOnlyCloseLegs(closePerpOnly)} livePositions={livePositions} />
+            {closePerpOnly.slices ? (
+              <SliceCloseForm pair={{ ...closePerpOnly, slices: closePerpOnly.slices }} base={group.base} livePositions={livePositions} />
+            ) : (
+              <ClosePairForm base={group.base} legs={perpOnlyCloseLegs(closePerpOnly)} livePositions={livePositions} />
+            )}
           </div>
         </Modal>
       )}

@@ -1095,7 +1095,7 @@ export interface BorosContext {
  * it adds to is already held or working.
  */
 export type DealPurposeSpec =
-  | { purpose: 'reduce' }
+  | { purpose: 'reduce'; slice?: { id: string } }
   | { purpose: 'manual' }
   | { purpose: 'boros-strategy'; boros: BorosContext };
 
@@ -1116,6 +1116,8 @@ export interface DealRequest {
   leverage?: { a?: number; b?: number };
   purpose?: DealPurposeSpec['purpose'];
   boros?: BorosContext;
+  /** A reduce that takes its quantity out of this strategy slice. */
+  slice?: { id: string };
 }
 
 /** GET /api/books/:symbol — the venue's live touch (re-peg decision data). */

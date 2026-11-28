@@ -20,10 +20,15 @@ export type GroupPerp = { venue: string; side: Side; symbol: string; size: numbe
 
 export type GroupBoros = { marketId: number; legs: VenueLeg[]; size: number; notionalUsd: number; maturity: number };
 
-export type GroupInput = { perps: GroupPerp[]; boros: GroupBoros[]; restShare: number };
+/** A strategy slice's two perp legs, sized in the book's unit. */
+export type GroupSlice = { id: string; long: { venue: string; size: number }; short: { venue: string; size: number } };
+
+/** `slices`: the ledger's claims. Claimed perps group by slice; only the
+ * unclaimed rest goes to the solver. */
+export type GroupInput = { perps: GroupPerp[]; boros: GroupBoros[]; restShare: number; slices?: GroupSlice[] };
 
 export type GroupCard = {
-  kind: 'hedged' | 'borosMissing' | 'perpMissing';
+  kind: 'hedged' | 'borosMissing' | 'perpMissing' | 'floating';
   longVenue: string;
   shortVenue: string;
   maturity: number | null;
@@ -39,6 +44,8 @@ export type GroupCard = {
   room: { long: number; short: number };
   blocked: { long: boolean; short: boolean };
   otherWay: Array<{ marketId: number; blocks: boolean; againstVenue: string }>;
+  /** A 'floating' card's slices, in ledger order. */
+  sliceIds?: string[];
 };
 
 export type UngroupedPerp = { venue: string; side: Side; symbol: string; size: number; quoteTwin: boolean };
@@ -277,6 +284,47 @@ function setOffers(cards: GroupCard[], ctx: { input: GroupInput; perpLegs: PerpL
   }
 }
 
+/** Takes each slice's legs out of `perpLegs` (mutated): a slice holding both
+ * legs becomes a card (one per venue pair), capped at what is held. A slice
+ * holding only one leg still owns it: that leg stays out of the solver and
+ * is returned loose, never paired across slices. */
+function sliceCardsOf(perpLegs: PerpLeg[], slices: GroupSlice[]): { cards: GroupCard[]; loose: UngroupedPerp[] } {
+  const byPair = new Map<string, GroupCard>();
+  const loose: UngroupedPerp[] = [];
+  for (const s of slices) {
+    const takes = ([[s.long, 'LONG'], [s.short, 'SHORT']] as const).flatMap(([want, side]) => {
+      const leg = perpLegs.find((l) => l.venue === want.venue && l.side === side);
+      const take = leg ? Math.min(want.size, leg.size) : 0;
+      return leg && take > EPS ? [{ leg, take }] : [];
+    });
+    for (const { leg, take } of takes) {
+      const price = unitPrice(leg);
+      leg.size = sameSize(take, leg.size) ? 0 : leg.size - take;
+      leg.notionalUsd = leg.size * price;
+    }
+    if (takes.length < 2) {
+      loose.push(...takes.map(({ leg, take }) => perpOut({ ...leg, size: take }, false)));
+      continue;
+    }
+    const [long, short] = takes;
+    const key = `${long.leg.venue}|${short.leg.venue}`;
+    const card: GroupCard = byPair.get(key) ?? {
+      kind: 'floating', longVenue: long.leg.venue, shortVenue: short.leg.venue, maturity: null, size: 0, perps: [], boros: [],
+      holds: 'none', spread: false, offer: { long: 0, short: 0 }, room: { long: 0, short: 0 },
+      blocked: { long: false, short: false }, otherWay: [], sliceIds: [],
+    };
+    for (const { leg, take } of takes) {
+      const row = card.perps.find((p) => p.side === leg.side);
+      if (row) row.size += take;
+      else card.perps.push({ venue: leg.venue, side: leg.side, symbol: leg.symbol, size: take });
+    }
+    card.size += Math.min(long.take, short.take);
+    card.sliceIds!.push(s.id);
+    byPair.set(key, card);
+  }
+  return { cards: [...byPair.values()], loose };
+}
+
 const perpOut = (p: { venue: string; side: Side; symbol: string; size: number }, quoteTwin: boolean): UngroupedPerp => ({
   venue: p.venue,
   side: p.side,
@@ -287,7 +335,11 @@ const perpOut = (p: { venue: string; side: Side; symbol: string; size: number },
 
 export function groupBook(input: GroupInput): GroupResult {
   const twins = input.perps.filter((p) => p.quoteTwin && p.size > 0).map((p) => perpOut(p, true));
-  const perpLegs = perpLegsOf(input.perps.filter((p) => !p.quoteTwin && p.size > 0));
+  // Net sides judge Boros against everything held; the solver sees only what no slice claims.
+  const heldLegs = perpLegsOf(input.perps.filter((p) => !p.quoteTwin && p.size > 0));
+  const claimed = heldLegs.map((l) => ({ ...l }));
+  const { cards: floating, loose } = sliceCardsOf(claimed, input.slices ?? []);
+  const perpLegs = claimed.filter((l) => l.size > 0);
   const positions = input.boros.filter((p) => p.size > 0).sort((a, b) => a.marketId - b.marketId);
   const ungroupedBoros: UngroupedBoros[] = [];
   const wrongWay: WrongWay[] = [];
@@ -298,7 +350,7 @@ export function groupBook(input: GroupInput): GroupResult {
       continue;
     }
     const against = p.legs.flatMap((l) => {
-      const net = netSideOf(perpLegs, l.venue);
+      const net = netSideOf(heldLegs, l.venue);
       return net !== null && net !== l.side ? [l.venue] : [];
     });
     if (against.length > 0) wrongWay.push({ position: p, blocks: p.notionalUsd * p.legs.length >= DUST_USD, against });
@@ -316,9 +368,9 @@ export function groupBook(input: GroupInput): GroupResult {
     console.error(error instanceof Error ? error.message : error);
     const flipped = new Map(wrongWay.map((w) => [w.position.marketId, w.against[0]]));
     return {
-      cards: [],
+      cards: floating,
       ungrouped: {
-        perps: [...twins, ...perpLegs.map((l) => perpOut(l, false))],
+        perps: [...twins, ...loose, ...perpLegs.map((l) => perpOut(l, false))],
         boros: positions.map((p) => {
           const againstVenue = flipped.get(p.marketId);
           return { marketId: p.marketId, size: p.size, wrongSide: againstVenue === undefined ? null : { blocks: false, againstVenue } };
@@ -357,8 +409,8 @@ export function groupBook(input: GroupInput): GroupResult {
   setOffers(cards, { input, perpLegs, legs, chosen, wrongWay });
 
   return {
-    cards,
-    ungrouped: { perps: [...twins, ...rests], boros: ungroupedBoros.sort((a, b) => a.marketId - b.marketId) },
+    cards: [...cards, ...floating],
+    ungrouped: { perps: [...twins, ...loose, ...rests], boros: ungroupedBoros.sort((a, b) => a.marketId - b.marketId) },
     solves,
   };
 }
