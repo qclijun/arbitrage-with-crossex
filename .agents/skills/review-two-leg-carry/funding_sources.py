@@ -55,12 +55,13 @@ def get_json(url, body=None):
         return json.loads(reply.read())
 
 
-def api(path):
-    """Terminal read-only endpoint on 127.0.0.1, never through the proxy."""
+def api(path, timeout=20):
+    """Terminal read-only endpoint on 127.0.0.1, never through the proxy. A route that
+    refetches every venue feed needs a longer `timeout` than one that only reads the DB."""
     port = os.environ.get('PORT') or '6688'
     token = (ROOT / 'api-token').read_text().strip()
     req = urllib.request.Request(f'http://127.0.0.1:{port}{path}', headers={'x-arb-token': token})
-    with urllib.request.urlopen(req, timeout=20) as reply:
+    with urllib.request.urlopen(req, timeout=timeout) as reply:
         body = json.loads(reply.read())
     if not body.get('ok'):
         raise Gap(f'GET {path}: {(body.get("error") or {}).get("message")}')
