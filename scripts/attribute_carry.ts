@@ -53,27 +53,49 @@ const fmt = (n: number, digits = 4) => (n >= 0 ? '+' : '') + n.toFixed(digits);
 
 const kindLabel = { fixed: '固定利差(四腿/三腿)', floating: '浮动利差(两腿)', unknown: '无法归类' } as const;
 
-/** Read the terminal's slice record: `funding-two-leg` is the floating book. */
-async function readSlices(): Promise<{ legs: StrategySliceLeg[] }> {
+/** Read the terminal's slice record: `funding-two-leg` is the floating book.
+ * Asks for the booked movements too: without them a slice redeemed inside the
+ * window would be treated as never floating, and its funding plus its closing
+ * fees would be charged to the fixed book. */
+async function readSlices(): Promise<{ legs: StrategySliceLeg[]; withMovements: boolean }> {
   const port = process.env.PORT ?? '6688';
   const token = readFileSync('api-token', 'utf8').trim();
-  const res = await fetch(`http://127.0.0.1:${port}/api/slices`, { headers: { 'x-arb-token': token } });
+  const res = await fetch(`http://127.0.0.1:${port}/api/slices?movements=1`, { headers: { 'x-arb-token': token } });
   if (!res.ok) throw new Error(`GET /api/slices → ${res.status}`);
   const body = (await res.json()) as { data?: { slices?: unknown } };
   const slices = (body.data?.slices ?? []) as Array<{
-    kind?: string; createdAt?: number; legs?: Array<{ contract?: string; side?: string; unit?: string; qty?: string }>;
+    kind?: string; createdAt?: number;
+    legs?: Array<{ leg?: string; contract?: string; side?: string; unit?: string; qty?: string }>;
+    movements?: Array<{ leg?: string | null; delta?: string; observedAt?: number }>;
   }>;
   const legs: StrategySliceLeg[] = [];
+  let withMovements = false;
   for (const s of slices) {
     if (s.kind !== 'funding-two-leg') continue;
+    const createdAtSec = Math.floor(Number(s.createdAt) / 1000);
+    const events = new Map<string, Array<{ ms: number; delta: number }>>();
+    for (const m of s.movements ?? []) {
+      const delta = Number(m.delta);
+      const ms = Number(m.observedAt);
+      if (!m.leg || !Number.isFinite(delta) || !Number.isFinite(ms) || ms <= 0) continue;
+      events.set(m.leg, [...(events.get(m.leg) ?? []), { ms, delta }]);
+    }
+    if (Array.isArray(s.movements)) withMovements = true;
     for (const leg of s.legs ?? []) {
       const qty = Number(leg.qty);
-      if (leg.unit !== 'base' || !leg.contract || (leg.side !== 'short' && leg.side !== 'long')) continue;
-      if (!Number.isFinite(qty) || qty <= 0) continue;
-      legs.push({ contract: leg.contract, side: leg.side, qty, createdAtSec: Math.floor(Number(s.createdAt) / 1000) });
+      if (!leg.contract || (leg.side !== 'short' && leg.side !== 'long') || leg.unit !== 'base') continue;
+      if (!Number.isFinite(qty) || qty < 0) continue;
+      const booked = leg.leg ? events.get(leg.leg) : undefined;
+      // A redeemed leg (qty 0, booked history) stays in: it was floating
+      // before the redemption and that history belongs to the floating book.
+      if (!booked && qty <= 0) continue;
+      legs.push({
+        contract: leg.contract, side: leg.side, qty, createdAtSec,
+        ...(booked ? { events: booked } : {}),
+      });
     }
   }
-  return { legs };
+  return { legs, withMovements };
 }
 
 /**
@@ -122,18 +144,23 @@ async function readFills(c: ReturnType<typeof makeClients>, fromMs: number) {
   let capped = false;
   for (let page = 1; page <= 50; page += 1) {
     const body = ((await c.crossEx.listCrossexHistoryTrades({ page, limit: PAGE_LIMIT, from: fromMs })).body ?? []) as Array<{
-      symbol?: string; fee?: string; feeCoin?: string; createTime?: string;
+      symbol?: string; fee?: string; feeCoin?: string; createTime?: string; qty?: string;
     }>;
     for (const f of body) {
-      const sec = Math.floor(Number(f.createTime) / 1000);
+      const atMs = Number(f.createTime);
+      const sec = Math.floor(atMs / 1000);
       const fee = Number(f.fee);
+      const qty = Number(f.qty);
       if (!f.symbol || !Number.isFinite(sec) || !Number.isFinite(fee)) continue;
       if (f.feeCoin && !['USDT', 'USDC'].includes(f.feeCoin)) {
         notes.push(`成交手续费以 ${f.feeCoin} 计（未折算）· ${f.symbol}`);
         continue;
       }
       if (sec * 1000 < fromMs) continue;
-      fills.push({ symbol: f.symbol, sec, feeUsd: Math.abs(fee) });
+      fills.push({
+        symbol: f.symbol, sec, feeUsd: Math.abs(fee),
+        ...(Number.isFinite(atMs) ? { atMs } : {}), ...(Number.isFinite(qty) && qty > 0 ? { qty } : {}),
+      });
     }
     if (body.length < PAGE_LIMIT) break;
     if (page === 50) capped = true;
@@ -269,6 +296,9 @@ async function main() {
       if (base) borosCoins.add(base);
     }
     split = buildStrategySplit({ positions, slices: slices.legs, borosCoins, borosMargin });
+    if (!slices.withMovements) {
+      splitNotes.push('切片变动历史不可用（GET /api/slices 未返回 movements）— 窗口内被赎回的切片，其资金费与平仓费可能被记入固定利差');
+    }
   } catch (err) {
     splitGap = `策略分类不可用（${(err as Error).message}）— 下方按币种×策略的数字缺失`;
   }

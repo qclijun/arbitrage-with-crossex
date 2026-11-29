@@ -51,8 +51,19 @@ export function slicesRoutes(deps: AppDeps) {
         if (rec.unknown && rec.actual !== null) recordUnreconciled(s, contract, rec, now);
         return { contract, ...rec };
       });
+      // Opt-in and off by default: the Risk page does not need per-leg history,
+      // and it is the only way to attribute a slice's funding to the period it
+      // was actually floating after it has been redeemed.
+      const withMovements = (req.query as { movements?: string }).movements === '1';
       return reply.ok({
-        slices: s.slices.list().map((slice) => ({ ...slice, reducible: s.slices.reducible(slice.id), attribution: UNKNOWN_ATTRIBUTION })),
+        slices: s.slices.list().map((slice) => ({
+          ...slice,
+          reducible: s.slices.reducible(slice.id),
+          attribution: UNKNOWN_ATTRIBUTION,
+          ...(withMovements
+            ? { movements: s.slices.movements(slice.id).map((m) => ({ leg: m.leg, contract: m.contract, delta: m.delta, observedAt: m.observedAt })) }
+            : {}),
+        })),
         contracts,
       }, observation);
     });

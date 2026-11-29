@@ -33,6 +33,11 @@ export interface TradeFill {
   sec: number;
   /** Positive cost in USD (the venue reports a negative change). */
   feeUsd: number;
+  /** Fill instant and base size: together they let the split recognise the
+   * fill as the slice movement it caused, instead of pro-rating by the book
+   * that happens to be open now. */
+  atMs?: number;
+  qty?: number;
 }
 
 /** One coin × construction the window's dollars came from. */
@@ -217,7 +222,9 @@ export function buildWindowReport(input: {
         notes.push(`成交流水手续费合计 ${fillsTotal.toFixed(2)} 与账本 ${total(fees).toFixed(2)} 不符 — 分币费用为近似值`);
       }
       for (const f of windowed) {
-        const floating = split.shareEither(f.symbol, Math.round(f.sec));
+        const floating = f.atMs === undefined
+          ? split.shareEither(f.symbol, Math.round(f.sec))
+          : split.fillShare(f.symbol, f.atMs, f.qty ?? 0);
         const base = coinOfSymbol(f.symbol);
         if (floating > 0) bucketOf(base ?? UNPLACED, 'floating').fee += f.feeUsd * floating;
         if (1 - floating > 1e-12) bucketOf(base ?? UNPLACED, residualKind(split, base)).fee += f.feeUsd * (1 - floating);

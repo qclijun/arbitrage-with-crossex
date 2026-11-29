@@ -200,3 +200,117 @@ describe('byStrategy in a window report', () => {
     expect(report.funding.usd).toBe(1);
   });
 });
+
+describe('a slice redeemed inside the window', () => {
+  /* The 11-29 BTC case: 0.1837 was adopted as a floating pair on 11-27 and
+     closed on 11-29 while the 0.1224 fixed hedge stayed put. The slice now
+     holds 0, and reading that current size backwards would hand both its
+     funding and its closing fee to the fixed book. */
+  const OPENED = NOW - 20 * HOUR;
+  const BORN = NOW - 19 * HOUR;
+  const CLOSED = NOW - 2 * HOUR;
+  const REDEEMED = 0.1837;
+  const LEGACY = 0.0503;
+  const FIXED = 0.1224; // 0.1727 still held minus the 0.0503 legacy slice
+
+  // Booked by the engine a moment after the fill, inside the same second.
+  const events = [
+    { ms: BORN * 1000, delta: REDEEMED },
+    { ms: CLOSED * 1000 + 999, delta: -REDEEMED },
+  ];
+  const AT_MS = BORN * 1000;
+
+  const splitWith = (withMovements = true) => buildStrategySplit({
+    positions: [position('p-gate', 'GATE_FUTURE_BTC_USDT', FIXED + LEGACY)],
+    slices: [
+      { contract: 'GATE_FUTURE_BTC_USDT', side: 'long', qty: LEGACY, createdAtSec: OPENED },
+      {
+        contract: 'GATE_FUTURE_BTC_USDT', side: 'long', qty: 0, createdAtSec: BORN,
+        ...(withMovements ? { events } : {}),
+      },
+    ],
+    borosCoins: ['BTC'],
+    borosMargin: { BTC: 30 },
+  });
+
+  it('counts the redeemed quantity as floating only while it was booked', () => {
+    const split = splitWith();
+    // Before it was adopted only the legacy slice floats.
+    expect(split.share('GATE_FUTURE_BTC_USDT', 'long', BORN - HOUR))
+      .toBeCloseTo(LEGACY / (LEGACY + FIXED), 12);
+    // While it was held it is floating, next to the legacy slice.
+    expect(split.share('GATE_FUTURE_BTC_USDT', 'long', BORN + HOUR))
+      .toBeCloseTo((LEGACY + REDEEMED) / (LEGACY + REDEEMED + FIXED), 12);
+    // After the redemption only the legacy slice floats.
+    expect(split.share('GATE_FUTURE_BTC_USDT', 'long', CLOSED + HOUR))
+      .toBeCloseTo(LEGACY / (LEGACY + FIXED), 12);
+  });
+
+  it('does not charge the closing fee to the fixed book', () => {
+    const report = buildWindowReport({
+      hours: 24,
+      nowSec: NOW,
+      bookRows: [
+        { statementType: 'FUNDING_FEE', exchangeType: 'CROSSEX', coin: 'USDT', change: '-2', createTime: String((BORN + HOUR) * 1000), businessId: 'p-gate_1' },
+        { statementType: 'TRADING_FEE', exchangeType: 'CROSSEX', coin: 'USDT', change: '-4', createTime: String((NOW - 3 * HOUR) * 1000) },
+      ],
+      ledger: [{ id: 's-btc', marketAcc: marketAcc('01'), timeSec: NOW - 60, settlementToken: '0.0001' }],
+      prices: { ETH: 2000, BTC: 60000 },
+      split: splitWith(),
+      fills: [{ symbol: 'GATE_FUTURE_BTC_USDT', sec: NOW - 3 * HOUR, feeUsd: 4 }],
+    });
+    const byKind = new Map(report.byStrategy!.map((s) => [`${s.base}|${s.kind}`, s]));
+    const floatingShare = (LEGACY + REDEEMED) / (LEGACY + REDEEMED + FIXED);
+    // The fee is booked while the leg was still floating.
+    expect(byKind.get('BTC|floating')!.feeUsd).toBeCloseTo(-4 * floatingShare, 12);
+    expect(byKind.get('BTC|fixed')!.feeUsd).toBeCloseTo(-4 * (1 - floatingShare), 12);
+    expect(byKind.get('BTC|floating')!.fundingUsd).toBeCloseTo(-2 * floatingShare, 12);
+    expect(byKind.get('BTC|fixed')!.fundingUsd).toBeCloseTo(-2 * (1 - floatingShare), 12);
+    expect(byKind.get('BTC|fixed')!.borosUsd).toBeCloseTo(6, 12);
+    expect(report.strategyProblems).toEqual([]);
+  });
+
+  it('charges a closing fill to the floating book even when its movement books in the same instant', () => {
+    const report = buildWindowReport({
+      hours: 24,
+      nowSec: NOW,
+      bookRows: [
+        { statementType: 'TRADING_FEE', exchangeType: 'CROSSEX', coin: 'USDT', change: '-4', createTime: String(CLOSED * 1000 + 500) },
+      ],
+      ledger: [{ id: 's-btc', marketAcc: marketAcc('01'), timeSec: NOW - 60, settlementToken: '0' }],
+      prices: { ETH: 2000, BTC: 60000 },
+      split: splitWith(),
+      // The fill lands 499 ms before the ledger books its own reduction.
+      fills: [{ symbol: 'GATE_FUTURE_BTC_USDT', sec: CLOSED, feeUsd: 4, atMs: CLOSED * 1000 + 500, qty: REDEEMED }],
+    });
+    const byKind = new Map(report.byStrategy!.map((s) => [`${s.base}|${s.kind}`, s]));
+    expect(byKind.get('BTC|floating')!.feeUsd).toBeCloseTo(-4, 12);
+    expect(byKind.get('BTC|fixed')!.feeUsd).toBeCloseTo(0, 12);
+  });
+
+  it('charges an opening fill to the floating book it opened', () => {
+    const report = buildWindowReport({
+      hours: 24,
+      nowSec: NOW,
+      bookRows: [
+        { statementType: 'TRADING_FEE', exchangeType: 'CROSSEX', coin: 'USDT', change: '-4', createTime: String(AT_MS - 500) },
+      ],
+      ledger: [{ id: 's-btc', marketAcc: marketAcc('01'), timeSec: NOW - 60, settlementToken: '0' }],
+      prices: { ETH: 2000, BTC: 60000 },
+      split: splitWith(),
+      fills: [{ symbol: 'GATE_FUTURE_BTC_USDT', sec: BORN, feeUsd: 4, atMs: AT_MS - 500, qty: REDEEMED }],
+    });
+    const byKind = new Map(report.byStrategy!.map((s) => [`${s.base}|${s.kind}`, s]));
+    const opened = (LEGACY + REDEEMED) / (LEGACY + REDEEMED + FIXED);
+    expect(byKind.get('BTC|floating')!.feeUsd).toBeCloseTo(-4 * opened, 12);
+    expect(byKind.get('BTC|fixed')!.feeUsd).toBeCloseTo(-4 * (1 - opened), 12);
+  });
+
+  it('falls back to the current size when the ledger movements are absent', () => {
+    const split = splitWith(false);
+    // Documented fallback: a redeemed leg contributes nothing, so the whole
+    // window looks fixed — the CLI reports that as a warning instead.
+    expect(split.share('GATE_FUTURE_BTC_USDT', 'long', BORN + HOUR))
+      .toBeCloseTo(LEGACY / (LEGACY + FIXED), 12);
+  });
+});

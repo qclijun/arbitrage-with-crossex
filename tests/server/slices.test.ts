@@ -152,6 +152,23 @@ describe('GET /api/slices', () => {
     const data = (await app.inject({ method: 'GET', url: '/api/slices', headers: HOST })).json().data;
     expect(data.contracts.map((c: { status: string; actual: unknown }) => [c.status, c.actual])).toEqual([['unknown', null], ['unknown', null]]);
   });
+
+  /* Attribution needs the booked deltas to know when a slice was floating: a
+     redeemed slice holds 0 now, so reading that backwards would hand its
+     funding and closing fees to the fixed book. Off by default to keep the
+     Risk page's poll small, on request for the carry script. */
+  it('adds per-leg movements only when asked, and never omits the booked deltas', async () => {
+    world();
+    mockGateGet('/positions', { body: POSITIONS, times: 2 });
+    const plain = (await app.inject({ method: 'GET', url: '/api/slices', headers: HOST })).json().data;
+    expect(plain.slices[0]).not.toHaveProperty('movements');
+    const asked = (await app.inject({ method: 'GET', url: '/api/slices?movements=1', headers: HOST })).json().data;
+    expect(asked.slices[0].movements).toEqual([
+      expect.objectContaining({ leg: 'long', contract: A_CONTRACT, delta: '1' }),
+      expect.objectContaining({ leg: 'short', contract: B_CONTRACT, delta: '1' }),
+    ]);
+    expect(asked.slices[0].movements[0].observedAt).toBeGreaterThan(0);
+  });
 });
 
 describe('POST /api/slices/recover', () => {

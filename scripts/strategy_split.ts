@@ -12,11 +12,15 @@
  * The venue keeps ONE position per contract, so a contract both kinds use
  * (OKX ETH = 3.988 fixed + 1.795 floating) arrives as one positionId and one
  * funding stream. Splitting it needs the sub-book size at every settlement, so
- * the slice record supplies the floating size from its creation onward and the
- * residual (position − floating) is assumed to have held since then. That
- * assumption is exact for a coin with no Boros leg — DOGE is nothing but
- * slices — and is wrong only if the FIXED book was resized inside the window,
- * which the caller reports as a problem rather than hiding.
+ * each leg's booked movements supply the floating size at every instant
+ * (`events`), and the residual (position − floating) is assumed to have held
+ * since then. Without the movements the caller falls back to the slice's
+ * current size from its creation onward, which is wrong once a slice has been
+ * redeemed inside the window — its funding and closing fees would land on the
+ * fixed book. The residual assumption itself is exact for a coin with no Boros
+ * leg — DOGE is nothing but slices — and is wrong only if the FIXED book was
+ * resized inside the window, which the caller reports as a problem rather than
+ * hiding.
  *
  * Nothing here guesses a coin that the symbol does not name, and a position the
  * venue no longer holds cannot be placed at all: both count as `unknown`.
@@ -38,8 +42,14 @@ export interface StrategyPosition {
 export interface StrategySliceLeg {
   contract: string;
   side: 'short' | 'long';
+  /** Quantity the slice holds NOW; 0 once the leg was fully redeemed. */
   qty: number;
   createdAtSec: number;
+  /** Booked deltas from the slice ledger (signed base qty, epoch ms). When
+   * present the leg is floating for exactly the time its booked quantity was
+   * positive, so a slice redeemed inside the window keeps the funding and the
+   * closing fees it earned instead of handing them to the fixed book. */
+  events?: Array<{ ms: number; delta: number }>;
 }
 
 export interface PositionRef {
@@ -56,6 +66,14 @@ export interface StrategySplit {
   share: (symbol: string, side: 'short' | 'long', sec: number) => number;
   /** The same share for a feed that names the contract but not the side (fills). */
   shareEither: (symbol: string, sec: number) => number;
+  /**
+   * Floating share of ONE FILL's fee, in [0, 1]. The slice ledger books the
+   * quantity a fill moved a moment after it fills, so a fill that matches a
+   * movement IS that slice's fill: a closing fill is charged to the floating
+   * book it closed, even though its own movement lands in the same instant.
+   * `qty` is the fill's size in base coin; 0 means unknown → pro-rata.
+   */
+  fillShare: (symbol: string, atMs: number, qty: number) => number;
   /** Coins whose residual (non-slice) quantity is a locked Boros hedge. */
   fixedCoins: Set<string>;
   /** Venue initial margin per `${symbol}|${side}` — the perp side of capital. */
@@ -104,10 +122,12 @@ export function buildStrategySplit(input: {
   const legs = new Map<string, StrategySliceLeg[]>();
   const floatingNow = new Map<string, number>();
   for (const leg of input.slices) {
-    if (!Number.isFinite(leg.qty) || leg.qty <= 0) continue;
+    if (!Number.isFinite(leg.qty) || leg.qty < 0) continue;
     const key = keyOf(leg.contract, leg.side);
+    // A redeemed leg (qty 0 now) is kept: its booked history still proves it
+    // was floating before the redemption.
     legs.set(key, [...(legs.get(key) ?? []), leg]);
-    floatingNow.set(key, (floatingNow.get(key) ?? 0) + leg.qty);
+    if (leg.qty > 0) floatingNow.set(key, (floatingNow.get(key) ?? 0) + leg.qty);
   }
 
   const fixedQty = new Map<string, number>();
@@ -122,14 +142,19 @@ export function buildStrategySplit(input: {
     if (!held.has(key)) problems.push(`${key}: slice holds ${qty} with no open position — its funding cannot be placed on a coin`);
   }
 
-  const floatingAt = (key: string, sec: number): number =>
-    (legs.get(key) ?? []).reduce((sum, leg) => (leg.createdAtSec <= sec ? sum + leg.qty : sum), 0);
+  /** Booked quantity on `ms`: the movement timeline when the caller read it,
+   * otherwise the slice's current size from its creation onward. */
+  const legQtyAt = (leg: StrategySliceLeg, ms: number): number => leg.events
+    ? Math.max(0, leg.events.reduce((sum, e) => (e.ms <= ms ? sum + e.delta : sum), 0))
+    : (leg.createdAtSec * 1000 <= ms ? leg.qty : 0);
+  const floatingAt = (key: string, ms: number): number =>
+    (legs.get(key) ?? []).reduce((sum, leg) => sum + legQtyAt(leg, ms), 0);
 
   const share = (symbol: string, side: 'short' | 'long', sec: number): number => {
     const key = keyOf(symbol, side);
     // No live position for the contract: nothing can be placed, so nothing is.
     if (!held.has(key)) return 0;
-    const floating = floatingAt(key, sec);
+    const floating = floatingAt(key, sec * 1000);
     const denominator = floating + (fixedQty.get(key) ?? 0);
     return denominator > 0 ? Math.min(1, floating / denominator) : 0;
   };
@@ -137,13 +162,38 @@ export function buildStrategySplit(input: {
   const shareEither = (symbol: string, sec: number): number => {
     const parts = (['short', 'long'] as const).map((side) => {
       const key = keyOf(symbol, side);
-      const floating = floatingAt(key, sec);
+      const floating = floatingAt(key, sec * 1000);
       return { floating, fixed: fixedQty.get(key) ?? 0 };
     });
     const floating = parts.reduce((a, p) => a + p.floating, 0);
     const denominator = parts.reduce((a, p) => a + p.floating + p.fixed, 0);
     const anyHeld = (['short', 'long'] as const).some((side) => held.has(keyOf(symbol, side)));
     return anyHeld && denominator > 0 ? Math.min(1, floating / denominator) : 0;
+  };
+
+  /* The engine books a slice's fill into the ledger within the same tick, so a
+     movement and its fill are milliseconds apart in either order. */
+  const BOOKING_LAG_MS = 5_000;
+  const fillShare = (symbol: string, atMs: number, qty: number): number => {
+    const matched = (['short', 'long'] as const).map((side) => {
+      const key = keyOf(symbol, side);
+      const moved = (legs.get(key) ?? []).flatMap((leg) => leg.events ?? [])
+        .filter((e) => Math.abs(e.ms - atMs) <= BOOKING_LAG_MS)
+        .reduce((sum, e) => sum + e.delta, 0);
+      return { side, key, moved };
+    }).filter((m) => m.moved !== 0 && (qty <= 0 || Math.abs(m.moved) >= qty / 2))
+      .sort((a, b) => Math.abs(Math.abs(b.moved) - qty) - Math.abs(Math.abs(a.moved) - qty))[0];
+    if (!matched) return shareEither(symbol, Math.floor(atMs / 1000));
+    const before = floatingAt(matched.key, atMs - BOOKING_LAG_MS);
+    const fixedHere = fixedQty.get(matched.key) ?? 0;
+    if (matched.moved < 0) {
+      // The fill closed the slice: charge it to the floating quantity it closed.
+      return qty > 0 ? Math.min(1, before / qty) : shareEither(symbol, Math.floor(atMs / 1000));
+    }
+    // The fill opened the slice: it is floating from this instant on.
+    const added = qty > 0 ? Math.min(qty, matched.moved) : matched.moved;
+    const denominator = before + added + fixedHere;
+    return denominator > 0 ? Math.min(1, (before + added) / denominator) : 0;
   };
 
   const fixedCoins = new Set(input.borosCoins);
@@ -161,7 +211,7 @@ export function buildStrategySplit(input: {
     }
   }
 
-  return { position, share, shareEither, fixedCoins, perpMargin, borosMargin, problems };
+  return { position, share, shareEither, fillShare, fixedCoins, perpMargin, borosMargin, problems };
 }
 
 /** Kind a coin's residual (non-slice) quantity belongs to. */
