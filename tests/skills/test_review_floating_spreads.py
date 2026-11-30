@@ -7,8 +7,11 @@ spread page may quote the other contract, and a window annualises settled fundin
 same formula the carry review uses. No network, no terminal, no account.
 """
 import importlib.util
+import io
+import json
 from pathlib import Path
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 SKILL = ROOT / '.agents/skills/review-floating-spreads'
@@ -54,44 +57,57 @@ class ContractTest(unittest.TestCase):
 
 class BookedPairsTest(unittest.TestCase):
     def test_sides_come_from_the_slice_not_from_leg_a(self):
-        pairs, booked, gaps = book.booked_pairs([slice_([
+        pairs, booked, gaps = book.sliced_pairs([slice_([
             ('OKX_FUTURE_ETH_USDT', 'long', 1.795),
             ('LIGHTER_FUTURE_ETH_USDC', 'short', 1.795)])])
-        self.assertEqual(pairs, {('ETH', 'LIGHTER', 'OKX'): 1.795})
+        self.assertEqual(pairs, {('ETH', 'LIGHTER', 'OKX'): {
+            'funding-two-leg': 1.795, 'boros-hedge': 0.0, 'unattributed': 0.0}})
         self.assertEqual(booked, {'OKX_FUTURE_ETH_USDT': 1.795, 'LIGHTER_FUTURE_ETH_USDC': 1.795})
         self.assertEqual(gaps, [])
 
     def test_a_fully_closed_slice_books_nothing(self):
-        pairs, _, _ = book.booked_pairs([slice_([
+        pairs, _, _ = book.sliced_pairs([slice_([
             ('LIGHTER_FUTURE_BTC_USDC', 'short', 0),
             ('BYBIT_FUTURE_BTC_USDT', 'long', 0)])])
         self.assertEqual(pairs, {})
 
     def test_two_longs_are_a_gap_not_a_spread(self):
-        pairs, _, gaps = book.booked_pairs([slice_([
+        pairs, _, gaps = book.sliced_pairs([slice_([
             ('OKX_FUTURE_ETH_USDT', 'long', 1),
             ('BYBIT_FUTURE_ETH_USDT', 'long', 1)])])
         self.assertEqual(pairs, {})
         self.assertTrue(any('one short and one long' in g for g in gaps))
 
     def test_two_coins_are_a_gap(self):
-        _, _, gaps = book.booked_pairs([slice_([
+        _, _, gaps = book.sliced_pairs([slice_([
             ('OKX_FUTURE_ETH_USDT', 'long', 1),
             ('LIGHTER_FUTURE_DOGE_USDC', 'short', 1)])])
         self.assertTrue(any('two different coins' in g for g in gaps))
 
     def test_unequal_legs_count_the_smaller_and_say_so(self):
-        pairs, _, gaps = book.booked_pairs([slice_([
+        pairs, _, gaps = book.sliced_pairs([slice_([
             ('OKX_FUTURE_ETH_USDT', 'long', 2),
             ('LIGHTER_FUTURE_ETH_USDC', 'short', 1)])])
-        self.assertEqual(pairs[('ETH', 'LIGHTER', 'OKX')], 1)
+        self.assertEqual(pairs[('ETH', 'LIGHTER', 'OKX')]['funding-two-leg'], 1)
         self.assertTrue(any('differ in size' in g for g in gaps))
 
-    def test_other_purposes_are_not_floating_pairs(self):
-        pairs, _, _ = book.booked_pairs([slice_([
-            ('OKX_FUTURE_ETH_USDT', 'long', 1),
-            ('LIGHTER_FUTURE_ETH_USDC', 'short', 1)], kind='boros-hedge')])
-        self.assertEqual(pairs, {})
+    def test_a_boros_hedge_slice_keeps_its_pair_and_ownership(self):
+        pairs, booked, gaps = book.sliced_pairs([slice_([
+            ('GATE_FUTURE_BTC_USDT', 'long', 0.1224),
+            ('HYPERLIQUID_FUTURE_BTC_USDC', 'short', 0.1224)], kind='boros-hedge')])
+        key = ('BTC', 'HYPERLIQUID', 'GATE')
+        self.assertEqual(pairs[key]['boros-hedge'], 0.1224)
+        self.assertEqual(pairs[key]['unattributed'], 0)
+        self.assertEqual(booked['GATE_FUTURE_BTC_USDT'], 0.1224)
+        self.assertEqual(gaps, [])
+        self.assertIsNone(book.ownership_note(key, pairs[key]))
+
+    def test_an_unattributed_note_does_not_imply_missing_hedge_or_claim(self):
+        key = ('BTC', 'HYPERLIQUID', 'GATE')
+        ownership = {'funding-two-leg': 0.0, 'boros-hedge': 0.0, 'unattributed': 0.1224}
+        note = book.ownership_note(key, ownership)
+        self.assertIn('未归属切片', note)
+        self.assertIn('未归属不等于未对冲', note)
 
 
 class UnbookedTest(unittest.TestCase):
@@ -114,6 +130,23 @@ class UnbookedTest(unittest.TestCase):
         live = {'BYBIT_FUTURE_HYPE_USDT': 79.84, 'HYPERLIQUID_FUTURE_HYPE_USDC': -79.84}
         booked = {'BYBIT_FUTURE_HYPE_USDT': 79.84, 'HYPERLIQUID_FUTURE_HYPE_USDC': 79.84}
         self.assertEqual(book.unbooked_pairs(live, booked), ({}, []))
+
+    def test_multiple_possible_pairs_are_a_gap_not_a_greedy_guess(self):
+        live = {'HYPERLIQUID_FUTURE_BTC_USDC': -1, 'OKX_FUTURE_BTC_USDT': -2,
+                'GATE_FUTURE_BTC_USDT': 1, 'BINANCE_FUTURE_BTC_USDT': 2}
+        pairs, gaps = book.unbooked_pairs(live, {})
+        self.assertEqual(pairs, {})
+        self.assertTrue(any('ambiguous unattributed BTC residuals' in g for g in gaps))
+
+    def test_a_unique_boros_pair_disambiguates_before_the_plain_remainder(self):
+        live = {'HYPERLIQUID_FUTURE_BTC_USDC': -1, 'OKX_FUTURE_BTC_USDT': -2,
+                'GATE_FUTURE_BTC_USDT': 1, 'BINANCE_FUTURE_BTC_USDT': 2}
+        boros = {'BTC': [leg(243, 'HYPERLIQUID', 'SHORT', 1, 0.03,
+                             spread=['HYPERLIQUID', 'GATE'])]}
+        pairs, gaps = book.unbooked_pairs(live, {}, boros, NOW_SEC)
+        self.assertEqual(pairs, {('BTC', 'HYPERLIQUID', 'GATE'): 1,
+                                 ('BTC', 'OKX', 'BINANCE'): 2})
+        self.assertEqual(gaps, [])
 
 
 class PageSpreadTest(unittest.TestCase):
@@ -202,6 +235,13 @@ def leg(market, venue, side, size, entry, fee=0.001, spread=None, maturity=MAT, 
             'settleFeeApr': fee, 'spreadVenues': spread, 'maturity': maturity, 'notionalUsd': notional}
 
 
+def one_cover(legs, short, long_, qty):
+    covers = book.boros_covers(legs, short, long_, qty, NOW_SEC)
+    if len(covers) != 1:
+        raise AssertionError(f'expected one cover, got {covers}')
+    return covers[0]
+
+
 class BorosPairTest(unittest.TestCase):
     def test_a_short_spread_hedges_short_venue_zero(self):
         # Verified against the Position page: BTC market 243 (SHORT spread HL-GATE) sits on
@@ -234,7 +274,7 @@ class BorosCoverTest(unittest.TestCase):
     def test_two_singles_lock_the_rate_difference(self):
         legs = [leg(128, 'HYPERLIQUID', 'SHORT', 3.627131, 0.07983326958779685),
                 leg(129, 'BINANCE', 'LONG', 3.627131, 0.047492109447392586)]
-        got = book.boros_cover(legs, 'HYPERLIQUID', 'BINANCE', 8.091, NOW_SEC)
+        got = one_cover(legs, 'HYPERLIQUID', 'BINANCE', 8.091)
         self.assertAlmostEqual(got['qty'], 3.627131)
         self.assertAlmostEqual(got['rate'], 0.03034116014040426)  # the page's own 3.034 %
         self.assertEqual(got['kind'], 'singles')
@@ -247,29 +287,65 @@ class BorosCoverTest(unittest.TestCase):
                     spread=['HYPERLIQUID', 'GATE'], maturity=1_795_737_600),
                 leg(243, 'HYPERLIQUID', 'SHORT', 0.1224215, 0.029147340066184517, fee=0.002,
                     spread=['HYPERLIQUID', 'GATE'])]
-        got = book.boros_cover(legs, 'HYPERLIQUID', 'GATE', 0.1224, NOW_SEC)
+        got = one_cover(legs, 'HYPERLIQUID', 'GATE', 0.1224)
         self.assertEqual(got['markets'], [243])
         self.assertAlmostEqual(got['rate'], 0.027147340066184515)
         self.assertAlmostEqual(got['qty'], 0.1224)
 
     def test_a_pair_larger_than_its_cover_reports_only_the_covered_size(self):
         legs = [leg(128, 'HYPERLIQUID', 'SHORT', 1.0, 0.08), leg(129, 'BINANCE', 'LONG', 4.0, 0.05)]
-        got = book.boros_cover(legs, 'HYPERLIQUID', 'BINANCE', 8.0, NOW_SEC)
+        got = one_cover(legs, 'HYPERLIQUID', 'BINANCE', 8.0)
         self.assertAlmostEqual(got['qty'], 1.0)
 
     def test_one_side_alone_does_not_lock_anything(self):
         legs = [leg(128, 'HYPERLIQUID', 'SHORT', 3.0, 0.08)]
-        self.assertIsNone(book.boros_cover(legs, 'HYPERLIQUID', 'BINANCE', 3.0, NOW_SEC))
+        self.assertEqual(book.boros_covers(legs, 'HYPERLIQUID', 'BINANCE', 3.0, NOW_SEC), [])
 
     def test_a_matured_leg_hedges_nothing(self):
         # The ETH GATE-HYPERLIQUID perp is floating again because market 232 matured.
         legs = [leg(232, 'HYPERLIQUID', 'SHORT', 0.41, 0.035, spread=['HYPERLIQUID', 'GATE'],
                     maturity=NOW_SEC - 86_400)]
-        self.assertIsNone(book.boros_cover(legs, 'HYPERLIQUID', 'GATE', 0.41, NOW_SEC))
+        self.assertEqual(book.boros_covers(legs, 'HYPERLIQUID', 'GATE', 0.41, NOW_SEC), [])
 
     def test_a_leg_on_another_pair_is_not_borrowed(self):
         legs = [leg(243, 'HYPERLIQUID', 'SHORT', 0.1224, 0.029, spread=['HYPERLIQUID', 'GATE'])]
-        self.assertIsNone(book.boros_cover(legs, 'HYPERLIQUID', 'BYBIT', 0.1224, NOW_SEC))
+        self.assertEqual(book.boros_covers(legs, 'HYPERLIQUID', 'BYBIT', 0.1224, NOW_SEC), [])
+
+    def test_mixed_spread_maturities_become_separate_locked_tranches(self):
+        legs = [leg(243, 'HYPERLIQUID', 'SHORT', 1, 0.03, spread=['HYPERLIQUID', 'GATE']),
+                leg(244, 'HYPERLIQUID', 'SHORT', 1, 0.04, spread=['HYPERLIQUID', 'GATE'],
+                    maturity=MAT + 86_400)]
+        got = book.boros_covers(legs, 'HYPERLIQUID', 'GATE', 2, NOW_SEC)
+        self.assertEqual([c['qty'] for c in got], [1, 1])
+        self.assertEqual({c['maturity'] for c in got}, {MAT, MAT + 86_400})
+        self.assertNotEqual(got[0]['rate'], got[1]['rate'])
+
+    def test_singles_can_cover_the_rest_after_a_partial_spread(self):
+        legs = [leg(243, 'HYPERLIQUID', 'SHORT', 1, 0.03, spread=['HYPERLIQUID', 'GATE']),
+                leg(128, 'HYPERLIQUID', 'SHORT', 1, 0.08),
+                leg(129, 'GATE', 'LONG', 1, 0.05)]
+        got = book.boros_covers(legs, 'HYPERLIQUID', 'GATE', 2, NOW_SEC)
+        self.assertEqual([c['kind'] for c in got], ['spread', 'singles'])
+        self.assertEqual(sum(c['qty'] for c in got), 2)
+
+    def test_singles_at_different_maturities_are_not_blended(self):
+        legs = [leg(128, 'HYPERLIQUID', 'SHORT', 1, 0.08),
+                leg(129, 'BINANCE', 'LONG', 1, 0.05, maturity=MAT + 86_400)]
+        self.assertEqual(book.boros_covers(legs, 'HYPERLIQUID', 'BINANCE', 1, NOW_SEC), [])
+
+    def test_funding_two_leg_ownership_stays_floating_even_with_boros(self):
+        ownership = {'funding-two-leg': 1.0, 'boros-hedge': 0.0, 'unattributed': 0.0}
+        legs = [leg(243, 'HYPERLIQUID', 'SHORT', 1, 0.03, spread=['HYPERLIQUID', 'GATE'])]
+        covers, rest = book.split_coverage(ownership, legs, 'HYPERLIQUID', 'GATE', NOW_SEC)
+        self.assertEqual(covers, [])
+        self.assertEqual(rest, 1)
+
+    def test_only_the_unattributed_part_is_coverable(self):
+        ownership = {'funding-two-leg': 1.0, 'boros-hedge': 0.0, 'unattributed': 1.0}
+        legs = [leg(243, 'HYPERLIQUID', 'SHORT', 1, 0.03, spread=['HYPERLIQUID', 'GATE'])]
+        covers, rest = book.split_coverage(ownership, legs, 'HYPERLIQUID', 'GATE', NOW_SEC)
+        self.assertEqual(sum(c['qty'] for c in covers), 1)
+        self.assertEqual(rest, 1)
 
 
 class UnmatchedBorosTest(unittest.TestCase):

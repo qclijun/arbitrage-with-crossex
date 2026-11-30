@@ -23,13 +23,20 @@ def parts(contract):
     return bits[0], bits[2], bits[3]
 
 
-def booked_pairs(slices):
-    """(base, short venue, long venue) -> qty from the open `funding-two-leg` slices,
-    plus what each contract's slices account for. The sides come from the slice, so a
-    pair opened the other way round is still read as short-vs-long."""
+def empty_ownership():
+    return {'funding-two-leg': 0.0, 'boros-hedge': 0.0, 'unattributed': 0.0}
+
+
+def sliced_pairs(slices):
+    """Economic pairs and their ledger ownership, plus each contract's booked quantity.
+
+    Both slice kinds prove a pair. Only funding-two-leg proves an intentionally floating
+    pair; boros-hedge keeps its perps with their Boros coverage instead of becoming an
+    unattributed remainder."""
     pairs, booked, gaps = {}, {}, []
     for s in slices:
-        if s.get('kind') != 'funding-two-leg':
+        kind = s.get('kind')
+        if kind not in ('funding-two-leg', 'boros-hedge'):
             continue
         legs = [l for l in s.get('legs') or [] if float(l.get('qty') or 0) > 0]
         if not legs:
@@ -50,16 +57,29 @@ def booked_pairs(slices):
         qs, ql = float(short[0]['qty']), float(long_[0]['qty'])
         if abs(qs - ql) > EPS * max(1.0, qs, ql):
             gaps.append(f"slice {s.get('id')}: legs differ in size ({qs} vs {ql}), counting the smaller")
-        pairs[(base, sv, lv)] = pairs.get((base, sv, lv), 0.0) + min(qs, ql)
+        key = (base, sv, lv)
+        pairs.setdefault(key, empty_ownership())[kind] += min(qs, ql)
         for l in legs:
             booked[l['contract']] = booked.get(l['contract'], 0.0) + float(l['qty'])
     return pairs, booked, gaps
 
 
-def unbooked_pairs(live, booked):
-    """Live contracts holding more than their slices book -> the extra paired up per
-    coin, largest first. An unbooked remainder is a real position carrying real funding,
-    so it is reported as its own pair (or as an unpaired leg, never dropped)."""
+def live_boros(legs, now_sec):
+    return [l for l in legs if l['maturity'] > now_sec and net_carry(l) is not None]
+
+
+def boros_supports(legs, short, long_, now_sec):
+    live = live_boros(legs, now_sec)
+    if any(boros_pair(l) == (short, long_) for l in live):
+        return True
+    singles = [l for l in live if not l.get('spreadVenues')]
+    return any(l['venue'].upper() == short and l['side'] == 'SHORT' for l in singles) and \
+        any(l['venue'].upper() == long_ and l['side'] == 'LONG' for l in singles)
+
+
+def unbooked_pairs(live, booked, boros=None, now_sec=0):
+    """Pair unattributed quantities only when Boros or the remaining venues prove the
+    pairing. Multiple possible pairs are UNKNOWN, never a largest-first guess."""
     rest = {}
     for contract, qty in live.items():
         extra = abs(qty) - booked.get(contract, 0.0)
@@ -72,22 +92,52 @@ def unbooked_pairs(live, booked):
         side = 'short' if live[contract] < 0 else 'long'
         sides.setdefault(base, {'short': [], 'long': []})[side].append([venue, extra])
     for base, by_side in sides.items():
-        by_side['short'].sort(key=lambda x: -x[1])
-        by_side['long'].sort(key=lambda x: -x[1])
-        while by_side['short'] and by_side['long']:
-            amount = min(by_side['short'][0][1], by_side['long'][0][1])
-            key = (base, by_side['short'][0][0], by_side['long'][0][0])
+        shorts, longs = by_side['short'], by_side['long']
+
+        def take(short_row, long_row):
+            amount = min(short_row[1], long_row[1])
+            key = (base, short_row[0], long_row[0])
             pairs[key] = pairs.get(key, 0.0) + amount
-            by_side['short'][0][1] -= amount
-            by_side['long'][0][1] -= amount
-            if by_side['short'][0][1] <= EPS:
-                by_side['short'].pop(0)
-            if by_side['long'][0][1] <= EPS:
-                by_side['long'].pop(0)
-        for side in ('short', 'long'):
-            for venue, amount in by_side[side]:
-                gaps.append(f'unpaired {base} {side} on {venue}: {amount:g} has no opposite leg')
+            short_row[1] -= amount
+            long_row[1] -= amount
+
+        # A mutually unique live Boros relationship proves the venue pairing first.
+        while shorts and longs:
+            candidates = {(s[0], l[0]) for s in shorts for l in longs
+                          if boros_supports((boros or {}).get(base, []), s[0], l[0], now_sec)}
+            unique = [(s, l) for s in shorts for l in longs if (s[0], l[0]) in candidates
+                      and sum(a == s[0] for a, _ in candidates) == 1
+                      and sum(b == l[0] for _, b in candidates) == 1]
+            if not unique:
+                break
+            for s, l in unique:
+                if s[1] > EPS and l[1] > EPS:
+                    take(s, l)
+            shorts[:] = [s for s in shorts if s[1] > EPS]
+            longs[:] = [l for l in longs if l[1] > EPS]
+        if len(shorts) == 1 and len(longs) == 1:
+            take(shorts[0], longs[0])
+        shorts[:] = [s for s in shorts if s[1] > EPS]
+        longs[:] = [l for l in longs if l[1] > EPS]
+        if shorts and longs:
+            left_short = ', '.join(f'{s}:{q:g}' for s, q in sorted(shorts))
+            left_long = ', '.join(f'{l}:{q:g}' for l, q in sorted(longs))
+            gaps.append(f'ambiguous unattributed {base} residuals: short {left_short}; long {left_long}; '
+                        'no unique economic pairing')
+        else:
+            for side, rows in (('short', shorts), ('long', longs)):
+                for venue, amount in rows:
+                    gaps.append(f'unpaired {base} {side} on {venue}: {amount:g} has no opposite leg')
     return pairs, gaps
+
+
+def ownership_note(key, ownership):
+    qty = ownership['unattributed']
+    if qty <= EPS:
+        return None
+    base, short, long_ = key
+    return (f'账本提示: {qty:g} {base} {short} short / {long_} long 未归属切片；'
+            '数值已计入并按 Boros 覆盖分段，未归属不等于未对冲或需要认领')
 
 
 def page_spread(row, short, long, accepted):
@@ -127,48 +177,53 @@ def net_carry(leg):
     return (entry if leg['side'] == 'SHORT' else -entry) - float(leg.get('settleFeeApr') or 0)
 
 
-def boros_cover(legs, short, long_, qty, now_sec):
-    """The part of this pair a live Boros leg still hedges: qty, locked rate (fraction of
-    notional), maturity, markets. A leg past its maturity hedges nothing and is skipped.
-    A spread leg covers both sides at once; singles need one on each side; when several
-    cover, each contributes what it holds, so a partly covered pair blends only the
-    covered size."""
-    live = [l for l in legs if l['maturity'] > now_sec and net_carry(l) is not None]
+def boros_covers(legs, short, long_, qty, now_sec):
+    """Locked tranches, each with its own rate and maturity.
+
+    Spread legs cover both sides. Singles cover only the same-maturity opposite leg.
+    Different maturities stay separate so one blended rate is never presented as lasting
+    beyond part of its book. Spreads are used first; singles can cover the remainder."""
+    live = live_boros(legs, now_sec)
+    covers, covered = [], 0.0
     spreads = [l for l in live if boros_pair(l) == (short.upper(), long_.upper())]
-    if spreads:
-        covered, carry, ids = 0.0, 0.0, []
-        for leg in sorted(spreads, key=lambda l: abs(float(l['sizeToken']) - qty)):
-            take = min(float(leg['sizeToken']), qty - covered)
-            if take <= EPS:
-                continue
-            covered += take
-            carry += take * net_carry(leg)
-            ids.append(leg['marketId'])
-            if qty - covered <= EPS:
-                break
-        return {'qty': covered, 'rate': carry / covered, 'maturity': best_maturity(live, ids),
-                'markets': ids, 'kind': 'spread'}
+    for leg in sorted(spreads, key=lambda l: abs(float(l['sizeToken']) - qty)):
+        take = min(float(leg['sizeToken']), qty - covered)
+        if take <= EPS:
+            continue
+        covers.append({'qty': take, 'rate': net_carry(leg), 'maturity': leg['maturity'],
+                       'markets': [leg['marketId']], 'kind': 'spread'})
+        covered += take
     singles = [l for l in live if not l.get('spreadVenues')]
     shorts = [l for l in singles if l['venue'].upper() == short.upper() and l['side'] == 'SHORT']
     longs = [l for l in singles if l['venue'].upper() == long_.upper() and l['side'] == 'LONG']
-    if not shorts or not longs:
-        return None
-    cap_short = sum(float(l['sizeToken']) for l in shorts)
-    cap_long = sum(float(l['sizeToken']) for l in longs)
-    covered = min(qty, cap_short, cap_long)
-    if covered <= EPS:
-        return None
-    blend = lambda group, cap: sum(float(l['sizeToken']) * net_carry(l) for l in group) / cap  # noqa: E731
-    return {'qty': covered, 'rate': blend(shorts, cap_short) + blend(longs, cap_long),
-            'maturity': min(l['maturity'] for l in shorts + longs),
-            'markets': [l['marketId'] for l in shorts + longs], 'kind': 'singles'}
+    maturities = sorted({l['maturity'] for l in shorts} & {l['maturity'] for l in longs})
+    for maturity in maturities:
+        if qty - covered <= EPS:
+            break
+        short_group = [l for l in shorts if l['maturity'] == maturity]
+        long_group = [l for l in longs if l['maturity'] == maturity]
+        cap_short = sum(float(l['sizeToken']) for l in short_group)
+        cap_long = sum(float(l['sizeToken']) for l in long_group)
+        take = min(qty - covered, cap_short, cap_long)
+        if take <= EPS:
+            continue
+
+        def blend(group, cap):
+            return sum(float(l['sizeToken']) * net_carry(l) for l in group) / cap
+
+        covers.append({'qty': take, 'rate': blend(short_group, cap_short) + blend(long_group, cap_long),
+                       'maturity': maturity, 'kind': 'singles',
+                       'markets': [l['marketId'] for l in short_group + long_group]})
+        covered += take
+    return covers
 
 
-def best_maturity(live, ids):
-    """The maturity of the spread legs that were used — the later one when a lock is
-    blended across markets, because that is when the last of it stops paying."""
-    used = [l['maturity'] for l in live if l['marketId'] in ids]
-    return max(used) if used else None
+def split_coverage(ownership, legs, short, long_, now_sec):
+    """Keep proven funding-two-leg ownership floating; cover only the fixed/residual book."""
+    total = sum(ownership.values())
+    coverable = ownership['boros-hedge'] + ownership['unattributed']
+    covers = boros_covers(legs, short, long_, coverable, now_sec)
+    return covers, max(0.0, total - sum(c['qty'] for c in covers))
 
 
 def unmatched_boros(boros, locked, now_sec):

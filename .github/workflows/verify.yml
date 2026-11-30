@@ -33,6 +33,8 @@ jobs:
       - run: yarn install --frozen-lockfile
       - run: yarn --cwd web install --frozen-lockfile
       - run: yarn verify
+      # Python read-only skills have their own standard-library offline suite.
+      - run: yarn verify:skills
       # `verify` only typechecks the web package; the Vite build is what every
       # install runs, so a break here is a broken install.
       - run: yarn --cwd web build

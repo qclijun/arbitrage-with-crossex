@@ -1,0 +1,116 @@
+"""Report-level ownership checks with mocked terminal reads; no live account or network."""
+import importlib.util
+import io
+import json
+from pathlib import Path
+import sys
+import unittest
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[2]
+SKILL = ROOT / '.agents/skills/review-floating-spreads'
+sys.path.insert(0, str(SKILL))
+spec = importlib.util.spec_from_file_location('review_floating_spreads_report', SKILL / 'spreads.py')
+spreads = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(spreads)
+
+NOW_MS = 1_795_996_800_000
+MATURITY = 1_798_156_800
+ADDRESS = '0x' + '0' * 40
+
+
+def position(symbol, qty):
+    return {'symbol': symbol, 'positionQty': str(qty), 'positionValue': str(abs(qty) * 80_000)}
+
+
+def run_report(slices, positions=None, boros_legs=None):
+    boros_leg = {'marketId': 243, 'venue': 'HYPERLIQUID', 'side': 'SHORT', 'sizeToken': 0.1224,
+                 'entryApr': 0.03, 'settleFeeApr': 0.001, 'spreadVenues': ['HYPERLIQUID', 'GATE'],
+                 'maturity': MATURITY, 'notionalUsd': 10_000}
+    if positions is None:
+        positions = [position('HYPERLIQUID_FUTURE_BTC_USDC', -0.1224),
+                     position('GATE_FUTURE_BTC_USDT', 0.1224)]
+    if boros_legs is None:
+        boros_legs = [boros_leg]
+
+    def fake_api(path, timeout):
+        if path == '/api/slices':
+            return {'slices': slices}
+        if path == '/api/positions':
+            return {'positions': positions}
+        if path == f'/api/asset-view/{ADDRESS}':
+            return {'assets': [{'base': 'BTC', 'borosOpen': boros_legs}]}
+        if path == '/api/funding-spreads':
+            return {'rows': []}
+        raise AssertionError(path)
+
+    with mock.patch.object(spreads, 'api', side_effect=fake_api), \
+            mock.patch.object(spreads, 'risk_root', return_value=ADDRESS), \
+            mock.patch.object(spreads, 'rates', return_value=[]), \
+            mock.patch.object(spreads.time, 'time', return_value=NOW_MS / 1000), \
+            mock.patch('sys.argv', ['spreads.py', '--json']), \
+            mock.patch('sys.stdout', new_callable=io.StringIO) as out:
+        rc = spreads.main()
+    return rc, json.loads(out.getvalue())
+
+
+class OwnershipReportTest(unittest.TestCase):
+    def test_claimed_boros_hedge_is_locked_without_an_unattributed_warning(self):
+        slices = [{'id': 'claim:one', 'kind': 'boros-hedge', 'legs': [
+            {'contract': 'HYPERLIQUID_FUTURE_BTC_USDC', 'side': 'short', 'qty': '0.1224'},
+            {'contract': 'GATE_FUTURE_BTC_USDT', 'side': 'long', 'qty': '0.1224'},
+        ]}]
+        rc, report = run_report(slices)
+        self.assertEqual(rc, 0)
+        self.assertEqual(report['warnings'], [])
+        self.assertEqual(report['gaps'], [])
+        self.assertEqual(len(report['locked']), 1)
+        self.assertEqual(report['locked'][0]['pairOwnership']['boros-hedge'], 0.1224)
+        self.assertEqual(report['locked'][0]['pairOwnership']['unattributed'], 0)
+        self.assertEqual(report['floating'], [])
+
+    def test_unattributed_boros_residual_is_locked_but_keeps_an_ownership_note(self):
+        rc, report = run_report([])
+        self.assertEqual(rc, 0)
+        self.assertEqual(report['gaps'], [])
+        self.assertEqual(len(report['locked']), 1)
+        self.assertEqual(report['locked'][0]['pairOwnership']['unattributed'], 0.1224)
+        self.assertEqual(len(report['warnings']), 1)
+        self.assertIn('未归属不等于未对冲', report['warnings'][0])
+
+    def test_wholly_ambiguous_book_returns_its_gap_instead_of_no_pairs(self):
+        positions = [position('HYPERLIQUID_FUTURE_BTC_USDC', -1), position('OKX_FUTURE_BTC_USDT', -2),
+                     position('GATE_FUTURE_BTC_USDT', 1), position('BINANCE_FUTURE_BTC_USDT', 2)]
+        rc, report = run_report([], positions, [])
+        self.assertEqual(rc, 2)
+        self.assertEqual(report['locked'], [])
+        self.assertEqual(report['floating'], [])
+        self.assertIn('ambiguous unattributed BTC residuals', report['gaps'][0])
+
+    def test_partial_window_coverage_is_explicit_in_the_totals(self):
+        slices = [{'id': 'fs-one', 'kind': 'funding-two-leg', 'legs': [
+            {'contract': 'HYPERLIQUID_FUTURE_BTC_USDC', 'side': 'short', 'qty': '0.1224'},
+            {'contract': 'GATE_FUTURE_BTC_USDT', 'side': 'long', 'qty': '0.1224'},
+        ]}]
+        rc, report = run_report(slices, boros_legs=[])
+        self.assertEqual(rc, 2)
+        self.assertEqual(len(report['floating']), 1)
+        coverage = report['totals']['floating']['coverage']['24']
+        self.assertEqual(coverage['pricedRows'], 0)
+        self.assertEqual(coverage['rows'], 1)
+        self.assertEqual(coverage['pricedNotional'], 0)
+        self.assertGreater(coverage['totalNotional'], 0)
+
+
+class CurrentNoteTest(unittest.TestCase):
+    def test_zero_deribit_quote_marks_the_current_column(self):
+        row = {'venues': [{'venue': 'LIGHTER', 'apr': 0.1}, {'venue': 'DERIBIT', 'apr': 0}]}
+        self.assertIn('单边年化', spreads.current_notes(row, 'LIGHTER', 'DERIBIT')[0])
+
+    def test_nonzero_deribit_quote_needs_no_note(self):
+        row = {'venues': [{'venue': 'LIGHTER', 'apr': 0.1}, {'venue': 'DERIBIT', 'apr': 0.02}]}
+        self.assertEqual(spreads.current_notes(row, 'LIGHTER', 'DERIBIT'), [])
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -2,16 +2,16 @@
 """Read-only: the spread of every open two-leg pair — locked where Boros covers it,
 floating (now / 24 h / 7 d / 30 d) where nothing does.
 
-A "floating pair" is a `funding-two-leg` position: one perp short on the venue paying
-more funding, one perp long on the venue paying less. Once a Boros leg still in its term
-sits against it, the spread is no longer floating — the rate was locked at entry, and the
-perps' funding is the hedge that pays for it. So the book is read in two sections:
+An economic pair is one perp short and one perp long. Ledger ownership and Boros coverage
+are separate: `funding-two-leg` is intentionally floating, while `boros-hedge` and
+unattributed quantities can be covered by a live Boros leg. The report has two sections:
 
-  locked    a live Boros leg covers the pair: its ENTRY rate, net of settlement fees, on
-            notional — what the pair earns until maturity. The perps' funding windows are
-            the hedge and are deliberately not reported as that pair's return.
-  floating  nothing covers it: the settled funding spread of the last 24 h / 7 d / 30 d,
-            plus the venues' current quotes. This is what moves until hedged or closed.
+  locked    a live Boros leg covers the fixed/residual book: its ENTRY rate, net of
+            settlement fees, on notional. Each maturity is a separate tranche.
+  floating  the funding-two-leg book and anything without cover: settled funding over the
+            requested windows, plus the venues' current quotes.
+
+Unattributed ownership is only a note; it is not missing hedge evidence or a claim prompt.
 
 This file is the reader and the report: the terminal and venue IO, the assembly, the two
 tables. The book logic lives in `pairbook.py`, the settled windows in `funding_windows.py`.
@@ -78,6 +78,15 @@ def window_label(hours):
     return f'{hours}h' if hours == 24 or hours % 24 else f'{hours // 24}d'
 
 
+def current_notes(row, short, long_):
+    if not row or 'DERIBIT' not in (short, long_):
+        return []
+    deribit = next((v for v in row['venues'] if v['venue'] == 'DERIBIT'), None)
+    if deribit and deribit.get('apr') == 0:
+        return ['DERIBIT 当期费率为 0；now 接近另一腿的单边年化，已结算窗口不受影响']
+    return []
+
+
 def risk_root():
     """The wallet the server-side monitors run on. The Position page can track a DIFFERENT
     wallet (it lives in the browser), so a run against another one must pass --address."""
@@ -113,27 +122,10 @@ def main():
     except (Gap, OSError, ValueError) as exc:
         print(f'error: cannot read the slice book: {exc}', file=sys.stderr)
         return 1
-    pairs, booked, pair_gaps = pairbook.booked_pairs(slices)
+    pairs, booked, pair_gaps = pairbook.sliced_pairs(slices)
     gaps += pair_gaps
 
-    live, unit = {}, {}
-    try:
-        for p in api('/api/positions', timeout=TERMINAL_TIMEOUT)['positions']:
-            qty = float(p['positionQty'])
-            if abs(qty) <= pairbook.EPS:
-                continue
-            live[p['symbol']] = qty
-            unit[p['symbol']] = float(p['positionValue']) / abs(qty)
-        extra, extra_gaps = pairbook.unbooked_pairs(live, booked)
-        for key, qty in extra.items():
-            pairs[key] = pairs.get(key, 0.0) + qty
-            if not coins or key[0] in coins:
-                warnings.append(f'账本缺口: {qty:g} {key[0]} {key[1]} short / {key[2]} long 没有切片（归属未知，仍计入）')
-        gaps += extra_gaps
-    except (Gap, OSError, ValueError) as exc:
-        gaps.append(f'live positions unreadable ({exc}): sizes are the slices\' own, not the venue\'s')
-
-    # Which Boros legs are still in their term: a matured leg hedges nothing.
+    # Coverage also disambiguates residual venue pairs, so read it before pairing them.
     address = args.address or risk_root()
     boros = {}
     if not address:
@@ -145,6 +137,21 @@ def main():
                 boros[asset['base'].upper()] = asset.get('borosOpen') or []
         except (Gap, OSError, ValueError) as exc:
             gaps.append(f'asset-view unreadable for {address} ({exc}): every pair reads as floating')
+
+    live, unit = {}, {}
+    try:
+        for p in api('/api/positions', timeout=TERMINAL_TIMEOUT)['positions']:
+            qty = float(p['positionQty'])
+            if abs(qty) <= pairbook.EPS:
+                continue
+            live[p['symbol']] = qty
+            unit[p['symbol']] = float(p['positionValue']) / abs(qty)
+        extra, extra_gaps = pairbook.unbooked_pairs(live, booked, boros, now // 1000)
+        for key, qty in extra.items():
+            pairs.setdefault(key, pairbook.empty_ownership())['unattributed'] += qty
+        gaps += extra_gaps
+    except (Gap, OSError, ValueError) as exc:
+        gaps.append(f'live positions unreadable ({exc}): sizes are the slices\' own, not the venue\'s')
 
     # Which contract each (coin, venue) we hold is quoted in and what one unit costs: the
     # page may price the same venue in the other quote, and a USDC mark cannot stand in.
@@ -175,18 +182,25 @@ def main():
         return series[key]
 
     locked, floating = [], []
-    for (base, short, long_), qty in sorted(pairs.items()):
+    for key, ownership in sorted(pairs.items()):
+        base, short, long_ = key
         if coins and base not in coins:
             continue
+        qty = sum(ownership.values())
+        note = pairbook.ownership_note(key, ownership)
+        if note:
+            warnings.append(note)
         price = next((unit_by_venue[(base, venue)] for venue in (short, long_)
                       if (base, venue) in unit_by_venue), None)
-        cover = pairbook.boros_cover(boros.get(base, []), short, long_, qty, now // 1000)
-        if cover:
+        if price is None:
+            gaps.append(f'{base} {short}/{long_}: no usable position price; notional is unknown')
+        covers, rest = pairbook.split_coverage(ownership, boros.get(base, []), short, long_, now // 1000)
+        for cover in covers:
             locked.append({'base': base, 'short': short, 'long': long_, 'qty': cover['qty'],
                            'notional': cover['qty'] * price if price else None,
                            'rate': cover['rate'] * 100, 'maturity': cover['maturity'],
-                           'markets': cover['markets'], 'kind': cover['kind'], 'pairQty': qty})
-        rest = qty - (cover['qty'] if cover else 0.0)
+                           'markets': cover['markets'], 'kind': cover['kind'], 'pairQty': qty,
+                           'pairOwnership': ownership})
         if rest <= pairbook.EPS * max(1.0, qty):
             continue
         row = page.get(base)
@@ -194,9 +208,10 @@ def main():
         current, why = pairbook.page_spread(row, short, long_, accepted) if page_ok else (None, None)
         if why:
             gaps.append(f'{base} {short}/{long_}: {why}')
+        notes = current_notes(row, short, long_) if current is not None else []
         row_out = {'base': base, 'short': short, 'long': long_, 'qty': rest, 'price': price,
                    'notional': rest * price if price else None, 'now': current,
-                   'windows': {}, 'gaps': []}
+                   'windows': {}, 'gaps': [], 'notes': notes, 'pairOwnership': ownership}
         rows = {}
         for venue in (short, long_):
             got = history(venue, base)
@@ -221,7 +236,7 @@ def main():
         gaps += [f'{base} {short}/{long_}: {g}' for g in row_out['gaps']]
         floating.append(row_out)
 
-    if not locked and not floating:
+    if not locked and not floating and not gaps:
         print('error: no open two-leg pair in the book', file=sys.stderr)
         return 1
 
@@ -232,10 +247,20 @@ def main():
             {b: legs for b, legs in boros.items() if not coins or b in coins}, locked, now // 1000)
 
     keys = ('now',) + tuple(str(h) for h in hours)
-    priced = {'locked': [r for r in locked if r['notional']], 'floating': [r for r in floating if r['notional']]}
-    totals = {name: {'notional': sum(r['notional'] for r in rows),
-                     **{k: weighted_average(rows, k) for k in (('locked',) if name == 'locked' else keys)}}
-              for name, rows in priced.items()}
+    all_rows = {'locked': locked, 'floating': floating}
+    priced = {name: [r for r in rows if r['notional']] for name, rows in all_rows.items()}
+    totals = {}
+    for name, rows in all_rows.items():
+        columns = ('locked',) if name == 'locked' else keys
+        totals[name] = {'notional': sum(r['notional'] for r in priced[name]),
+                        **{k: weighted_average(rows, k) for k in columns}, 'coverage': {}}
+        for k in columns:
+            covered = [r for r in rows if r['notional'] and value(r, k) is not None]
+            totals[name]['coverage'][k] = {
+                'pricedRows': len(covered), 'rows': len(rows),
+                'pricedNotional': sum(r['notional'] for r in covered),
+                'totalNotional': sum(r['notional'] for r in rows if r['notional']),
+            }
 
     if args.json:
         print(json.dumps({'asOf': now, 'address': address, 'hours': hours, 'locked': locked,
@@ -268,13 +293,26 @@ def main():
             for r in floating:
                 name = f'{r["base"]} {r["short"]}/{r["long"]}'
                 money = f'{r["notional"]:,.0f}' if r['notional'] else 'n/a'
-                print(f'{name:34s} {money:>10s} {form(r["now"]):>9s}'
+                current = form(r['now']) + ('*' if r['notes'] else '')
+                print(f'{name:34s} {money:>10s} {current:>9s}'
                       + ''.join(f'{form(r["windows"][str(h)]):>9s}' for h in hours))
+            for r in floating:
+                name = f'{r["base"]} {r["short"]}/{r["long"]}'
+                for note in r['notes']:
+                    print(f'* {name}: {note}')
             print(f'{"合计 / 名义加权":34s} {totals["floating"]["notional"]:>10,.0f} '
                   f'{form(totals["floating"]["now"]):>9s}'
                   + ''.join(f'{form(totals["floating"][str(h)]):>9s}' for h in hours))
             names = {'now': 'now'} | {k: window_label(int(k)) for k in keys if k != 'now'}
             print('≈ USD/天  ' + '  '.join(f'{names[k]} {daily_usd(priced["floating"], k):.2f}' for k in keys))
+        for name, columns in (('locked', ('locked',)), ('floating', keys)):
+            for k in columns:
+                c = totals[name]['coverage'][k]
+                if c['pricedRows'] != c['rows']:
+                    label = k if k in ('now', 'locked') else window_label(int(k))
+                    print(f'! 合计覆盖: {name} {label} 仅 {c["pricedRows"]}/{c["rows"]} 行、'
+                          f'{c["pricedNotional"]:,.0f}/{c["totalNotional"]:,.0f} USDT；'
+                          '加权利差与 USD/天只含已定价行')
         for w in warnings:
             print(f'! {w}')
         for g in gaps:

@@ -52,6 +52,7 @@ suite on every edit:
    python3 -m unittest discover -s tests/latency -v      # engine latency/exposure report
    python3 -m unittest discover -s tests/skills -v       # read-only skill-side tools
    ```
+   `yarn verify:skills` is the non-verbose `tests/skills` shortcut; CI runs it beside `yarn verify`.
 3. **Tier 3 — Full verification (cross-cutting / release):** run `yarn verify` and `yarn --cwd web build` when changing shared infrastructure/contracts across backend and UI, or before a release/PR merge.
 
 There is no formatter or linter script. Match the surrounding style.
