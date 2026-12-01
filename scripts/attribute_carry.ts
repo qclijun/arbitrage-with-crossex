@@ -19,7 +19,12 @@
  *
  *   npx tsx scripts/attribute_carry.ts
  *   npx tsx scripts/attribute_carry.ts --hours 24,72,168 --equity 3813
+ *   npx tsx scripts/attribute_carry.ts --from 2026-11-01 --to 2026-12-01 --equity 12305
  *   npx tsx scripts/attribute_carry.ts --json
+ *
+ * `--hours` looks back from now; `--from/--to` name one closed range in Taipei
+ * time. They are mutually exclusive, so an explicit month never has to be
+ * reconstructed by subtracting one lookback from another.
  *
  * Exit codes: 0 = computed; 2 = computed but a window exceeds what a feed
  * covers (or paging hit its cap), so the totals for that window are partial;
@@ -32,22 +37,16 @@ import {
   buildWindowReport,
   fetchAccountBook,
   hasCoverageGap,
+  resolveWindows,
+  assertKnownArgs,
+  flagValue,
   type LedgerRow,
   type TradeFill,
 } from './attribute_carry_core';
 import { buildStrategySplit, type StrategyPosition, type StrategySliceLeg } from './strategy_split';
 
 const argv = process.argv.slice(2);
-const flag = (name: string): string | undefined => {
-  const i = argv.indexOf(name);
-  return i >= 0 ? argv[i + 1] : undefined;
-};
 const asJson = argv.includes('--json');
-const windows = [...new Set((flag('--hours') ?? '24,168')
-  .split(',')
-  .map((h) => Number(h.trim()))
-  .filter((h) => Number.isFinite(h) && h > 0))].sort((a, b) => a - b);
-const equity = Number(flag('--equity'));
 
 const fmt = (n: number, digits = 4) => (n >= 0 ? '+' : '') + n.toFixed(digits);
 
@@ -255,18 +254,31 @@ function printCoinTable(w: ReturnType<typeof buildWindowReport>) {
   console.log(`  ${padTo('小计', 6)}${padTo(cellOf(combine(fixed, w.hours)), 30)}${cellOf(combine(floating, w.hours))}`);
 }
 
+/** `7d`/`24h` for the default lookbacks, otherwise the window's own length. */
+const windowLabel = (hours: number) =>
+  hours === 168 ? '7d' : hours === 24 ? '24h' : `${Number(hours.toFixed(2))}h`;
+
 async function main() {
-  if (windows.length === 0) throw new Error('--hours needs at least one positive number');
-  const maxHours = windows[windows.length - 1];
+  assertKnownArgs(argv);
+  const equity = Number(flagValue(argv, '--equity'));
   const nowSec = Math.floor(Date.now() / 1000);
-  const maxFromMs = (nowSec - maxHours * 3600) * 1000;
+  const windows = resolveWindows({
+    hours: flagValue(argv, '--hours'),
+    from: flagValue(argv, '--from'),
+    to: flagValue(argv, '--to'),
+    nowSec,
+  });
+  // One read span covers every window: the widest range asked for.
+  const fromSec = Math.min(...windows.map((w) => w.fromSec));
+  const toSec = Math.max(...windows.map((w) => w.toSec));
+  const fromMs = fromSec * 1000;
   const cfg = JSON.parse(readFileSync('data/risk-monitor/config.json', 'utf8')) as { root?: string };
   const root = (cfg.root ?? '').trim();
   if (!/^0x[0-9a-fA-F]{40}$/.test(root)) throw new Error('config root is not a 20-byte address');
 
   const c = makeClients();
   const [book, prices, ledger] = await Promise.all([
-    fetchAccountBook(c.crossEx, maxFromMs, nowSec * 1000),
+    fetchAccountBook(c.crossEx, fromMs, toSec * 1000),
     spotPrices(c),
     Promise.resolve(loadLedger(root)),
   ]);
@@ -290,7 +302,7 @@ async function main() {
     // window still holds one; its residual perp quantity is that hedge.
     const borosCoins = new Set<string>();
     for (const r of ledger) {
-      if (Number(r.timeSec) <= nowSec - maxHours * 3600) continue;
+      if (Number(r.timeSec) <= fromSec) continue;
       const tokenId = /^0x[0-9a-f]{40}[0-9a-f]{4}([0-9a-f]{2})[0-9a-f]{6}$/.exec(String(r.marketAcc ?? '').toLowerCase())?.[1];
       const base = tokenId === '02' ? 'ETH' : tokenId === '01' ? 'BTC' : null;
       if (base) borosCoins.add(base);
@@ -304,7 +316,7 @@ async function main() {
   }
   if (split) {
     try {
-      const read = await readFills(c, maxFromMs);
+      const read = await readFills(c, fromMs);
       fills = read.fills;
       splitNotes.push(...read.notes);
     } catch (err) {
@@ -312,9 +324,9 @@ async function main() {
     }
   }
 
-  const report = windows.map((hours) => buildWindowReport({
-    hours,
-    nowSec,
+  const report = windows.map((w) => buildWindowReport({
+    fromSec: w.fromSec,
+    toSec: w.toSec,
     bookRows: book.rows,
     ledger,
     prices,
@@ -330,9 +342,14 @@ async function main() {
   } else {
     console.log(`资金费 vs Boros 结算归因  快照 ${stamp(nowSec)}（台北）`);
     console.log(`价格：ETH ${prices.ETH} / BTC ${prices.BTC}（Gate 现货最新价）· USDT/USDC 按 1:1`);
+    // A past window keeps today's margin and equity denominators; say so rather
+    // than let the annualised figures read as measured.
+    if (toSec < nowSec - 60) {
+      console.log(`⚠ 窗口结束于过去：保证金与权益取当前快照，分币与折权益年化仅作尺度参考`);
+    }
     for (const note of splitNotes) console.log(`⚠ ${note}`);
     for (const w of report) {
-      console.log(`\n【${w.hours === 168 ? '7d' : `${w.hours}h`}】${stamp(w.fromSec)} → ${stamp(w.toSec)}`);
+      console.log(`\n【${windowLabel(w.hours)}】${stamp(w.fromSec)} → ${stamp(w.toSec)}`);
       if (w.byStrategy) printCoinTable(w);
       const venues = w.funding.byVenue.map((f) => `${f.venue} ${fmt(f.usd, 2)}`).join(' / ');
       const boros = w.boros.pools.map((p) => `${p.pool.replace(' cross', '')} ${fmt(p.usd, 2)}`).join(' / ');

@@ -103,8 +103,8 @@ describe('byStrategy in a window report', () => {
 
   it('places each dollar on a coin and a construction without changing the totals', () => {
     const report = buildWindowReport({
-      hours: 24,
-      nowSec: NOW,
+      fromSec: NOW - 24 * 3600,
+      toSec: NOW,
       bookRows: [
         row({ businessId: 'p-lighter_1', change: '4' }),
         row({ businessId: 'p-bybit_1', exchangeType: 'CROSSEX', change: '-1' }),
@@ -130,8 +130,8 @@ describe('byStrategy in a window report', () => {
 
   it('drops a fee from another window instead of charging it twice', () => {
     const report = buildWindowReport({
-      hours: 24,
-      nowSec: NOW,
+      fromSec: NOW - 24 * 3600,
+      toSec: NOW,
       bookRows: [row({ businessId: 'p-lighter_1', change: '1' })],
       ledger: [ledgerRow({})],
       prices: { ETH: 2000, BTC: 60000 },
@@ -143,8 +143,8 @@ describe('byStrategy in a window report', () => {
 
   it('annualises each construction on the margin it occupies', () => {
     const report = buildWindowReport({
-      hours: 24,
-      nowSec: NOW,
+      fromSec: NOW - 24 * 3600,
+      toSec: NOW,
       bookRows: [
         row({ businessId: 'p-lighter_1', change: '2' }),
         row({ businessId: 'p-okx_1', exchangeType: 'CROSSEX', change: '-1' }),
@@ -166,8 +166,8 @@ describe('byStrategy in a window report', () => {
 
   it('leaves a fixed construction unpriced when Boros margin is missing', () => {
     const report = buildWindowReport({
-      hours: 24,
-      nowSec: NOW,
+      fromSec: NOW - 24 * 3600,
+      toSec: NOW,
       bookRows: [row({ businessId: 'p-okx_1', exchangeType: 'CROSSEX', change: '-1' })],
       ledger: [ledgerRow({ settlementToken: '0' })],
       prices: { ETH: 2000, BTC: 60000 },
@@ -188,8 +188,8 @@ describe('byStrategy in a window report', () => {
 
   it('says why the split is missing rather than reporting zeros', () => {
     const report = buildWindowReport({
-      hours: 24,
-      nowSec: NOW,
+      fromSec: NOW - 24 * 3600,
+      toSec: NOW,
       bookRows: [row({ change: '1' })],
       ledger: [ledgerRow({})],
       prices: { ETH: 2000, BTC: 60000 },
@@ -248,8 +248,8 @@ describe('a slice redeemed inside the window', () => {
 
   it('does not charge the closing fee to the fixed book', () => {
     const report = buildWindowReport({
-      hours: 24,
-      nowSec: NOW,
+      fromSec: NOW - 24 * 3600,
+      toSec: NOW,
       bookRows: [
         { statementType: 'FUNDING_FEE', exchangeType: 'CROSSEX', coin: 'USDT', change: '-2', createTime: String((BORN + HOUR) * 1000), businessId: 'p-gate_1' },
         { statementType: 'TRADING_FEE', exchangeType: 'CROSSEX', coin: 'USDT', change: '-4', createTime: String((NOW - 3 * HOUR) * 1000) },
@@ -272,8 +272,8 @@ describe('a slice redeemed inside the window', () => {
 
   it('charges a closing fill to the floating book even when its movement books in the same instant', () => {
     const report = buildWindowReport({
-      hours: 24,
-      nowSec: NOW,
+      fromSec: NOW - 24 * 3600,
+      toSec: NOW,
       bookRows: [
         { statementType: 'TRADING_FEE', exchangeType: 'CROSSEX', coin: 'USDT', change: '-4', createTime: String(CLOSED * 1000 + 500) },
       ],
@@ -290,8 +290,8 @@ describe('a slice redeemed inside the window', () => {
 
   it('charges an opening fill to the floating book it opened', () => {
     const report = buildWindowReport({
-      hours: 24,
-      nowSec: NOW,
+      fromSec: NOW - 24 * 3600,
+      toSec: NOW,
       bookRows: [
         { statementType: 'TRADING_FEE', exchangeType: 'CROSSEX', coin: 'USDT', change: '-4', createTime: String(AT_MS - 500) },
       ],

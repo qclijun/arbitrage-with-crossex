@@ -57,6 +57,81 @@ export interface StrategyBucketOut {
   annualizedOnMargin: number | null;
 }
 
+/** Half-open on the left, closed on the right: (fromSec, toSec]. */
+export interface Window {
+  fromSec: number;
+  toSec: number;
+}
+
+const TAIPEI = '+08:00';
+
+/** `2026-11-01`, `2026-11-01T13:05` or `2026-11-01 13:05:30`, always Taipei.
+ * Parsed by hand on purpose: `Date.parse('2026-11-01')` reads as UTC and would
+ * shift the window 8 hours, and a hand-typed date like 2026-02-31 must fail
+ * rather than roll over into March. */
+export function parseTaipeiTime(text: string): number | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?$/.exec(text.trim());
+  if (!m) return null;
+  const [, y, mo, d, hh = '00', mi = '00', ss = '00'] = m;
+  const wall = `${y}-${mo}-${d}T${hh}:${mi}:${ss}`;
+  const ms = Date.parse(wall + TAIPEI);
+  if (!Number.isFinite(ms)) return null;
+  if (new Date(ms + 8 * 3600 * 1000).toISOString().slice(0, 19) !== wall) return null;
+  return ms / 1000;
+}
+
+/** The flags this script knows. Anything else is a typo, and a typo used to be
+ * ignored: `--hour 720` silently fell back to the default windows and reported a
+ * real number over the wrong span. */
+const FLAGS = new Set(['--hours', '--from', '--to', '--equity', '--json']);
+
+export function assertKnownArgs(args: string[]): void {
+  const unknown = args.filter((a) => a.startsWith('--') && !FLAGS.has(a));
+  if (unknown.length > 0) {
+    throw new Error(`未知参数：${unknown.join(', ')}（可用 --hours/--from/--to/--equity/--json）`);
+  }
+}
+
+/** Value of a `--name value` flag; a flag with no value is an error, never the
+ * next flag swallowed as one. */
+export function flagValue(args: string[], name: string): string | undefined {
+  const i = args.indexOf(name);
+  if (i < 0) return undefined;
+  const value = args[i + 1];
+  if (value === undefined || value.startsWith('--')) throw new Error(`${name} 缺少取值`);
+  return value;
+}
+
+/** One explicit range (`--from`/`--to`) or a list of lookbacks (`--hours`).
+ * The two are refused together: an explicit range names a single window, so
+ * accepting both would have to guess which one wins. */
+export function resolveWindows(input: {
+  hours?: string;
+  from?: string;
+  to?: string;
+  nowSec: number;
+}): Window[] {
+  const { hours, from, to, nowSec } = input;
+  if (from !== undefined || to !== undefined) {
+    if (hours !== undefined) throw new Error('--from/--to 与 --hours 不能同时使用（显式区间只有一个窗口）');
+    if (from === undefined || to === undefined) throw new Error('--from 与 --to 必须同时给出');
+    const fromSec = parseTaipeiTime(from);
+    const toSec = parseTaipeiTime(to);
+    const hint = '用台北时间 YYYY-MM-DD 或 YYYY-MM-DDTHH:MM[:SS]';
+    if (fromSec === null) throw new Error(`--from 无法解析（${hint}）：${from}`);
+    if (toSec === null) throw new Error(`--to 无法解析（${hint}）：${to}`);
+    if (!(fromSec < toSec)) throw new Error('--from 必须早于 --to');
+    if (toSec > nowSec) throw new Error('--to 不能晚于现在');
+    return [{ fromSec, toSec }];
+  }
+  const list = [...new Set((hours ?? '24,168')
+    .split(',')
+    .map((h) => Number(h.trim()))
+    .filter((h) => Number.isFinite(h) && h > 0))].sort((a, b) => a - b);
+  if (list.length === 0) throw new Error('--hours needs at least one positive number');
+  return list.map((h) => ({ fromSec: nowSec - h * 3600, toSec: nowSec }));
+}
+
 interface AccountBookClient {
   listCrossexAccountBook(request: { limit: number; page: number; from: number; to: number }): Promise<{ body?: unknown }>;
 }
@@ -82,8 +157,8 @@ export async function fetchAccountBook(c: AccountBookClient, fromMs: number, toM
 }
 
 export function buildWindowReport(input: {
-  hours: number;
-  nowSec: number;
+  fromSec: number;
+  toSec: number;
   bookRows: AccountRow[];
   ledger: LedgerRow[];
   prices: { ETH: number; BTC: number };
@@ -94,8 +169,9 @@ export function buildWindowReport(input: {
   /** Why the split is missing, when it is; a gap, not a zero. */
   splitGap?: string | null;
 }) {
-  const { hours, nowSec, bookRows, ledger, prices, equityUsd } = input;
-  const fromSec = nowSec - hours * 3600;
+  const { fromSec, toSec, bookRows, ledger, prices, equityUsd } = input;
+  const hours = (toSec - fromSec) / 3600;
+  if (!(hours > 0)) throw new Error('window needs fromSec < toSec');
   const fromMs = fromSec * 1000;
   const funding = new Map<string, number>();
   const fees = new Map<string, number>();
@@ -104,7 +180,7 @@ export function buildWindowReport(input: {
   let transfers = 0;
   for (const r of bookRows) {
     const t = Number(r.createTime);
-    if (!(t > fromMs && t <= nowSec * 1000)) continue;
+    if (!(t > fromMs && t <= toSec * 1000)) continue;
     if (r.statementType === 'TRANSFER_IN' || r.statementType === 'TRANSFER_OUT') {
       transfers += 1;
       continue;
@@ -135,7 +211,7 @@ export function buildWindowReport(input: {
   const pools = new Map<string, { tokenId: string; native: number; events: number; firstSec: number }>();
   for (const r of ledger) {
     const sec = Number(r.timeSec);
-    if (sec <= fromSec || sec > nowSec) continue;
+    if (sec <= fromSec || sec > toSec) continue;
     const acc = String(r.marketAcc ?? '').toLowerCase();
     // 0x · root(40) · accountId(4) · tokenId(2) · marketId(6)
     const tokenId = /^0x[0-9a-f]{40}[0-9a-f]{4}([0-9a-f]{2})[0-9a-f]{6}$/.exec(acc)?.[1] ?? '??';
@@ -193,7 +269,7 @@ export function buildWindowReport(input: {
     for (const r of bookRows) {
       if (!r.statementType.startsWith('FUNDING') || !STABLE.has(r.coin)) continue;
       const t = Number(r.createTime);
-      if (!(t > fromMs && t <= nowSec * 1000)) continue;
+      if (!(t > fromMs && t <= toSec * 1000)) continue;
       const usd = Number(r.change);
       if (!Number.isFinite(usd)) continue;
       const ref = split.position.get(String(r.businessId ?? '').split('_')[0]) ?? null;
@@ -215,7 +291,7 @@ export function buildWindowReport(input: {
     }
     if (fills) {
       // Only this window's fills: the caller reads one span for every window.
-      const windowed = fills.filter((f) => f.sec > fromSec && f.sec <= nowSec);
+      const windowed = fills.filter((f) => f.sec > fromSec && f.sec <= toSec);
       const fillsTotal = windowed.reduce((a, f) => a + f.feeUsd, 0);
       // The book posts fees as a negative change; the fills carry a magnitude.
       if (Math.abs(fillsTotal + total(fees)) > 0.5) {
@@ -234,7 +310,7 @@ export function buildWindowReport(input: {
     // never per settlement row.
     for (const ref of split.position.values()) {
       const margin = split.perpMargin.get(`${ref.symbol}|${ref.side}`) ?? 0;
-      const floating = split.share(ref.symbol, ref.side, nowSec);
+      const floating = split.share(ref.symbol, ref.side, toSec);
       if (floating > 0) bucketOf(ref.coin ?? UNPLACED, 'floating').margin += margin * floating;
       if (1 - floating > 1e-12) bucketOf(ref.coin ?? UNPLACED, residualKind(split, ref.coin)).margin += margin * (1 - floating);
     }
@@ -285,7 +361,7 @@ export function buildWindowReport(input: {
   return {
     hours,
     fromSec,
-    toSec: nowSec,
+    toSec,
     funding: { byVenue: sums(funding), usd: fundingUsd },
     tradingFee: { byVenue: sums(fees), usd: total(fees) },
     interest: { byVenue: sums(interest), usd: total(interest) },
