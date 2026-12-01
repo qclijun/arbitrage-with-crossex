@@ -217,6 +217,8 @@ export function parseLighter(json: unknown): VenueFundingRate[] {
 
 /** Deribit USDC book summaries: funding accrues continuously and `current_funding` is the instantaneous rate
  * quoted per 8 h, so one hour accrues exactly an eighth of it — the same hour `interest_1h` settles.
+ * Inside the damper that instantaneous rate is legitimately zero. `funding_8h` is the window's projected,
+ * time-weighted accumulation, not a replacement for the instantaneous quote.
  * https://support.deribit.com/hc/en-us/articles/31424939178397-Funding-Specifications */
 export function parseDeribit(json: unknown): VenueFundingRate[] {
   const out: VenueFundingRate[] = [];

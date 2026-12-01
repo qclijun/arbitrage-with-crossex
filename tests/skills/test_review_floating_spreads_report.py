@@ -103,9 +103,12 @@ class OwnershipReportTest(unittest.TestCase):
 
 
 class CurrentNoteTest(unittest.TestCase):
-    def test_zero_deribit_quote_marks_the_current_column(self):
+    def test_zero_deribit_quote_explains_the_damper_instead_of_calling_it_a_proxy(self):
         row = {'venues': [{'venue': 'LIGHTER', 'apr': 0.1}, {'venue': 'DERIBIT', 'apr': 0}]}
-        self.assertIn('单边年化', spreads.current_notes(row, 'LIGHTER', 'DERIBIT')[0])
+        note = spreads.current_notes(row, 'LIGHTER', 'DERIBIT')[0]
+        self.assertIn('±0.025% 阻尼区', note)
+        self.assertIn('有效值', note)
+        self.assertNotIn('单边年化', note)
 
     def test_nonzero_deribit_quote_needs_no_note(self):
         row = {'venues': [{'venue': 'LIGHTER', 'apr': 0.1}, {'venue': 'DERIBIT', 'apr': 0.02}]}

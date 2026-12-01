@@ -83,7 +83,8 @@ def current_notes(row, short, long_):
         return []
     deribit = next((v for v in row['venues'] if v['venue'] == 'DERIBIT'), None)
     if deribit and deribit.get('apr') == 0:
-        return ['DERIBIT 当期费率为 0；now 接近另一腿的单边年化，已结算窗口不受影响']
+        return ['DERIBIT 处于 ±0.025% 阻尼区，瞬时费率为 0（有效值，非数据缺失）；'
+                'now 按 0 计算，已结算窗口不受影响']
     return []
 
 
