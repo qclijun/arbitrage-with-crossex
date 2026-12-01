@@ -72,8 +72,8 @@ Boros 覆盖从 `/api/asset-view/<address>` 读；地址默认取 `data/risk-mon
 
 ## 归属、认领或减仓追问
 
-不要从本技能的提示推导操作效果；先读事实源：
+不要从本技能的提示推导操作效果。先读 `GLOSSARY.md` 的「经济配对」「Boros 覆盖」「未归属持仓」和 `docs/agents/architecture.md` 的切片导航，再按问题核对实现：
 
 - Position 配对：`web/src/panels/assets/sliceUnits.ts`。
-- 固定/浮动收益拆分：`scripts/attribute_carry.ts`、`scripts/strategy_split.ts`。固定桶是有 Boros 币种的非 `funding-two-leg` 余量，不依赖 `boros-hedge` 认领。
-- 认领约束与 UI 承诺：`src/engine/claim-preview.ts`、`web/src/panels/assets/StrategyOwnership.tsx`。认领不回填历史盈亏，也不会自动改变现有平仓入口。
+- 固定/浮动收益拆分：`scripts/attribute_carry.ts`、`scripts/strategy_split.ts`。
+- 认领约束与 UI 承诺：`src/engine/claim-preview.ts`、`web/src/panels/assets/StrategyOwnership.tsx`。

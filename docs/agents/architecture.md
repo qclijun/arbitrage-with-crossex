@@ -49,6 +49,12 @@ code allowed to mutate state or call venue-mutating endpoints.
   the normal loop reads fresh evidence and atomically applies at most one
   command per pass. A claim changes current quantity ownership, never trades
   or backfills slice cash flows; insufficient attribution remains UNKNOWN.
+  Keep ownership, economic pairing, Boros coverage and carry attribution distinct
+  when answering read-only questions. Position pairing is implemented by
+  `web/src/panels/assets/sliceUnits.ts`, fixed/floating carry attribution by
+  `scripts/strategy_split.ts` (wired by `attribute_carry.ts`), and claim validation
+  by `engine/claim-preview.ts`; read those implementations before making claims
+  about ownership, closing or attribution effects.
 - Leverage a deal owns (`PairRow.leverage`, `engine/leverage.ts`) is set by the engine,
   one leg per tick, before anything is placed; a refusal or an unconfirmed outcome
   ends the deal with nothing placed. The funding-opportunity admission
