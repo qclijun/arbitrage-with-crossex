@@ -13,9 +13,11 @@ and at what price", and raises Gap when it cannot.
 
 import json
 import os
+import sqlite3
 import sys
 import urllib.parse
 import urllib.request
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -26,6 +28,8 @@ import funding_venues  # noqa: E402  public settled funding for 7 venues
 
 HOUR_MS = 3_600_000
 DAY_MS = 86_400_000
+FUNDING_DB = ROOT / 'data/funding-history.sqlite'
+EIGHT_HOUR_VENUES = {'BINANCE', 'BYBIT', 'OKX', 'GATE', 'ASTER'}
 
 
 class Gap(Exception):
@@ -183,17 +187,94 @@ def rates_deribit(coin, since, now):
     return [(t, r, p or None) for t, (r, p) in sorted(rows.items()) if t >= since]
 
 
-def rates(http, venue, coin, since, now):
-    """[(ms, rate, own price or None)]. Any transport/format failure is a Gap."""
+def local_contract_id(venue, coin, quote=None):
+    """Map (venue, coin[, quote]) to the contract_id stored in data/funding-history.sqlite."""
+    v = venue.upper()
+    c = coin.upper()
+    q = (quote or 'USDT').upper()
+    if v in ('LIGHTER', 'HYPERLIQUID'):
+        return c
+    if v == 'DERIBIT':
+        return f'{c}_USDC-PERPETUAL'
+    if v in ('BYBIT', 'ASTER'):
+        return f'{c}USDT'
+    if v == 'BINANCE':
+        return f'{c}{q}'
+    if v == 'OKX':
+        return f'{c}-USDT-SWAP'
+    if v == 'GATE':
+        return f'{c}_USDT'
+    if v == 'KRAKEN':
+        return 'PF_XBTUSD' if c == 'BTC' else f'PF_{c}USD'
+    return None
+
+
+def rates_local(venue, coin, since, now, *, db_path=None, contract_id=None, quote=None,
+                max_stale_ms=2 * HOUR_MS):
+    """Read gap-free verified settled funding rows from local SQLite, or None if unusable."""
+    path = Path(db_path) if db_path is not None else FUNDING_DB
+    if not path.exists():
+        return None
+    cid = contract_id or local_contract_id(venue, coin, quote)
+    if not cid:
+        return None
+    v = venue.upper()
+    try:
+        with closing(sqlite3.connect(f'file:{path}?mode=ro', uri=True)) as con:
+            cur = con.cursor()
+            leg = cur.execute('SELECT id, cutoff FROM legs WHERE venue=? AND contract_id=?', (v, cid)).fetchone()
+            if not leg:
+                return None
+            leg_id, cutoff = int(leg[0]), int(leg[1])
+            if cutoff > now + HOUR_MS:
+                return None
+            if max_stale_ms is not None and now - cutoff > max_stale_ms:
+                return None
+            upper = min(now, cutoff)
+            if upper < since:
+                return None
+            gap_count = cur.execute(
+                'SELECT COUNT(*) FROM gaps WHERE leg_id=? AND settled_at >= ? AND settled_at <= ?',
+                (leg_id, since, upper),
+            ).fetchone()[0]
+            if gap_count > 0:
+                return None
+            rows = cur.execute(
+                "SELECT settled_at, rate FROM records "
+                "WHERE leg_id=? AND kind='regular' AND status='settled' AND restored=0 AND variant=0 "
+                "AND settled_at >= ? AND settled_at <= ? ORDER BY settled_at",
+                (leg_id, since, upper),
+            ).fetchall()
+    except sqlite3.Error:
+        return None
+    if not rows:
+        return None
+    step = 8 * HOUR_MS if v in EIGHT_HOUR_VENUES else HOUR_MS
+    if int(rows[0][0]) > since + step:
+        return None
+    return [(int(ts), float(rate), None) for ts, rate in rows]
+
+
+def rates(http, venue, coin, since, now, *, db_path=None, contract_id=None, quote=None):
+    """[(ms, rate, own price or None)]. Prefer fresh local SQLite, else venue API, else stale local."""
+    fresh_ms = 9 * HOUR_MS if venue.upper() in EIGHT_HOUR_VENUES else 2 * HOUR_MS
+    local = rates_local(venue, coin, since, now, db_path=db_path, contract_id=contract_id,
+                        quote=quote, max_stale_ms=fresh_ms)
+    if local is not None:
+        return local
     try:
         if venue == 'LIGHTER':
             return rates_lighter(coin, since, now)
         if venue == 'DERIBIT':
             return rates_deribit(coin, since, now)
         return rates_public(http, venue, coin, since, now)
-    except Gap:
-        raise
-    except Exception as exc:  # noqa: BLE001 - 503, maintenance, schema drift
+    except Exception as exc:  # noqa: BLE001 - 503, maintenance, schema drift, SSL EOF
+        fallback = rates_local(venue, coin, since, now, db_path=db_path, contract_id=contract_id,
+                               quote=quote, max_stale_ms=None)
+        if fallback is not None:
+            return fallback
+        if isinstance(exc, Gap):
+            raise
         raise Gap(f'{venue}: {exc}') from exc
 
 

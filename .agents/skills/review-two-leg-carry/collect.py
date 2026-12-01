@@ -46,9 +46,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from funding_sources import (  # noqa: E402
-    DAY_MS, HOUR_MS, PROXY, ROOT, Gap, api, cadence_gap, funding_cash, get_json, hour_floor,
-    lighter_page, lighter_rate, price_at, price_series, rates, rates_deribit, rates_lighter,
-    rates_public, read_env_proxy, utc,
+    DAY_MS, FUNDING_DB, HOUR_MS, PROXY, ROOT, Gap, api, cadence_gap, funding_cash, get_json, hour_floor,
+    lighter_page, lighter_rate, local_contract_id, price_at, price_series, rates, rates_deribit,
+    rates_lighter, rates_local, rates_public, read_env_proxy, utc,
 )
 import funding_venues  # noqa: E402 - HTTP client, importable once scripts/ is on the path
 

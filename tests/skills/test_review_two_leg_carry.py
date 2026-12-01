@@ -10,7 +10,10 @@ import contextlib
 import importlib.util
 import io
 import json
+import sqlite3
+import tempfile
 from pathlib import Path
+from unittest import mock
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -183,6 +186,97 @@ class ContractNameTest(unittest.TestCase):
 
     def test_a_short_contract_has_no_base(self):
         self.assertIsNone(collect.base_coin('ETH'))
+
+
+class LocalFundingDbTest(unittest.TestCase):
+    @staticmethod
+    def _build_db(db_path, *, cutoff, rows, gaps=()):
+        con = sqlite3.connect(db_path)
+        con.executescript("""
+            CREATE TABLE legs (
+              id INTEGER PRIMARY KEY, venue TEXT NOT NULL, contract_id TEXT NOT NULL, cutoff INTEGER NOT NULL,
+              body TEXT NOT NULL, head TEXT, review TEXT, background TEXT, UNIQUE (venue, contract_id)
+            );
+            CREATE TABLE records (
+              leg_id INTEGER NOT NULL, settled_at INTEGER NOT NULL, kind TEXT NOT NULL, variant INTEGER NOT NULL,
+              rate TEXT NOT NULL, raw_time INTEGER, time_mapping_evidence TEXT, interval_hours INTEGER, status TEXT NOT NULL,
+              evidence TEXT NOT NULL, first_seen_at INTEGER NOT NULL, confirmed_at INTEGER NOT NULL, confirmed_cutoff INTEGER NOT NULL,
+              restored INTEGER NOT NULL, PRIMARY KEY (leg_id, settled_at, kind, variant)
+            ) WITHOUT ROWID;
+            CREATE TABLE gaps (
+              leg_id INTEGER NOT NULL, settled_at INTEGER NOT NULL, "before" INTEGER NOT NULL,
+              "after" INTEGER NOT NULL, found_at INTEGER NOT NULL, tried_at INTEGER, attempts INTEGER NOT NULL,
+              PRIMARY KEY (leg_id, settled_at)
+            ) WITHOUT ROWID;
+        """)
+        con.execute("INSERT INTO legs VALUES (1, 'LIGHTER', 'DOGE', ?, '', NULL, NULL, NULL)", (cutoff,))
+        con.executemany(
+            "INSERT INTO records VALUES (1, ?, 'regular', 0, ?, NULL, NULL, 1, 'settled', '', ?, ?, ?, ?)",
+            [(ts, str(rate), ts, ts, cutoff, restored) for ts, rate, restored in rows],
+        )
+        con.executemany(
+            "INSERT INTO gaps VALUES (1, ?, ?, ?, ?, NULL, 1)",
+            [(g, g - HOUR, g + HOUR, g) for g in gaps],
+        )
+        con.commit()
+        con.close()
+
+    def test_local_contract_id_maps_all_nine_venues(self):
+        expected = {
+            ('LIGHTER', 'DOGE', None): 'DOGE',
+            ('HYPERLIQUID', 'ETH', None): 'ETH',
+            ('DERIBIT', 'DOGE', None): 'DOGE_USDC-PERPETUAL',
+            ('BYBIT', 'DOGE', None): 'DOGEUSDT',
+            ('ASTER', 'SOL', None): 'SOLUSDT',
+            ('BINANCE', 'DOGE', None): 'DOGEUSDT',
+            ('BINANCE', 'DOGE', 'USDC'): 'DOGEUSDC',
+            ('OKX', 'ETH', None): 'ETH-USDT-SWAP',
+            ('GATE', 'BTC', None): 'BTC_USDT',
+            ('KRAKEN', 'BTC', None): 'PF_XBTUSD',
+            ('KRAKEN', 'DOGE', None): 'PF_DOGEUSD',
+        }
+        for (v, c, q), cid in expected.items():
+            self.assertEqual(collect.local_contract_id(v, c, q), cid)
+        self.assertIsNone(collect.local_contract_id('UNKNOWN_VENUE', 'DOGE'))
+
+    def test_rates_prefers_fresh_gap_free_local_sqlite(self):
+        import funding_sources
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / 'funding.sqlite'
+            since, now = OPEN, OPEN + 3 * HOUR
+            self._build_db(db, cutoff=now, rows=[(OPEN + i * HOUR, 0.0001 * (i + 1), 0) for i in range(4)])
+            with mock.patch.object(funding_sources, 'rates_lighter', side_effect=AssertionError('should not hit API')):
+                got = funding_sources.rates(None, 'LIGHTER', 'DOGE', since, now, db_path=db)
+            self.assertEqual(len(got), 4)
+            self.assertAlmostEqual(got[-1][1], 0.0004)
+
+    def test_rates_skips_local_with_gap_or_restored_and_falls_back_on_api_error(self):
+        import funding_sources
+        with tempfile.TemporaryDirectory() as tmp:
+            db_gap = Path(tmp) / 'gap.sqlite'
+            since, now = OPEN, OPEN + 3 * HOUR
+            self._build_db(db_gap, cutoff=now, rows=[(OPEN + i * HOUR, 0.0001, 0) for i in range(4)], gaps=(OPEN + HOUR,))
+            with mock.patch.object(funding_sources, 'rates_lighter', return_value=[(now, 0.0009, None)]) as ext:
+                got = funding_sources.rates(None, 'LIGHTER', 'DOGE', since, now, db_path=db_gap)
+            self.assertEqual(ext.call_count, 1)
+            self.assertEqual(got, [(now, 0.0009, None)])
+
+            db_restored = Path(tmp) / 'restored.sqlite'
+            self._build_db(db_restored, cutoff=now, rows=[(OPEN, 0.0001, 1), (OPEN + 2 * HOUR, 0.0002, 0)])
+            with mock.patch.object(funding_sources, 'rates_lighter', return_value=[(now, 0.0007, None)]) as ext:
+                got = funding_sources.rates(None, 'LIGHTER', 'DOGE', since, now, db_path=db_restored)
+            self.assertEqual(ext.call_count, 1)
+
+            db_stale = Path(tmp) / 'stale.sqlite'
+            stale_cutoff = OPEN + 2 * HOUR
+            later_now = stale_cutoff + 10 * HOUR
+            self._build_db(db_stale, cutoff=stale_cutoff, rows=[(stale_cutoff - i * HOUR, 0.0002, 0) for i in range(4)])
+            with mock.patch.object(funding_sources, 'rates_lighter', side_effect=OSError('SSL EOF')):
+                got = funding_sources.rates(None, 'LIGHTER', 'DOGE', stale_cutoff - 3 * HOUR, later_now, db_path=db_stale)
+            self.assertEqual(len(got), 4)
+            with mock.patch.object(funding_sources, 'rates_lighter', side_effect=OSError('SSL EOF')):
+                with self.assertRaises(collect.Gap):
+                    funding_sources.rates(None, 'LIGHTER', 'DOGE', since, now, db_path=db_gap)
 
 
 if __name__ == '__main__':

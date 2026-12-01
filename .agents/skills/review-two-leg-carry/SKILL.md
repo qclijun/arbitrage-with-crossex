@@ -1,6 +1,6 @@
 ---
 name: review-two-leg-carry
-description: 双腿浮动利差（funding-two-leg）仓位赚没赚到钱。用于复盘实际资金费与开仓时 intent 预览的差距、把缺口拆成利差收窄还是名义缩水、判断还值不值得继续持有。
+description: 已持仓跨结算周期的双腿浮动利差（funding-two-leg）收益复盘：核算实际资金费与开仓预览的差距、拆成利差收窄与名义缩水、判断还值不值得继续持有。刚开仓（未跨周期）复盘成交过程、成本与选择合理性改用 review-open。
 ---
 # 复盘双腿浮动利差的收益
 
@@ -58,4 +58,4 @@ python3 .agents/skills/review-two-leg-carry/collect.py --deal fi-… --json
 - `/api/deals` 的 `mode: DONE` 只表示开仓结束，与是否已平仓无关。
 - `purposeContext`、`reportJson` 是 JSON 字符串，需要 `json.loads`。
 - `aFilled = 0` 的 deal（stopped）不是仓位，脚本已过滤。
-- 口径的唯一出处在 `collect.py`：场所差异（结算周期、Lighter 的无符号每小时百分比、Deribit 的 `interest_1h`）都编码在那里，改口径就改脚本。
+- 口径的唯一出处在 `collect.py`：场所差异（结算周期、Lighter 的无符号每小时百分比、Deribit 的 `interest_1h`）都编码在那里，改口径就改脚本；`funding_sources.py` 会优先读取本地已核验且无缺口的 `data/funding-history.sqlite`（1h 场所滞后 ≤2h、8h 场所 ≤9h），不可用时回退实时交易所接口（遇传输异常时再降级读取更早的本地快照）。
