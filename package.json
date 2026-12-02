@@ -23,6 +23,7 @@
     "check:size": "node scripts/check-file-size.mjs --staged",
     "check:size:all": "node scripts/check-file-size.mjs --all",
     "attribute:carry": "tsx scripts/attribute_carry.ts",
+    "attribute:period": "tsx scripts/attribute_period.ts",
     "roll:candidates": "tsx scripts/roll_candidates.ts",
     "ledger:restore": "tsx scripts/ledger-restore.ts",
     "prepare": "git config core.hooksPath .githooks || true",

@@ -5,9 +5,11 @@ import {
   assertKnownArgs,
   buildWindowReport,
   fetchAccountBook,
+  fetchTradeFills,
   flagValue,
   hasCoverageGap,
   parseTaipeiTime,
+  recentBorosCoins,
   resolveWindows,
   type AccountRow,
   type LedgerRow,
@@ -103,6 +105,75 @@ describe('carry attribution', () => {
     expect(hasCoverageGap([], result.truncated)).toBe(true);
   });
 
+  it('bounds fill reads to the requested window and exposes their page cap', async () => {
+    const fill = (sec: number) => ({
+      symbol: 'LIGHTER_FUTURE_DOGE_USDC', fee: '-1', feeCoin: 'USDT', qty: '1', createTime: String(sec * 1000),
+    });
+    const client = {
+      listCrossexHistoryTrades: vi.fn(async () => ({ body: [fill(NOW - 120), fill(NOW), fill(NOW + 1)] })),
+    };
+    const result = await fetchTradeFills(client, (NOW - 3600) * 1000, NOW * 1000);
+
+    expect(client.listCrossexHistoryTrades).toHaveBeenCalledWith({
+      page: 1, limit: PAGE_LIMIT, from: (NOW - 3600) * 1000, to: NOW * 1000,
+    });
+    expect(result.fills.map((f) => f.sec)).toEqual([NOW - 120, NOW]);
+    expect(result.truncated).toBe(false);
+
+    const cappedClient = {
+      listCrossexHistoryTrades: vi.fn(async () => ({ body: Array.from({ length: PAGE_LIMIT }, () => fill(NOW - 60)) })),
+    };
+    const capped = await fetchTradeFills(cappedClient, (NOW - 3600) * 1000, NOW * 1000);
+    expect(capped.truncated).toBe(true);
+    expect(hasCoverageGap([], false, capped.truncated)).toBe(true);
+  });
+
+  it('uses only recent Boros settlements as evidence of a live leg', () => {
+    const ledger = [
+      settlement({ id: 'closed', timeSec: NOW - 25 * 3600, marketAcc: marketAcc('01') }),
+      settlement({ id: 'live', timeSec: NOW - 23 * 3600, marketAcc: marketAcc('02') }),
+      settlement({ id: 'future', timeSec: NOW + 1, marketAcc: marketAcc('01') }),
+    ];
+    expect([...recentBorosCoins(ledger, NOW)]).toEqual(['ETH']);
+  });
+
+  it('accepts ledger history that predates a past window', () => {
+    const result = buildWindowReport({
+      fromSec: NOW - 12 * 3600,
+      toSec: NOW - 6 * 3600,
+      bookRows: [],
+      ledger: ledgerHistory(),
+      prices: { ETH: 2000, BTC: 60000 },
+    });
+    expect(result.boros.partial).toBe(false);
+    expect(hasCoverageGap([result], false)).toBe(false);
+  });
+
+  it('deduplicates repeated book rows by id and fills by transactionId', async () => {
+    const dupRow = row({ id: 'book-1', change: '5' });
+    const otherRow = row({ id: 'book-2', change: '3' });
+    const bookClient = {
+      listCrossexAccountBook: vi.fn(async ({ page }: { page: number }) => ({
+        body: page === 1
+          ? [...Array.from({ length: PAGE_LIMIT - 1 }, (_, i) => row({ id: `b-${i}`, change: '1' })), dupRow]
+          : [dupRow, otherRow],
+      })),
+    };
+    const book = await fetchAccountBook(bookClient, 0, NOW * 1000);
+    expect(book.rows).toHaveLength(PAGE_LIMIT + 1);
+
+    const dupFill = { transactionId: 'tx-1', symbol: 'LIGHTER_FUTURE_DOGE_USDC', fee: '-1', feeCoin: 'USDT', qty: '1', createTime: String((NOW - 60) * 1000) };
+    const fillClient = {
+      listCrossexHistoryTrades: vi.fn(async ({ page }: { page: number }) => ({
+        body: page === 1
+          ? [...Array.from({ length: PAGE_LIMIT - 1 }, (_, i) => ({ ...dupFill, transactionId: `tx-x-${i}` })), dupFill]
+          : [dupFill],
+      })),
+    };
+    const fills = await fetchTradeFills(fillClient, (NOW - 3600) * 1000, NOW * 1000);
+    expect(fills.fills).toHaveLength(PAGE_LIMIT);
+  });
+
   it('closes the window on its own right edge, not on the clock', () => {
     const fromSec = NOW - 12 * 3600;
     const toSec = NOW - 6 * 3600;
@@ -178,9 +249,30 @@ describe('window arguments', () => {
     expect(parseTaipeiTime('')).toBeNull();
   });
 
+  it('parses --month as a complete Taipei calendar month and enforces boundaries', () => {
+    const nov = resolveWindows({ month: '2026-11', nowSec: afterNoon });
+    expect(nov).toEqual([{
+      fromSec: Date.parse('2026-11-01T00:00:00+08:00') / 1000,
+      toSec: Date.parse('2026-12-01T00:00:00+08:00') / 1000,
+    }]);
+    expect((nov[0].toSec - nov[0].fromSec) / 3600).toBe(720);
+
+    const febLeap = resolveWindows({ month: '2024-02', nowSec: afterNoon });
+    expect((febLeap[0].toSec - febLeap[0].fromSec) / 3600).toBe(29 * 24);
+
+    const decRollover = resolveWindows({ month: '2025-12', nowSec: afterNoon });
+    expect(decRollover[0].toSec).toBe(Date.parse('2026-01-01T00:00:00+08:00') / 1000);
+
+    expect(() => resolveWindows({ month: '2026-12', nowSec: afterNoon })).toThrow(/尚未结束/);
+    expect(() => resolveWindows({ month: '2026-13', nowSec: afterNoon })).toThrow(/无法解析/);
+    expect(() => resolveWindows({ month: '2026-11-01', nowSec: afterNoon })).toThrow(/无法解析/);
+    expect(() => resolveWindows({ month: '2026-11', hours: '24', nowSec: afterNoon })).toThrow(/不能同时使用/);
+    expect(() => resolveWindows({ month: '2026-11', from: '2026-11-01', to: '2026-12-01', nowSec: afterNoon })).toThrow(/不能同时使用/);
+  });
+
   it('refuses a typoed or valueless flag instead of silently using the defaults', () => {
     expect(() => assertKnownArgs(['--hour', '720'])).toThrow(/未知参数/);
-    expect(() => assertKnownArgs(['--hours', '24', '--json'])).not.toThrow();
+    expect(() => assertKnownArgs(['--hours', '24', '--month', '2026-11', '--json'])).not.toThrow();
     expect(flagValue(['--from', '2026-11-01'], '--from')).toBe('2026-11-01');
     expect(flagValue(['--json'], '--from')).toBeUndefined();
     expect(() => flagValue(['--from', '--to', '2026-12-01'], '--from')).toThrow(/缺少取值/);

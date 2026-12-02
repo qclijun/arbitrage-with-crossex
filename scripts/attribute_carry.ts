@@ -1,6 +1,6 @@
 /**
  * Read-only attribution of realized carry income: CrossEx / Hyperliquid funding
- * fees versus Boros settlement, over one or more lookback windows.
+ * fees versus Boros settlement, over one or more windows.
  *
  * It answers "is this position actually earning?" without touching state: no
  * orders, no transfers, no ledger writes. Only the two read-only feeds below.
@@ -20,11 +20,12 @@
  *   npx tsx scripts/attribute_carry.ts
  *   npx tsx scripts/attribute_carry.ts --hours 24,72,168 --equity 3813
  *   npx tsx scripts/attribute_carry.ts --from 2026-11-01 --to 2026-12-01 --equity 12305
+ *   npx tsx scripts/attribute_carry.ts --month 2026-11
  *   npx tsx scripts/attribute_carry.ts --json
  *
- * `--hours` looks back from now; `--from/--to` name one closed range in Taipei
- * time. They are mutually exclusive, so an explicit month never has to be
- * reconstructed by subtracting one lookback from another.
+ * `--hours` looks back from now; `--from` and `--to` together name one closed
+ * range in Taipei time. They are mutually exclusive, so an explicit month never
+ * has to be reconstructed by subtracting one lookback from another.
  *
  * Exit codes: 0 = computed; 2 = computed but a window exceeds what a feed
  * covers (or paging hit its cap), so the totals for that window are partial;
@@ -33,10 +34,11 @@
 import { readFileSync } from 'node:fs';
 import { makeClients } from '../src/core/clients';
 import {
-  PAGE_LIMIT,
   buildWindowReport,
   fetchAccountBook,
+  fetchTradeFills,
   hasCoverageGap,
+  recentBorosCoins,
   resolveWindows,
   assertKnownArgs,
   flagValue,
@@ -134,38 +136,6 @@ async function readBorosMargin(root: string): Promise<Record<string, number>> {
     if (usd > 0) out[asset.base] = usd;
   }
   return out;
-}
-
-/** Trade fills, the only feed naming the CONTRACT a fee was charged on. */
-async function readFills(c: ReturnType<typeof makeClients>, fromMs: number) {
-  const fills: TradeFill[] = [];
-  const notes: string[] = [];
-  let capped = false;
-  for (let page = 1; page <= 50; page += 1) {
-    const body = ((await c.crossEx.listCrossexHistoryTrades({ page, limit: PAGE_LIMIT, from: fromMs })).body ?? []) as Array<{
-      symbol?: string; fee?: string; feeCoin?: string; createTime?: string; qty?: string;
-    }>;
-    for (const f of body) {
-      const atMs = Number(f.createTime);
-      const sec = Math.floor(atMs / 1000);
-      const fee = Number(f.fee);
-      const qty = Number(f.qty);
-      if (!f.symbol || !Number.isFinite(sec) || !Number.isFinite(fee)) continue;
-      if (f.feeCoin && !['USDT', 'USDC'].includes(f.feeCoin)) {
-        notes.push(`成交手续费以 ${f.feeCoin} 计（未折算）· ${f.symbol}`);
-        continue;
-      }
-      if (sec * 1000 < fromMs) continue;
-      fills.push({
-        symbol: f.symbol, sec, feeUsd: Math.abs(fee),
-        ...(Number.isFinite(atMs) ? { atMs } : {}), ...(Number.isFinite(qty) && qty > 0 ? { qty } : {}),
-      });
-    }
-    if (body.length < PAGE_LIMIT) break;
-    if (page === 50) capped = true;
-  }
-  if (capped) notes.push('成交记录达到 50 页上限 — 分币手续费不完整');
-  return { fills, notes };
 }
 
 const stamp = (sec: number) =>
@@ -266,6 +236,7 @@ async function main() {
     hours: flagValue(argv, '--hours'),
     from: flagValue(argv, '--from'),
     to: flagValue(argv, '--to'),
+    month: flagValue(argv, '--month'),
     nowSec,
   });
   // One read span covers every window: the widest range asked for.
@@ -288,6 +259,7 @@ async function main() {
   const splitNotes: string[] = [];
   let split = null as ReturnType<typeof buildStrategySplit> | null;
   let fills: TradeFill[] | null = null;
+  let fillsTruncated = false;
   let splitGap: string | null = null;
   try {
     const [positions, slices, borosMargin] = await Promise.all([
@@ -298,15 +270,7 @@ async function main() {
         return null;
       }),
     ]);
-    // A Boros leg settles hourly, so a coin that settled inside the longest
-    // window still holds one; its residual perp quantity is that hedge.
-    const borosCoins = new Set<string>();
-    for (const r of ledger) {
-      if (Number(r.timeSec) <= fromSec) continue;
-      const tokenId = /^0x[0-9a-f]{40}[0-9a-f]{4}([0-9a-f]{2})[0-9a-f]{6}$/.exec(String(r.marketAcc ?? '').toLowerCase())?.[1];
-      const base = tokenId === '02' ? 'ETH' : tokenId === '01' ? 'BTC' : null;
-      if (base) borosCoins.add(base);
-    }
+    const borosCoins = recentBorosCoins(ledger, nowSec);
     split = buildStrategySplit({ positions, slices: slices.legs, borosCoins, borosMargin });
     if (!slices.withMovements) {
       splitNotes.push('切片变动历史不可用（GET /api/slices 未返回 movements）— 窗口内被赎回的切片，其资金费与平仓费可能被记入固定利差');
@@ -316,8 +280,9 @@ async function main() {
   }
   if (split) {
     try {
-      const read = await readFills(c, fromMs);
+      const read = await fetchTradeFills(c.crossEx, fromMs, toSec * 1000);
       fills = read.fills;
+      fillsTruncated = read.truncated;
       splitNotes.push(...read.notes);
     } catch (err) {
       splitNotes.push(`成交记录读不到（${(err as Error).message}）— 分币手续费显示为未知`);
@@ -335,16 +300,20 @@ async function main() {
     fills,
     splitGap,
   }));
-  const partial = hasCoverageGap(report, book.truncated);
+  const partial = hasCoverageGap(report, book.truncated, fillsTruncated);
+  const pastWindow = toSec < nowSec - 60;
 
   if (asJson) {
-    console.log(JSON.stringify({ observedAt: nowSec, prices, equityUsd: Number.isFinite(equity) ? equity : null, truncated: book.truncated, partial, splitNotes, windows: report }, null, 2));
+    console.log(JSON.stringify({
+      observedAt: nowSec, prices, equityUsd: Number.isFinite(equity) ? equity : null,
+      truncated: book.truncated, fillsTruncated, partial, pastWindow, splitNotes, windows: report,
+    }, null, 2));
   } else {
     console.log(`资金费 vs Boros 结算归因  快照 ${stamp(nowSec)}（台北）`);
     console.log(`价格：ETH ${prices.ETH} / BTC ${prices.BTC}（Gate 现货最新价）· USDT/USDC 按 1:1`);
     // A past window keeps today's margin and equity denominators; say so rather
     // than let the annualised figures read as measured.
-    if (toSec < nowSec - 60) {
+    if (pastWindow) {
       console.log(`⚠ 窗口结束于过去：保证金与权益取当前快照，分币与折权益年化仅作尺度参考`);
     }
     for (const note of splitNotes) console.log(`⚠ ${note}`);

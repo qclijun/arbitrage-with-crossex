@@ -2,6 +2,23 @@ export const PAGE_LIMIT = 100;
 export const MAX_PAGES = 200;
 
 import { coinOfSymbol, residualKind, type StrategySplit, type SpreadKind } from './strategy_split';
+import {
+  assertKnownArgs,
+  flagValue,
+  parseTaipeiMonth,
+  parseTaipeiTime,
+  resolveWindows,
+  type Window,
+} from './attribute_windows';
+
+export {
+  assertKnownArgs,
+  flagValue,
+  parseTaipeiMonth,
+  parseTaipeiTime,
+  resolveWindows,
+  type Window,
+};
 
 const STABLE = new Set(['USDT', 'USDC']);
 const TOKEN_SYMBOL: Record<string, { base: 'ETH' | 'BTC' | null; label: string }> = {
@@ -10,6 +27,7 @@ const TOKEN_SYMBOL: Record<string, { base: 'ETH' | 'BTC' | null; label: string }
 };
 
 export interface AccountRow {
+  id?: string;
   statementType: string;
   exchangeType: string;
   coin: string;
@@ -57,79 +75,19 @@ export interface StrategyBucketOut {
   annualizedOnMargin: number | null;
 }
 
-/** Half-open on the left, closed on the right: (fromSec, toSec]. */
-export interface Window {
-  fromSec: number;
-  toSec: number;
-}
-
-const TAIPEI = '+08:00';
-
-/** `2026-11-01`, `2026-11-01T13:05` or `2026-11-01 13:05:30`, always Taipei.
- * Parsed by hand on purpose: `Date.parse('2026-11-01')` reads as UTC and would
- * shift the window 8 hours, and a hand-typed date like 2026-02-31 must fail
- * rather than roll over into March. */
-export function parseTaipeiTime(text: string): number | null {
-  const m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?$/.exec(text.trim());
-  if (!m) return null;
-  const [, y, mo, d, hh = '00', mi = '00', ss = '00'] = m;
-  const wall = `${y}-${mo}-${d}T${hh}:${mi}:${ss}`;
-  const ms = Date.parse(wall + TAIPEI);
-  if (!Number.isFinite(ms)) return null;
-  if (new Date(ms + 8 * 3600 * 1000).toISOString().slice(0, 19) !== wall) return null;
-  return ms / 1000;
-}
-
-/** The flags this script knows. Anything else is a typo, and a typo used to be
- * ignored: `--hour 720` silently fell back to the default windows and reported a
- * real number over the wrong span. */
-const FLAGS = new Set(['--hours', '--from', '--to', '--equity', '--json']);
-
-export function assertKnownArgs(args: string[]): void {
-  const unknown = args.filter((a) => a.startsWith('--') && !FLAGS.has(a));
-  if (unknown.length > 0) {
-    throw new Error(`未知参数：${unknown.join(', ')}（可用 --hours/--from/--to/--equity/--json）`);
+/** A settlement in the last day identifies a leg that is still open now.
+ * A historical query's left edge must not resurrect a leg closed weeks ago. */
+export function recentBorosCoins(ledger: LedgerRow[], nowSec: number): Set<string> {
+  const coins = new Set<string>();
+  for (const r of ledger) {
+    const sec = Number(r.timeSec);
+    if (sec <= nowSec - 24 * 3600 || sec > nowSec) continue;
+    const tokenId = /^0x[0-9a-f]{40}[0-9a-f]{4}([0-9a-f]{2})[0-9a-f]{6}$/
+      .exec(String(r.marketAcc ?? '').toLowerCase())?.[1];
+    const base = tokenId === '02' ? 'ETH' : tokenId === '01' ? 'BTC' : null;
+    if (base) coins.add(base);
   }
-}
-
-/** Value of a `--name value` flag; a flag with no value is an error, never the
- * next flag swallowed as one. */
-export function flagValue(args: string[], name: string): string | undefined {
-  const i = args.indexOf(name);
-  if (i < 0) return undefined;
-  const value = args[i + 1];
-  if (value === undefined || value.startsWith('--')) throw new Error(`${name} 缺少取值`);
-  return value;
-}
-
-/** One explicit range (`--from`/`--to`) or a list of lookbacks (`--hours`).
- * The two are refused together: an explicit range names a single window, so
- * accepting both would have to guess which one wins. */
-export function resolveWindows(input: {
-  hours?: string;
-  from?: string;
-  to?: string;
-  nowSec: number;
-}): Window[] {
-  const { hours, from, to, nowSec } = input;
-  if (from !== undefined || to !== undefined) {
-    if (hours !== undefined) throw new Error('--from/--to 与 --hours 不能同时使用（显式区间只有一个窗口）');
-    if (from === undefined || to === undefined) throw new Error('--from 与 --to 必须同时给出');
-    const fromSec = parseTaipeiTime(from);
-    const toSec = parseTaipeiTime(to);
-    const hint = '用台北时间 YYYY-MM-DD 或 YYYY-MM-DDTHH:MM[:SS]';
-    if (fromSec === null) throw new Error(`--from 无法解析（${hint}）：${from}`);
-    if (toSec === null) throw new Error(`--to 无法解析（${hint}）：${to}`);
-    if (!(fromSec < toSec)) throw new Error('--from 必须早于 --to');
-    if (toSec > nowSec) throw new Error('--to 不能晚于现在');
-    return [{ fromSec, toSec }];
-  }
-  const list = [...new Set((hours ?? '24,168')
-    .split(',')
-    .map((h) => Number(h.trim()))
-    .filter((h) => Number.isFinite(h) && h > 0))].sort((a, b) => a - b);
-  if (list.length === 0) throw new Error('--hours needs at least one positive number');
-  return list.map((h) => ({ fromSec: nowSec - h * 3600, toSec: nowSec }));
+  return coins;
 }
 
 interface AccountBookClient {
@@ -139,6 +97,7 @@ interface AccountBookClient {
 /** Every statement in (from, to], paging until the feed is exhausted. */
 export async function fetchAccountBook(c: AccountBookClient, fromMs: number, toMs: number) {
   const rows: AccountRow[] = [];
+  const seen = new Set<string>();
   let page = 1;
   let truncated = false;
   for (; page <= MAX_PAGES; page += 1) {
@@ -146,6 +105,10 @@ export async function fetchAccountBook(c: AccountBookClient, fromMs: number, toM
     const batch = (res.body ?? []) as AccountRow[];
     if (batch.length === 0) break;
     for (const r of batch) {
+      if (r.id) {
+        if (seen.has(r.id)) continue;
+        seen.add(r.id);
+      }
       const t = Number(r.createTime);
       if (!Number.isFinite(t)) continue;
       if (t > fromMs && t <= toMs) rows.push(r);
@@ -154,6 +117,46 @@ export async function fetchAccountBook(c: AccountBookClient, fromMs: number, toM
     if (page === MAX_PAGES) truncated = true;
   }
   return { rows, truncated };
+}
+
+interface TradeFillClient {
+  listCrossexHistoryTrades(request: { limit: number; page: number; from: number; to: number }): Promise<{ body?: unknown }>;
+}
+
+/** Every fill in (fromMs, toMs], with no read beyond the requested right edge. */
+export async function fetchTradeFills(c: TradeFillClient, fromMs: number, toMs: number) {
+  const fills: TradeFill[] = [];
+  const notes: string[] = [];
+  const seen = new Set<string>();
+  let truncated = false;
+  for (let page = 1; page <= 50; page += 1) {
+    const body = ((await c.listCrossexHistoryTrades({ page, limit: PAGE_LIMIT, from: fromMs, to: toMs })).body ?? []) as Array<{
+      transactionId?: string; symbol?: string; fee?: string; feeCoin?: string; createTime?: string; qty?: string;
+    }>;
+    for (const f of body) {
+      if (f.transactionId) {
+        if (seen.has(f.transactionId)) continue;
+        seen.add(f.transactionId);
+      }
+      const atMs = Number(f.createTime);
+      if (!f.symbol || !Number.isFinite(atMs) || atMs <= fromMs || atMs > toMs) continue;
+      const fee = Number(f.fee);
+      const qty = Number(f.qty);
+      if (!Number.isFinite(fee)) continue;
+      if (f.feeCoin && !['USDT', 'USDC'].includes(f.feeCoin)) {
+        notes.push(`成交手续费以 ${f.feeCoin} 计（未折算）· ${f.symbol}`);
+        continue;
+      }
+      fills.push({
+        symbol: f.symbol, sec: Math.floor(atMs / 1000), feeUsd: Math.abs(fee), atMs,
+        ...(Number.isFinite(qty) && qty > 0 ? { qty } : {}),
+      });
+    }
+    if (body.length < PAGE_LIMIT) break;
+    if (page === 50) truncated = true;
+  }
+  if (truncated) notes.push('成交记录达到 50 页上限 — 分币手续费不完整');
+  return { fills, notes, truncated };
 }
 
 export function buildWindowReport(input: {
@@ -378,9 +381,13 @@ export function buildWindowReport(input: {
   };
 }
 
-export function hasCoverageGap(report: ReturnType<typeof buildWindowReport>[], bookTruncated: boolean) {
+export function hasCoverageGap(
+  report: ReturnType<typeof buildWindowReport>[],
+  bookTruncated: boolean,
+  fillsTruncated = false,
+) {
   return report.some(
     (r) => r.boros.partial || r.unsupportedCoins.length > 0 || r.boros.pools.some((p) => p.unknownPrice)
       || r.strategyGap !== null,
-  ) || bookTruncated;
+  ) || bookTruncated || fillsTruncated;
 }

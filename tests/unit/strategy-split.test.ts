@@ -128,17 +128,26 @@ describe('byStrategy in a window report', () => {
     expect(report.strategyGap).toBeNull();
   });
 
-  it('drops a fee from another window instead of charging it twice', () => {
+  it('applies both fill window edges when allocating fees', () => {
     const report = buildWindowReport({
       fromSec: NOW - 24 * 3600,
       toSec: NOW,
-      bookRows: [row({ businessId: 'p-lighter_1', change: '1' })],
+      bookRows: [
+        row({ businessId: 'p-lighter_1', change: '1' }),
+        row({ statementType: 'TRADING_FEE', change: '-1' }),
+      ],
       ledger: [ledgerRow({})],
       prices: { ETH: 2000, BTC: 60000 },
       split: split(),
-      fills: [{ symbol: 'LIGHTER_FUTURE_DOGE_USDC', sec: NOW - 30 * HOUR, feeUsd: 9 }],
+      fills: [
+        { symbol: 'LIGHTER_FUTURE_DOGE_USDC', sec: NOW - 30 * HOUR, feeUsd: 9 },
+        { symbol: 'LIGHTER_FUTURE_DOGE_USDC', sec: NOW, feeUsd: 1 },
+        { symbol: 'LIGHTER_FUTURE_DOGE_USDC', sec: NOW + 1, feeUsd: 8 },
+      ],
     });
-    expect(report.byStrategy!.every((s) => (s.feeUsd ?? 0) === 0)).toBe(true);
+    const doge = report.byStrategy!.find((s) => s.base === 'DOGE' && s.kind === 'floating')!;
+    expect(doge.feeUsd).toBe(-1);
+    expect(report.byStrategy!.reduce((a, s) => a + (s.feeUsd ?? 0), 0)).toBe(-1);
   });
 
   it('annualises each construction on the margin it occupies', () => {
@@ -244,6 +253,23 @@ describe('a slice redeemed inside the window', () => {
     // After the redemption only the legacy slice floats.
     expect(split.share('GATE_FUTURE_BTC_USDT', 'long', CLOSED + HOUR))
       .toBeCloseTo(LEGACY / (LEGACY + FIXED), 12);
+  });
+
+  it('uses the slice quantity at a past window right edge for margin', () => {
+    const toSec = BORN + HOUR;
+    const report = buildWindowReport({
+      fromSec: BORN,
+      toSec,
+      bookRows: [],
+      ledger: [{ id: 's-btc', marketAcc: marketAcc('01'), timeSec: toSec, settlementToken: '0' }],
+      prices: { ETH: 2000, BTC: 60000 },
+      split: splitWith(),
+      fills: [],
+    });
+    const byKind = new Map(report.byStrategy!.map((s) => [`${s.base}|${s.kind}`, s]));
+    const floatingShare = (LEGACY + REDEEMED) / (LEGACY + REDEEMED + FIXED);
+    expect(byKind.get('BTC|floating')!.marginUsd).toBeCloseTo(100 * floatingShare, 12);
+    expect(byKind.get('BTC|fixed')!.marginUsd).toBeCloseTo(100 * (1 - floatingShare) + 30, 12);
   });
 
   it('does not charge the closing fee to the fixed book', () => {
