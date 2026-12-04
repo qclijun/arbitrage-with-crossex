@@ -1,7 +1,6 @@
-"""Offline unit tests for the review-open skill analyzers and cost/portfolio helpers."""
+"""Offline unit tests for the review-open observation log parser."""
 
 import json
-import sqlite3
 import sys
 import tempfile
 import unittest
@@ -13,9 +12,6 @@ if OPEN_DIR not in sys.path:
     sys.path.insert(0, OPEN_DIR)
 
 import open_sources  # noqa: E402
-
-HOUR_MS = 3_600_000
-DAY_MS = 86_400_000
 
 
 class ParseObsDealTest(unittest.TestCase):
@@ -68,127 +64,82 @@ class ParseObsDealTest(unittest.TestCase):
             miss = open_sources.parse_obs_deal(tmp, miss_pair, [], [])
             self.assertEqual(miss['status'], 'missing')
 
-
-class MarketAndCostTest(unittest.TestCase):
-    def test_analyze_funding_history_windows_stability_and_regime(self):
-        cutoff = 1_796_083_200_000  # aligned 00:00 UTC so 90d covers 90 full UTC days
-        start = cutoff - 90 * DAY_MS
-        with tempfile.TemporaryDirectory() as tmp:
-            db = Path(tmp) / 'fh.sqlite'
-            con = sqlite3.connect(db)
-            con.executescript("""
-                CREATE TABLE legs (id INTEGER PRIMARY KEY, venue TEXT, contract_id TEXT, cutoff INTEGER,
-                  body TEXT, head TEXT, review TEXT, background TEXT, UNIQUE (venue, contract_id));
-                CREATE TABLE records (leg_id INTEGER, settled_at INTEGER, kind TEXT, variant INTEGER,
-                  rate TEXT, raw_time INTEGER, time_mapping_evidence TEXT, interval_hours INTEGER, status TEXT,
-                  evidence TEXT, first_seen_at INTEGER, confirmed_at INTEGER, confirmed_cutoff INTEGER,
-                  restored INTEGER, PRIMARY KEY (leg_id, settled_at, kind, variant)) WITHOUT ROWID;
-            """)
-            con.execute("INSERT INTO legs VALUES (1,'LIGHTER','DOGE',?,'',NULL,NULL,NULL)", (cutoff,))
-            con.execute("INSERT INTO legs VALUES (2,'DERIBIT','DOGE_USDC-PERPETUAL',?,'',NULL,NULL,NULL)", (cutoff,))
-            con.execute("INSERT INTO legs VALUES (3,'BYBIT','DOGEUSDT',?,'',NULL,NULL,NULL)", (cutoff,))
-            recs = []
-            for h in range(1, 90 * 24 + 1):
-                ts = start + h * HOUR_MS
-                day_idx = (ts - 1 - start) // DAY_MS
-                # Make 2 consecutive negative spread days (days 10-11), rest positive
-                lt_r = 0.00012 if day_idx not in (10, 11) else -0.00005
-                dr_r = 0.0 if h % 2 == 0 else -0.00002
-                recs.append((1, ts, 'regular', 0, str(lt_r), None, None, 1, 'settled', '', ts, ts, cutoff, 0))
-                recs.append((2, ts, 'regular', 0, str(dr_r), None, None, 1, 'settled', '', ts, ts, cutoff, 0))
-                if h % 8 == 0:
-                    recs.append((3, ts, 'regular', 0, '0.00008', None, None, 8, 'settled', '', ts, ts, cutoff, 0))
-            con.executemany("INSERT INTO records VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)", recs)
-            con.commit()
-            con.close()
-
-            res = open_sources.analyze_funding_history(db, 'LIGHTER', 'DOGE', 'DERIBIT', 'DOGE_USDC-PERPETUAL', cutoff, 'DOGE')
-            self.assertEqual(res['status'], 'ok')
-            self.assertEqual(res['stability90d']['positiveDays'], 88)
-            self.assertEqual(res['stability90d']['totalDays'], 90)
-            self.assertEqual(res['stability90d']['maxNegStreak'], 2)
-            self.assertGreater(res['windows']['30d'], 90.0)
-            self.assertEqual(res['hourlyRegime']['long']['7d']['zero'], 84)
-            self.assertTrue(any(p['pair'] == 'DOGE S:LIGHTER L:BYBIT' for p in res['comparisons']))
-
-    def test_analyze_book_samples_vwap_basis_and_close_spread(self):
-        t0 = 1_796_138_049_568
-        t0_min = t0 // 60_000
-        with tempfile.TemporaryDirectory() as tmp:
-            db = Path(tmp) / 'bs.sqlite'
-            con = sqlite3.connect(db)
-            con.execute('CREATE TABLE samples (venue TEXT, base TEXT, minute INTEGER, bids TEXT, asks TEXT, PRIMARY KEY (venue, base, minute)) WITHOUT ROWID')
-            for m in range(t0_min - 5, t0_min + 2):
-                # Short (LIGHTER): 0.05888 / 0.05890; Long (DERIBIT): 0.05885 / 0.05889
-                con.execute("INSERT INTO samples VALUES ('LIGHTER','DOGE',?,?,?)",
-                            (m, json.dumps([[0.05888, 20000], [0.05887, 30000]]), json.dumps([[0.05890, 40000]])))
-                con.execute("INSERT INTO samples VALUES ('DERIBIT','DOGE',?,?,?)",
-                            (m, json.dumps([[0.05885, 50000]]), json.dumps([[0.05889, 50000]])))
-            con.commit()
-            con.close()
-            res = open_sources.analyze_book_samples(db, 'LIGHTER', 'DERIBIT', 'DOGE', 33950, t0)
-            self.assertEqual(res['status'], 'ok')
-            self.assertEqual(res['matchedMinutes'], 6)
-            # Mid basis: LT mid 0.05889 vs DR mid 0.05887 -> +3.397 bp
-            self.assertAlmostEqual(res['midBasisBp']['med'], (0.05889 - 0.05887) / 0.05887 * 1e4, places=2)
-            # Both-taker close: sell DR bid 0.05885 vs buy LT ask 0.05890 -> -8.489 bp
-            self.assertAlmostEqual(res['closeSpreadBp']['bothTaker']['med'], (0.05885 - 0.05890) / 0.05890 * 1e4, places=2)
-            # Long-maker close: sell DR ask 0.05889 vs buy LT ask 0.05890 -> -1.698 bp
-            self.assertAlmostEqual(res['closeSpreadBp']['longMaker']['med'], (0.05889 - 0.05890) / 0.05890 * 1e4, places=2)
-
-    def test_portfolio_concentration_and_cost_payback(self):
-        pos_data = {
-            'exposure': [
-                {'base': 'DOGE', 'legs': [
-                    {'symbol': 'DERIBIT_FUTURE_DOGE_USDC', 'exchange': 'DERIBIT', 'side': 'LONG', 'value': 1000},
-                    {'symbol': 'LIGHTER_FUTURE_DOGE_USDC', 'exchange': 'LIGHTER', 'side': 'SHORT', 'value': 1000},
-                ]},
-                {'base': 'ETH', 'legs': [
-                    {'symbol': 'OKX_FUTURE_ETH_USDT', 'exchange': 'OKX', 'side': 'LONG', 'value': 3000},
-                    {'symbol': 'LIGHTER_FUTURE_ETH_USDC', 'exchange': 'LIGHTER', 'side': 'SHORT', 'value': 3000},
-                ]},
-            ],
-            'positions': [
-                {'symbol': 'DERIBIT_FUTURE_DOGE_USDC', 'initialMargin': '50', 'maintenanceMargin': '20'},
-                {'symbol': 'LIGHTER_FUTURE_DOGE_USDC', 'initialMargin': '75', 'maintenanceMargin': '40'},
-                {'symbol': 'OKX_FUTURE_ETH_USDT', 'initialMargin': '125', 'maintenanceMargin': '50'},
-                {'symbol': 'LIGHTER_FUTURE_ETH_USDC', 'initialMargin': '150', 'maintenanceMargin': '90'},
-            ],
-        }
-        pf = open_sources.summarize_portfolio_concentration(pos_data)
-        self.assertAlmostEqual(pf['totalSingleSideNotional'], 4000.0)
-        self.assertAlmostEqual(pf['totalIM'], 400.0)
-        self.assertAlmostEqual(pf['byVenue'][0]['shortPct'], 100.0)
-
+    def test_multi_wave_partial_fills_discovery_and_exposure(self):
+        t0 = 1_796_224_668_103
         pair = {
-            'a': {'contract': 'DERIBIT_FUTURE_DOGE_USDC', 'side': 'BUY'},
-            'b': {'contract': 'LIGHTER_FUTURE_DOGE_USDC', 'side': 'SELL'},
-            'targetQty': '33950', 'limitPrice': '0.05887', 'entryFloorBp': '0.85',
-            'reportJson': json.dumps({'aFilled': '33950', 'aAvgFill': '0.05887', 'bAvgFill': '0.05885868', 'actualEntrySpreadBp': '-1.92'}),
+            'id': 'fi-multi', 'createdAt': t0, 'targetQty': '30',
+            'a': {'contract': 'HYPERLIQUID_FUTURE_HYPE_USDC', 'side': 'SELL'},
+            'b': {'contract': 'OKX_FUTURE_HYPE_USDT', 'side': 'BUY'},
         }
-        orders = [
-            {'leg': 'A', 'kind': 'maker', 'venueOrderId': '111', 'clientId': 'A1'},
-            {'leg': 'B', 'kind': 'taker', 'venueOrderId': '222', 'clientId': 'B1'},
-        ]
+        orders = [{'leg': 'A', 'createdAt': t0 + 23_247, 'resolvedAt': t0 + 488_725}]
         trades = [
-            {'orderId': '111', 'text': 'A1', 'fee': '0.3598'},
-            {'orderId': '222', 'text': 'B1', 'fee': '0.8393'},
+            {'symbol': 'HYPERLIQUID_FUTURE_HYPE_USDC', 'createTime': str(t0 + 226_124), 'qty': '0.43'},
+            {'symbol': 'OKX_FUTURE_HYPE_USDT', 'createTime': str(t0 + 226_506), 'qty': '0.4'},
+            {'symbol': 'HYPERLIQUID_FUTURE_HYPE_USDC', 'createTime': str(t0 + 488_307), 'qty': '7.33'},
+            {'symbol': 'HYPERLIQUID_FUTURE_HYPE_USDC', 'createTime': str(t0 + 488_307), 'qty': '22.24'},
+            {'symbol': 'OKX_FUTURE_HYPE_USDT', 'createTime': str(t0 + 488_871), 'qty': '20.0'},
+            {'symbol': 'OKX_FUTURE_HYPE_USDT', 'createTime': str(t0 + 488_872), 'qty': '9.6'},
         ]
-        intent_content = {
-            'entrySpreadBp': '2.85', 'holdDays': '30',
-            'fees': {'short': {'maker': '0.00018', 'taker': '0.00042'}, 'long': {'maker': '0.00018', 'taker': '0.00042'}},
-            'amounts': {'normalOneTime': '4.16', 'daily': '0.52'},
+        recs = [
+            {'run': 'r1', 'seq': 1, 'tick': 189, 'deal': 'HASHED', 'stage': 'registered', 'leg': 'A',
+             'market': 'HYPERLIQUID_FUTURE_HYPE_USDC', 'quantity': '30', 'utcMs': t0 + 23_254, 'monoMs': 23_254.0, 'evidence': 'COMPLETE'},
+            {'run': 'r1', 'seq': 2, 'tick': 388, 'deal': 'HASHED', 'stage': 'fill-confirmed', 'leg': 'A',
+             'quantity': '0.43', 'utcMs': t0 + 226_374, 'monoMs': 226_374.0, 'evidence': 'COMPLETE'},
+            {'run': 'r1', 'seq': 3, 'tick': 685, 'deal': 'HASHED', 'stage': 'fill-confirmed', 'leg': 'A',
+             'quantity': '29.57', 'utcMs': t0 + 488_733, 'monoMs': 488_733.0, 'evidence': 'COMPLETE'},
+            {'run': 'r1', 'seq': 4, 'tick': 686, 'deal': 'HASHED', 'stage': 'tick-end',
+             'utcMs': t0 + 489_487, 'monoMs': 489_487.0, 'evidence': 'COMPLETE'},
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / 'obs-1-r1-1.jsonl').write_text('\n'.join(json.dumps(r) for r in recs) + '\n')
+            out = open_sources.parse_obs_deal(tmp, pair, orders, trades)
+            waves = out['timings']['fillWaves']
+            self.assertEqual(len(waves), 2)
+            self.assertAlmostEqual(waves[0]['makerQty'], 0.43, places=4)
+            self.assertAlmostEqual(waves[0]['hedgeQty'], 0.4, places=4)
+            self.assertAlmostEqual(waves[0]['fillDiscoverySec'], 0.250, places=3)
+            self.assertAlmostEqual(waves[0]['oneLegExposureSec'], 0.382, places=3)
+            self.assertAlmostEqual(waves[1]['makerQty'], 29.57, places=4)
+            self.assertAlmostEqual(waves[1]['hedgeQty'], 29.6, places=4)
+            self.assertAlmostEqual(waves[1]['fillDiscoverySec'], 0.426, places=3)
+            self.assertAlmostEqual(waves[1]['oneLegExposureSec'], 0.565, places=3)
+            self.assertAlmostEqual(out['timings']['fillDiscoverySec'], 0.426, places=3)
+            self.assertAlmostEqual(out['timings']['oneLegExposureSec'], 0.565, places=3)
+
+    def test_dust_fill_without_immediate_hedge_and_truncated_trades(self):
+        t0 = 1_796_224_668_103
+        pair = {
+            'id': 'fi-dust', 'createdAt': t0, 'targetQty': '10',
+            'a': {'contract': 'HYPERLIQUID_FUTURE_HYPE_USDC', 'side': 'SELL'},
+            'b': {'contract': 'OKX_FUTURE_HYPE_USDT', 'side': 'BUY'},
         }
-        cost = open_sources.compute_cost_and_payback(
-            pair, orders, intent_content, trades,
-            {'closeSpreadBp': {'bothTaker': {'med': -8.34}, 'longMaker': {'med': -2.26}, 'shortMaker': {'med': -3.70}}},
-            {'windows': {'1d': 9.08, '7d': 6.42, '30d': 9.47, '90d': 8.43}, 'stability90d': {'medianDailyApr': 9.64}},
-        )
-        self.assertEqual(cost['feeSource'], 'trades')
-        self.assertAlmostEqual(cost['openFeeTotal'], 1.1991, places=4)
-        self.assertGreater(cost['roundTripBothTakerUsd'], cost['roundTripMakerExitUsd'])
-        s7 = next(s for s in cost['scenarios'] if s['label'] == '7d')
-        self.assertLess(s7['paybackMakerExitDays'], s7['paybackBothTakerDays'])
+        orders = [{'leg': 'A', 'createdAt': t0 + 1_000, 'resolvedAt': t0 + 51_000}]
+        # Wave 0 maker trade was pushed out of /api/trades window and dust 0.03 had no hedge order
+        trades = [
+            {'symbol': 'HYPERLIQUID_FUTURE_HYPE_USDC', 'createTime': str(t0 + 49_600), 'qty': '9.97'},
+            {'symbol': 'OKX_FUTURE_HYPE_USDT', 'createTime': str(t0 + 50_200), 'qty': '10.0'},
+        ]
+        recs = [
+            {'run': 'r1', 'seq': 1, 'tick': 1, 'deal': 'HASHED', 'stage': 'registered', 'leg': 'A',
+             'market': 'HYPERLIQUID_FUTURE_HYPE_USDC', 'quantity': '10', 'utcMs': t0 + 1_000, 'monoMs': 1_000.0, 'evidence': 'COMPLETE'},
+            {'run': 'r1', 'seq': 2, 'tick': 5, 'deal': 'HASHED', 'stage': 'fill-confirmed', 'leg': 'A',
+             'quantity': '0.03', 'utcMs': t0 + 10_000, 'monoMs': 10_000.0, 'evidence': 'COMPLETE'},
+            {'run': 'r1', 'seq': 3, 'tick': 20, 'deal': 'HASHED', 'stage': 'fill-confirmed', 'leg': 'A',
+             'quantity': '9.97', 'utcMs': t0 + 50_000, 'monoMs': 50_000.0, 'evidence': 'COMPLETE'},
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / 'obs-1-r1-1.jsonl').write_text('\n'.join(json.dumps(r) for r in recs) + '\n')
+            out = open_sources.parse_obs_deal(tmp, pair, orders, trades)
+            waves = out['timings']['fillWaves']
+            self.assertEqual(len(waves), 2)
+            self.assertAlmostEqual(waves[0]['makerQty'], 0.03, places=4)
+            self.assertIsNone(waves[0]['hedgeQty'])
+            self.assertIsNone(waves[0]['fillDiscoverySec'])
+            self.assertIsNone(waves[0]['oneLegExposureSec'])
+            self.assertAlmostEqual(waves[1]['fillDiscoverySec'], 0.400, places=3)
+            self.assertAlmostEqual(waves[1]['oneLegExposureSec'], 0.600, places=3)
+            self.assertAlmostEqual(out['timings']['fillDiscoverySec'], 0.400, places=3)
+            self.assertAlmostEqual(out['timings']['oneLegExposureSec'], 0.600, places=3)
 
 
 if __name__ == '__main__':

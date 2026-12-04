@@ -228,6 +228,10 @@ def _f(v, fmt='.2f', na='-'):
     return na if v is None else format(v, fmt)
 
 
+def _q(v, na='-'):
+    return na if v is None else f'{float(v):.8f}'.rstrip('0').rstrip('.')
+
+
 def print_human(d):
     obs_t, c, fh, bs = d['observation'].get('timings') or {}, d['cost'], d['fundingHistory'], d['bookSamples']
     print(f"=== {d['deal']} | {d['coin']} S:{d['shortVenue']} L:{d['longVenue']} | maker={d['makerLeg']} | opened={d['openedUtc']} UTC ===")
@@ -235,6 +239,11 @@ def print_human(d):
     print(f"Execution: total={_f(obs_t.get('totalSec'))}s setup={_f(obs_t.get('setupSec'))}s discovery={_f(obs_t.get('fillDiscoverySec'),'.3f')}s "
           f"exposure={_f(obs_t.get('oneLegExposureSec'),'.3f')}s cancel422={obs_t.get('cancel422Count')} cacheHits={obs_t.get('entryQuoteCacheHits')} "
           f"evidence={d['observation'].get('evidence')}")
+    fill_waves = obs_t.get('fillWaves') or []
+    if len(fill_waves) > 1:
+        for idx, w in enumerate(fill_waves, 1):
+            print(f"  fill #{idx}: qty={_q(w.get('makerQty'))}->{_q(w.get('hedgeQty'))} "
+                  f"discovery={_f(w.get('fillDiscoverySec'),'.3f')}s exposure={_f(w.get('oneLegExposureSec'),'.3f')}s")
     for t in d['observation'].get('ticks') or []:
         ops = ', '.join(f"{o['op']}:{o.get('venue') or ''}={_f(o.get('durMs'),'.0f')}ms"
                         + (f"[{o['httpStatus']}]" if 'httpStatus' in o else '') for o in t['ops'])

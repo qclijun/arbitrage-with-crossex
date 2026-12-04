@@ -5,6 +5,7 @@ and re-exports SQLite market analyzers from market_sources.py.
 """
 
 import json
+from bisect import bisect_left, bisect_right
 from collections import defaultdict
 from pathlib import Path
 
@@ -113,13 +114,68 @@ def parse_obs_deal(obs_dir, pair, orders, matched_trades=None):
         })
 
     lev_ticks = {r.get('tick') for r in recs if r.get('operation') == 'sdk-leverage-read'}
-    fill_conf_a = next((int(r['utcMs']) for r in recs if r.get('stage') == 'fill-confirmed' and r.get('leg') == 'A'), None)
+    conf_a_recs = [r for r in recs if r.get('stage') == 'fill-confirmed' and r.get('leg') == 'A']
     trades = matched_trades or []
     contract_b = (pair.get('b') or {}).get('contract')
-    maker_ts = [int(t['createTime']) for t in trades if t.get('symbol') == contract_a and t.get('createTime') is not None]
-    hedge_ts = [int(t['createTime']) for t in trades if contract_b and t.get('symbol') == contract_b and t.get('createTime') is not None]
+    maker_trades = [t for t in trades if t.get('symbol') == contract_a and t.get('createTime') is not None]
+    hedge_trades = [t for t in trades if contract_b and t.get('symbol') == contract_b and t.get('createTime') is not None]
+    maker_ts = [int(t['createTime']) for t in maker_trades]
+    hedge_ts = [int(t['createTime']) for t in hedge_trades]
     maker_last = max(maker_ts) if maker_ts else None
     hedge_last = max(hedge_ts) if hedge_ts else None
+
+    def _sum_qty(trade_list):
+        if not trade_list:
+            return None
+        total = 0.0
+        for t in trade_list:
+            q = t.get('qty')
+            if q is None or q == '':
+                return None
+            total += float(q)
+        return round(total, 8)
+
+    fill_waves = []
+    if conf_a_recs:
+        conf_a_ms = [int(r['utcMs']) for r in conf_a_recs]
+        wave_makers = [[] for _ in conf_a_recs]
+        wave_hedges = [[] for _ in conf_a_recs]
+        for t in maker_trades:
+            idx = min(bisect_left(conf_a_ms, int(t['createTime'])), len(conf_a_recs) - 1)
+            wave_makers[idx].append(t)
+        for t in hedge_trades:
+            idx = max(0, bisect_right(conf_a_ms, int(t['createTime'])) - 1)
+            wave_hedges[idx].append(t)
+        for i, rec in enumerate(conf_a_recs):
+            m_list, h_list = wave_makers[i], wave_hedges[i]
+            m_first = min(int(t['createTime']) for t in m_list) if m_list else None
+            m_last = max(int(t['createTime']) for t in m_list) if m_list else None
+            h_last = max(int(t['createTime']) for t in h_list) if h_list else None
+            conf_ms = conf_a_ms[i]
+            m_qty = _sum_qty(m_list)
+            if m_qty is None and rec.get('quantity') is not None:
+                m_qty = float(rec['quantity'])
+            fill_waves.append({
+                'makerFirstFillMs': m_first,
+                'makerLastFillMs': m_last,
+                'fillConfirmedMs': conf_ms,
+                'hedgeLastFillMs': h_last,
+                'makerQty': m_qty,
+                'hedgeQty': _sum_qty(h_list),
+                'fillDiscoverySec': round((conf_ms - m_first) / 1000.0, 3) if m_first is not None else None,
+                'oneLegExposureSec': round((h_last - m_first) / 1000.0, 3) if (h_last is not None and m_first is not None) else None,
+            })
+
+    disc_vals = [w['fillDiscoverySec'] for w in fill_waves if w['fillDiscoverySec'] is not None]
+    expo_vals = [w['oneLegExposureSec'] for w in fill_waves if w['oneLegExposureSec'] is not None]
+    agg_discovery = max(disc_vals) if disc_vals else None
+    if expo_vals:
+        agg_exposure = max(expo_vals)
+    elif hedge_last and maker_last and hedge_last >= maker_last:
+        agg_exposure = round((hedge_last - maker_last) / 1000.0, 3)
+    else:
+        agg_exposure = None
+
     resting_decs = [r for r in recs if r.get('stage') == 'decision' and r.get('reasonCode') == 'maker-resting' and r.get('restingSpreadBp') is not None]
     cancel_decs = [r for r in recs if r.get('stage') == 'decision' and r.get('action') == 'cancel' and r.get('restingSpreadBp') is not None]
 
@@ -141,8 +197,9 @@ def parse_obs_deal(obs_dir, pair, orders, matched_trades=None):
             'makerFirstFillMs': min(maker_ts) if maker_ts else None,
             'makerLastFillMs': maker_last,
             'hedgeLastFillMs': hedge_last,
-            'fillDiscoverySec': round((fill_conf_a - maker_last) / 1000.0, 3) if fill_conf_a and maker_last else None,
-            'oneLegExposureSec': round((hedge_last - maker_last) / 1000.0, 3) if hedge_last and maker_last else None,
+            'fillDiscoverySec': agg_discovery,
+            'oneLegExposureSec': agg_exposure,
+            'fillWaves': fill_waves,
             'lastPreFillSpreadBp': float(resting_decs[-1]['restingSpreadBp']) if resting_decs else None,
             'cancelTriggerSpreadBp': float(cancel_decs[-1]['restingSpreadBp']) if cancel_decs else None,
         },

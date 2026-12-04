@@ -16,6 +16,9 @@ if CARRY_DIR not in sys.path:
 
 from funding_sources import DAY_MS, EIGHT_HOUR_VENUES, HOUR_MS, local_contract_id  # noqa: E402
 
+VALID_INTERVAL_HOURS = (1, 2, 3, 4, 6, 8, 12, 24)
+REGIME_CONFIRMATIONS = 3
+
 
 def _pct(sorted_vals, q):
     if not sorted_vals:
@@ -36,40 +39,79 @@ def _vwap(levels, qty):
 
 
 def _load_leg_rows(cur, leg_id, cutoff_ms, days=90):
-    return [(int(ts), float(rate)) for ts, rate in cur.execute(
-        "SELECT settled_at, rate FROM records "
-        "WHERE leg_id=? AND kind='regular' AND status='settled' AND restored=0 AND variant=0 "
-        "AND settled_at <= ? AND settled_at > ? ORDER BY settled_at",
-        (leg_id, cutoff_ms, cutoff_ms - days * DAY_MS),
-    )]
+    return [
+        (int(ts), float(rate), float(ih) if ih is not None and float(ih) > 0 else None)
+        for ts, rate, ih in cur.execute(
+            "SELECT settled_at, rate, interval_hours FROM records "
+            "WHERE leg_id=? AND kind='regular' AND status='settled' AND restored=0 AND variant=0 "
+            "AND settled_at <= ? AND settled_at > ? ORDER BY settled_at",
+            (leg_id, cutoff_ms, cutoff_ms - days * DAY_MS),
+        )
+    ]
+
+
+def _infer_row_intervals(rows, venue=''):
+    """Infer per-row settlement interval (hours), honoring explicit interval_hours first."""
+    if not rows:
+        return []
+    n = len(rows)
+    explicit = [row[2] if len(row) > 2 and row[2] is not None and row[2] > 0 else None for row in rows]
+    regimes = []
+    i = 0
+    while i + 1 < n:
+        dt_h = round((rows[i + 1][0] - rows[i][0]) / HOUR_MS, 4)
+        end = i + 1
+        while end + 1 < n and abs((rows[end + 1][0] - rows[end][0]) / HOUR_MS - dt_h) < 1e-3:
+            end += 1
+        if dt_h in VALID_INTERVAL_HOURS and end - i >= REGIME_CONFIRMATIONS and (not regimes or regimes[-1][1] != dt_h):
+            regimes.append((i, float(dt_h)))
+        i = end
+
+    if not regimes:
+        valid = [
+            round((rows[j + 1][0] - rows[j][0]) / HOUR_MS, 4)
+            for j in range(n - 1)
+            if round((rows[j + 1][0] - rows[j][0]) / HOUR_MS, 4) in VALID_INTERVAL_HOURS
+        ]
+        fallback = float(Counter(valid).most_common(1)[0][0]) if valid else (8.0 if venue.upper() in EIGHT_HOUR_VENUES else 1.0)
+        return [eh if eh is not None else fallback for eh in explicit]
+
+    out = []
+    r_idx = 0
+    for idx in range(n):
+        while r_idx + 1 < len(regimes) and regimes[r_idx + 1][0] < idx:
+            r_idx += 1
+        eh = explicit[idx]
+        out.append(eh if eh is not None else regimes[r_idx][1])
+    return out
 
 
 def _pair_metrics(short_rows, long_rows, short_venue, long_venue, cutoff_ms):
     if not short_rows or not long_rows:
         return None
     min_ts = max(short_rows[0][0], long_rows[0][0])
+    s_intervals = _infer_row_intervals(short_rows, short_venue)
+    l_intervals = _infer_row_intervals(long_rows, long_venue)
 
     def win(days):
-        step = 8 * HOUR_MS if short_venue in EIGHT_HOUR_VENUES or long_venue in EIGHT_HOUR_VENUES else HOUR_MS
+        step = max(max(s_intervals), max(l_intervals)) * HOUR_MS
         if min_ts > cutoff_ms - days * DAY_MS + step:
             return None
         cut = cutoff_ms - days * DAY_MS
-        s = sum(r for t, r in short_rows if t > cut)
-        l = sum(r for t, r in long_rows if t > cut)
+        s = sum(row[1] for row in short_rows if row[0] > cut)
+        l = sum(row[1] for row in long_rows if row[0] > cut)
         return (s - l) * (365.0 / days) * 100.0
 
-    ds, dl, cs, cl = defaultdict(float), defaultdict(float), defaultdict(int), defaultdict(int)
-    for ts, r in short_rows:
+    ds, dl, hs, hl = defaultdict(float), defaultdict(float), defaultdict(float), defaultdict(float)
+    for (ts, r, *_), ih in zip(short_rows, s_intervals):
         day = datetime.fromtimestamp((ts - 1) / 1000.0, timezone.utc).strftime('%Y-%m-%d')
         ds[day] += r
-        cs[day] += 1
-    for ts, r in long_rows:
+        hs[day] += ih
+    for (ts, r, *_), ih in zip(long_rows, l_intervals):
         day = datetime.fromtimestamp((ts - 1) / 1000.0, timezone.utc).strftime('%Y-%m-%d')
         dl[day] += r
-        cl[day] += 1
-    exp_s = 3 if short_venue in EIGHT_HOUR_VENUES else 24
-    exp_l = 3 if long_venue in EIGHT_HOUR_VENUES else 24
-    full_days = sorted(d for d in set(ds) & set(dl) if cs[d] >= exp_s and cl[d] >= exp_l)
+        hl[day] += ih
+    full_days = sorted(d for d in set(ds) & set(dl) if hs[d] >= 24.0 - 1e-6 and hl[d] >= 24.0 - 1e-6)
     daily_vals = [(d, (ds[d] - dl[d]) * 36500.0, ds[d] * 36500.0, dl[d] * 36500.0) for d in full_days]
     spread_vals = [x[1] for x in daily_vals]
     cur_neg = max_neg = 0
@@ -95,13 +137,16 @@ def _pair_metrics(short_rows, long_rows, short_venue, long_venue, cutoff_ms):
     }
 
 
-def _leg_regime(rows, cutoff_ms):
-    aprs = [round(r * 8760.0 * 100.0, 2) for _, r in rows]
-    out = {'median90dApr': statistics.median(aprs) if aprs else None,
-           'topModes': Counter(aprs).most_common(3)}
+def _leg_regime(rows, cutoff_ms, venue=''):
+    intervals = _infer_row_intervals(rows, venue)
+    aprs = [round(row[1] * (8760.0 / ih) * 100.0, 2) for row, ih in zip(rows, intervals)]
+    cadence_hours = sorted({int(x) if float(x).is_integer() else x for x in intervals})
+    out = {'median90dApr': round(statistics.median(aprs), 2) if aprs else None,
+           'topModes': Counter(aprs).most_common(3),
+           'cadenceHours': cadence_hours}
     for d in (30, 7):
         cut = cutoff_ms - d * DAY_MS
-        sub = [r for ts, r in rows if ts > cut]
+        sub = [row[1] for row in rows if row[0] > cut]
         out[f'{d}d'] = {
             'total': len(sub),
             'zero': sum(1 for r in sub if abs(r) < 1e-12),
@@ -133,7 +178,7 @@ def analyze_funding_history(db_path, short_venue, short_cid, long_venue, long_ci
             return {'status': 'missing', 'reason': 'no settled history rows'}
 
         def leg_win(rows, d):
-            return sum(r for t, r in rows if t > eff_cutoff - d * DAY_MS) * (365.0 / d) * 100.0
+            return sum(row[1] for row in rows if row[0] > eff_cutoff - d * DAY_MS) * (365.0 / d) * 100.0
 
         peers = []
         for venue in ('DERIBIT', 'BYBIT', 'HYPERLIQUID', 'BINANCE', 'OKX', 'GATE', 'KRAKEN'):
@@ -166,7 +211,7 @@ def analyze_funding_history(db_path, short_venue, short_cid, long_venue, long_ci
         'shortLegWindows': {f'{d}d': leg_win(s_rows, d) for d in (1, 7, 30, 90)},
         'longLegWindows': {f'{d}d': leg_win(l_rows, d) for d in (1, 7, 30, 90)},
         'stability90d': metrics['stability90d'],
-        'hourlyRegime': {'short': _leg_regime(s_rows, eff_cutoff), 'long': _leg_regime(l_rows, eff_cutoff)},
+        'hourlyRegime': {'short': _leg_regime(s_rows, eff_cutoff, sv), 'long': _leg_regime(l_rows, eff_cutoff, lv)},
         'recentDaily': metrics['recentDaily'],
         'comparisons': peers,
     }
