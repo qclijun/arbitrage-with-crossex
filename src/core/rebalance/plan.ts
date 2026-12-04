@@ -16,9 +16,9 @@ export const HYPERLIQUID_DEPOSIT_FEE_USD = 0.05;
 export const HYPERLIQUID_WITHDRAW_FEE_USD = 1;
 export const HYPERLIQUID_MIN_USDC = 11;
 export const LIGHTER_DEPOSIT_FEE_USD = 1.03;
-/** Gate charged 1.31 USDC on a 100 USDC SPOT -> Deribit move (2026-11-21: actual_receive
- * 98.69 of 100). /transfers/coin only estimates 1, so this is the measured number. */
-export const DERIBIT_DEPOSIT_FEE_USD = 1.31;
+/** Latest SPOT -> Deribit move: 11 USDC arrived as 10.001 (2026-12-05 actual_receive, fee 0.999),
+ * matching /transfers/coin est_fee 1. An earlier 100 USDC move (2026-11-21) was charged 1.31. */
+export const DERIBIT_DEPOSIT_FEE_USD = 1;
 /** Out of Deribit is unmeasured; Gate's 1 USDC estimate is the only published figure. */
 export const DERIBIT_WITHDRAW_FEE_USD = 1;
 const APP_FLOOR = 1.12;

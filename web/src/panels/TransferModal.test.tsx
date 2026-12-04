@@ -76,7 +76,7 @@ describe('TransferModal', () => {
     await pickWallet('USDC · Deribit');
     await userEvent.type(amountInput(), '20');
 
-    expect(facts()).toMatchObject({ Fee: '$1.31', 'You get': '18.69 USDC' });
+    expect(facts()).toMatchObject({ Fee: '$1.00', 'You get': '19.00 USDC' });
   });
 
   it('transfer facts read the path on the wire', async () => {

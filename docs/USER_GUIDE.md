@@ -223,7 +223,7 @@ There are ten paths, one for each wallet in each direction:
 | USDC · Lighter | USDC | $1.03, about 4 min | Free, about 3 min | 11 USDC, fee included |
 | USDC · Deribit | USDC | Fee charged, time unknown | Fee charged, time unknown | 11 USDC |
 
-Deribit charges for the move: 100 USDC sent into Deribit arrived as 98.69 USDC (1.31 USDC fee, measured 2026-11-21). Gate's own estimate for a USDC transfer is 1 USDC, and a move out of Deribit has not been measured yet.
+Deribit charges for the move: 11 USDC sent into Deribit arrived as 10.001 USDC (about 1 USDC fee, measured 2026-12-05), matching Gate's own 1 USDC estimate. An earlier 100 USDC move on 2026-11-21 was charged 1.31 USDC. A move out of Deribit has not been measured yet.
 
 A move out of CrossEx is capped so 112% of initial margin stays in the account. With $29.41 of initial margin, at least $32.94 of margin balance stays. This is the same floor a rebalance round uses.
 
