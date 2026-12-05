@@ -130,7 +130,8 @@
         },
         "usdt": "From the first dollar",
         "hyperliquid": "Free to 10,000 USDC, then on the part over",
-        "lighter": "From the first dollar"
+        "lighter": "From the first dollar",
+        "deribit": "From the first dollar"
       },
       "borrowing": "A negative wallet is a borrow. IM used (initial margin) in the Accounts card above shows the margin it locks.",
       "route": "How the money moves. Fee includes Gate fees and the spot spread.",

@@ -452,7 +452,7 @@ describe('RebalanceSection facts rows', () => {
       ['Hyperliquid', '$0.00 an hour'],
     ]);
     const card = await hoverCard(user, 'Interest now', region());
-    expect(card.rows).toEqual(['USDT · CrossEx', 'USDC · Hyperliquid', 'USDC · Lighter']);
+    expect(card.rows).toEqual(['USDT · CrossEx', 'USDC · Hyperliquid', 'USDC · Lighter', 'USDC · Deribit']);
   });
 
   it('Interest paid gives one row per wallet that has paid in the hover, with no line under the figure', async () => {

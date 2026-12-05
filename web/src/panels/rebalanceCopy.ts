@@ -165,6 +165,7 @@ export const HOVER = {
         { key: 'USDT/CROSSEX', interest: h('interestNow.usdt') },
         { key: 'USDC/HYPERLIQUID', interest: h('interestNow.hyperliquid') },
         { key: 'USDC/LIGHTER', interest: h('interestNow.lighter') },
+        { key: 'USDC/DERIBIT', interest: h('interestNow.deribit') },
       ];
     },
   },
