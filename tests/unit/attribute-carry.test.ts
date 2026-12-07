@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  CARRY_USAGE,
   MAX_PAGES,
   PAGE_LIMIT,
   assertKnownArgs,
@@ -9,14 +8,13 @@ import {
   fetchTradeFills,
   flagValue,
   hasCoverageGap,
-  hasHelpFlag,
   parseTaipeiTime,
   recentBorosCoins,
   resolveWindows,
   type AccountRow,
   type LedgerRow,
 } from '../../scripts/attribute_carry_core';
-import { PERIOD_FLAGS, PERIOD_USAGE } from '../../scripts/attribute_windows';
+import { CARRY_USAGE, PERIOD_FLAGS, PERIOD_USAGE, hasHelpFlag } from '../../scripts/attribute_cli';
 const NOW = 1_800_000_000;
 const ROOT = 'a'.repeat(40);
 const marketAcc = (tokenId: string) => `0x${ROOT}0002${tokenId}000001`;
@@ -296,5 +294,9 @@ describe('window arguments', () => {
       expect(usage).toContain('--month');
       expect(usage).toContain('--help');
     }
+    expect(PERIOD_USAGE).toContain('(--month YYYY-MM | --from <起> --to <止> | --from-dump <文件>)');
+    expect(PERIOD_USAGE).toContain('已结束的台北自然月');
+    expect(PERIOD_USAGE).toContain('附加指定权益年化');
+    expect(PERIOD_USAGE).not.toContain('覆盖年化分母');
   });
 });

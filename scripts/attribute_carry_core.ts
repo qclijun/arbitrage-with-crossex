@@ -3,10 +3,8 @@ export const MAX_PAGES = 200;
 
 import { coinOfSymbol, residualKind, type StrategySplit, type SpreadKind } from './strategy_split';
 import {
-  CARRY_USAGE,
   assertKnownArgs,
   flagValue,
-  hasHelpFlag,
   parseTaipeiMonth,
   parseTaipeiTime,
   resolveWindows,
@@ -14,10 +12,8 @@ import {
 } from './attribute_windows';
 
 export {
-  CARRY_USAGE,
   assertKnownArgs,
   flagValue,
-  hasHelpFlag,
   parseTaipeiMonth,
   parseTaipeiTime,
   resolveWindows,

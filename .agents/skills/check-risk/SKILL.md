@@ -23,12 +23,6 @@ description: 只读检查 arbitrage-with-crossex 项目的当前持仓风险、�
 python3 scripts/risk_report.py
 ```
 
-同时检查风险与近期盈亏时，一次运行：
-
-```bash
-python3 scripts/risk_report.py --carry
-```
-
 需要逐项核对证据或结构化结果时：
 
 ```bash

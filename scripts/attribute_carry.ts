@@ -33,13 +33,12 @@
  */
 import { readFileSync } from 'node:fs';
 import { makeClients } from '../src/core/clients';
+import { CARRY_USAGE, hasHelpFlag } from './attribute_cli';
 import {
-  CARRY_USAGE,
   buildWindowReport,
   fetchAccountBook,
   fetchTradeFills,
   hasCoverageGap,
-  hasHelpFlag,
   recentBorosCoins,
   resolveWindows,
   assertKnownArgs,

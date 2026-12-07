@@ -7,14 +7,8 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { makeClients, type Clients } from '../src/core/clients';
 import { fetchBorosCollaterals, fetchBorosMarketsByIds, norm18 } from '../src/core/boros/client';
-import {
-  PERIOD_FLAGS,
-  PERIOD_USAGE,
-  assertKnownArgs,
-  flagValue,
-  hasHelpFlag,
-  resolveWindows,
-} from './attribute_windows';
+import { PERIOD_FLAGS, PERIOD_USAGE, hasHelpFlag } from './attribute_cli';
+import { assertKnownArgs, flagValue, resolveWindows } from './attribute_windows';
 import type { LedgerRow } from './attribute_carry_core';
 import type { StrategySliceLeg } from './strategy_split';
 import {
