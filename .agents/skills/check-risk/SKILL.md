@@ -10,7 +10,7 @@ description: 只读检查 arbitrage-with-crossex 项目的当前持仓风险、�
 ## 场景路由
 
 - **当前持仓风险（默认）**：按本文件下文运行 `python3 scripts/risk_report.py`。
-- **风险 + 近期（24h/7d）收益合并查**：运行 `python3 scripts/risk_report.py --carry ; echo EXIT=$?`，并调用 `attribute-carry` 技能的汇报口径展开收益分项。
+- **风险 + 近期（24h/7d）收益合并查**：运行 `python3 scripts/risk_report.py --carry ; echo EXIT=$?`，按本文件 `## 总结` 汇报风险，并按 `attribute-carry` 技能的汇报口径展开收益分项。
 - **纯账户收益归因（近期 / 上周 / 某月 / 历史账期）**：直接调用 `attribute-carry` 技能。
 - **到期决策（展期、转浮动还是平仓）**：先读 [到期决策](references/rollover-decision.md)，按步骤用 `yarn -s roll:candidates` 逐批比较。
 - **指标追因（「为什么报这个」）**：先读 [风险指标追因](references/diagnosis.md)，再定位契约、生产者和采样证据。

@@ -1,14 +1,8 @@
 /** Shared CLI flag sets, `--help`/`-h` detection, and usage text for attribution scripts. */
-export const PERIOD_FLAGS = new Set([
-  '--month',
-  '--from',
-  '--to',
-  '--equity',
-  '--json',
-  '--dump',
-  '--from-dump',
-  '--help',
-]);
+const COMMON_FLAGS = ['--from', '--to', '--month', '--equity', '--json', '--help'] as const;
+
+export const CARRY_FLAGS = new Set([...COMMON_FLAGS, '--hours']);
+export const PERIOD_FLAGS = new Set([...COMMON_FLAGS, '--dump', '--from-dump']);
 
 /** Return true when CLI help is requested via `--help` or `-h`. */
 export function hasHelpFlag(args: string[]): boolean {

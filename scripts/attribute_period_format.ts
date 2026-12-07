@@ -19,7 +19,7 @@ function fmtTriple(a: number, b: number | null, c: number): string {
   return `${fmt(a)} / ${b === null ? '—' : fmt(b)} / ${fmt(c)}`;
 }
 
-const SECTION_NUMS = ['一', '二', '三', '四', '五', '六', '七', '八', '九', '十'] as const;
+const SECTION_NUMS = ['一', '二', '三', '四', '五'] as const;
 
 /** Render a concise, CJK-aligned Chinese period attribution report. */
 export function formatPeriodReport(r: PeriodReport): string {

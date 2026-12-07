@@ -1,3 +1,5 @@
+import { CARRY_FLAGS } from './attribute_cli';
+
 /** Half-open on the left, closed on the right: (fromSec, toSec]. */
 export interface Window {
   fromSec: number;
@@ -34,8 +36,6 @@ export function parseTaipeiMonth(text: string): Window | null {
   const toSec = parseTaipeiTime(`${ny}-${nmo}-01`);
   return fromSec !== null && toSec !== null ? { fromSec, toSec } : null;
 }
-
-const CARRY_FLAGS = new Set(['--hours', '--from', '--to', '--month', '--equity', '--json', '--help']);
 
 /** Reject unknown `--flag` arguments instead of silently ignoring typos. */
 export function assertKnownArgs(args: string[], allowed: ReadonlySet<string> = CARRY_FLAGS): void {
