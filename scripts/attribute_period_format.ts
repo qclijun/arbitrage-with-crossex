@@ -19,9 +19,13 @@ function fmtTriple(a: number, b: number | null, c: number): string {
   return `${fmt(a)} / ${b === null ? '—' : fmt(b)} / ${fmt(c)}`;
 }
 
+const SECTION_NUMS = ['一', '二', '三', '四', '五', '六', '七', '八', '九', '十'] as const;
+
 /** Render a concise, CJK-aligned Chinese period attribution report. */
 export function formatPeriodReport(r: PeriodReport): string {
   const out: string[] = [];
+  let secIdx = 0;
+  const heading = (title: string) => `\n【${SECTION_NUMS[secIdx++] ?? String(secIdx)}、${title}】`;
   out.push(`期间收益归因  ${stamp(r.fromSec)} → ${stamp(r.toSec)}（台北，${r.days.toFixed(2)} 天 / ${r.hours.toFixed(0)}h）· 快照 ${stamp(r.observedAt)}`);
   out.push(
     `现货参考价（期初→期末→现价）：ETH ${r.prices.start.ETH ?? '未知'} → ${r.prices.end.ETH ?? '未知'} → ${r.prices.now.ETH}`
@@ -29,7 +33,7 @@ export function formatPeriodReport(r: PeriodReport): string {
   );
 
   // 1. Core realized carry
-  out.push('\n【一、已实现息差汇总（资金费 vs Boros 结算）】');
+  out.push(heading('已实现息差汇总（资金费 vs Boros 结算）'));
   const venues = r.funding.byVenue.map((f) => `${f.venue} ${fmt(f.usd)}`).join(' / ') || '无';
   const borosPools = r.boros.pools
     .map((p) => `${p.pool.replace(' cross', '')} ${p.native >= 0 ? '+' : ''}${p.native.toFixed(6)} (${fmt(p.usdAtTime)})`)
@@ -52,7 +56,7 @@ export function formatPeriodReport(r: PeriodReport): string {
   if (r.excludedTransfers > 0) out.push(`  已排除本金划转：${r.excludedTransfers} 笔`);
 
   // 2. Coin x Strategy
-  out.push('\n【二、币种 × 策略拆解（逐笔还原仓位与切片，不含账户利息）】');
+  out.push(heading('币种 × 策略拆解（逐笔还原仓位与切片，不含账户利息）'));
   out.push(`  ${padTo('币种', 8)}${padTo('固定利差 (资金费/Boros/净)', 30)}浮动利差 (资金费/费用/净)`);
   for (const row of r.byStrategy) {
     const fixedStr = row.fixed ? fmtTriple(row.fixed.fundingUsd, row.fixed.borosUsd, row.fixed.netUsd) : '—';
@@ -69,7 +73,7 @@ export function formatPeriodReport(r: PeriodReport): string {
 
   // 3. Weekly
   if (r.weekly.length > 0) {
-    out.push('\n【三、按周演变】');
+    out.push(heading('按周演变'));
     out.push(`  ${padTo('周期', 18)}${padL('资金费', 8)}${padL('Boros', 8)}${padL('毛净', 8)}${padL('手续费', 8)}${padL('利息', 8)}${padL('净收益', 8)}${padL('日均', 8)}`);
     for (const w of r.weekly) {
       out.push(
@@ -80,7 +84,7 @@ export function formatPeriodReport(r: PeriodReport): string {
   }
 
   // 4. Execution basis & transfer friction
-  out.push('\n【四、开平仓基差与调仓摩擦】');
+  out.push(heading('开平仓基差与调仓摩擦'));
   for (const c of r.execution.byCoin) {
     const basisTxt = c.balanced ? `${fmt(c.basisUsd ?? 0)} (${bps(c.basisBps)})` : '非中性跳过';
     out.push(
@@ -99,7 +103,7 @@ export function formatPeriodReport(r: PeriodReport): string {
   }
 
   // 5. Equity bridge
-  out.push('\n【五、全口径账户净值桥接】');
+  out.push(heading('全口径账户净值桥接'));
   const cx = r.bridge.crossEx;
   out.push(
     `  CrossEx 现金：期初 ${cx.startCashUsd.toFixed(2)} + 净转入 ${fmt(r.execution.externalDepositsCreditedUsd)}`

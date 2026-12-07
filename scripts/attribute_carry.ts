@@ -23,8 +23,8 @@
  *   npx tsx scripts/attribute_carry.ts --month 2026-11
  *   npx tsx scripts/attribute_carry.ts --json
  *
- * `--hours` looks back from now; `--from` and `--to` together name one closed
- * range in Taipei time. They are mutually exclusive, so an explicit month never
+ * `--hours` looks back from now; `--from` and `--to` together name one half-open
+ * range (from, to] in Taipei time. They are mutually exclusive, so an explicit month never
  * has to be reconstructed by subtracting one lookback from another.
  *
  * Exit codes: 0 = computed; 2 = computed but a window exceeds what a feed
@@ -34,10 +34,12 @@
 import { readFileSync } from 'node:fs';
 import { makeClients } from '../src/core/clients';
 import {
+  CARRY_USAGE,
   buildWindowReport,
   fetchAccountBook,
   fetchTradeFills,
   hasCoverageGap,
+  hasHelpFlag,
   recentBorosCoins,
   resolveWindows,
   assertKnownArgs,
@@ -229,6 +231,10 @@ const windowLabel = (hours: number) =>
   hours === 168 ? '7d' : hours === 24 ? '24h' : `${Number(hours.toFixed(2))}h`;
 
 async function main() {
+  if (hasHelpFlag(argv)) {
+    console.log(CARRY_USAGE);
+    return;
+  }
   assertKnownArgs(argv);
   const equity = Number(flagValue(argv, '--equity'));
   const nowSec = Math.floor(Date.now() / 1000);

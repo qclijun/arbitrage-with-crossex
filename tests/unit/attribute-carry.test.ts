@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  CARRY_USAGE,
   MAX_PAGES,
   PAGE_LIMIT,
   assertKnownArgs,
@@ -8,12 +9,14 @@ import {
   fetchTradeFills,
   flagValue,
   hasCoverageGap,
+  hasHelpFlag,
   parseTaipeiTime,
   recentBorosCoins,
   resolveWindows,
   type AccountRow,
   type LedgerRow,
 } from '../../scripts/attribute_carry_core';
+import { PERIOD_FLAGS, PERIOD_USAGE } from '../../scripts/attribute_windows';
 const NOW = 1_800_000_000;
 const ROOT = 'a'.repeat(40);
 const marketAcc = (tokenId: string) => `0x${ROOT}0002${tokenId}000001`;
@@ -277,5 +280,21 @@ describe('window arguments', () => {
     expect(flagValue(['--json'], '--from')).toBeUndefined();
     expect(() => flagValue(['--from', '--to', '2026-12-01'], '--from')).toThrow(/缺少取值/);
     expect(() => flagValue(['--hours'], '--hours')).toThrow(/缺少取值/);
+  });
+
+  it('recognizes --help/-h and exposes Taipei window docs in usage strings', () => {
+    expect(hasHelpFlag(['--help'])).toBe(true);
+    expect(hasHelpFlag(['--json', '-h'])).toBe(true);
+    expect(hasHelpFlag(['--from', '2026-11-30', '--to', '2026-12-07'])).toBe(false);
+    expect(() => assertKnownArgs(['--help'])).not.toThrow();
+    expect(() => assertKnownArgs(['--help'], PERIOD_FLAGS)).not.toThrow();
+    for (const usage of [PERIOD_USAGE, CARRY_USAGE]) {
+      expect(usage).toContain('台北');
+      expect(usage).toContain('(from, to]');
+      expect(usage).toContain('--from');
+      expect(usage).toContain('--to');
+      expect(usage).toContain('--month');
+      expect(usage).toContain('--help');
+    }
   });
 });

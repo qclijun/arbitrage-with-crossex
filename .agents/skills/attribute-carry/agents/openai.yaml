@@ -1,0 +1,3 @@
+interface:
+  display_name: "账户收益归因"
+  short_description: "只读归因账户资金费、Boros 结算、手续费、利息与基差，输出分项与三层收益总结"

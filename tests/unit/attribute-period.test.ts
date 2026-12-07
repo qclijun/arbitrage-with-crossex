@@ -202,13 +202,44 @@ describe('buildPeriodReport', () => {
     const cloned = buildPeriodReport(JSON.parse(JSON.stringify(dump)) as PeriodDump);
     expect(cloned).toEqual(r);
     const text = formatPeriodReport(r);
-    expect(text).toContain('已实现息差汇总');
-    expect(text).toContain('全口径账户净值桥接');
+    expect(text).toContain('【一、已实现息差汇总（资金费 vs Boros 结算）】');
+    expect(text).toContain('【二、币种 × 策略拆解（逐笔还原仓位与切片，不含账户利息）】');
+    expect(text).toContain('【三、按周演变】');
+    expect(text).toContain('【四、开平仓基差与调仓摩擦】');
+    expect(text).toContain('【五、全口径账户净值桥接】');
 
     // Unbalanced directional trade refuses to fabricate basis
     dump.trades.push({ transactionId: 'a3', symbol: 'BYBIT_FUTURE_DOGE_USDT', side: 'BUY', qty: 100, price: 0.1, feeUsd: 0, rpnlUsd: 0, atMs: d15 * 1000 + 1000 });
     const unbalanced = buildPeriodReport(dump);
     expect(unbalanced.execution.unbalancedCoins).toEqual(['DOGE']);
     expect(unbalanced.execution.totalTradeBasisUsd).toBeNull();
+  });
+
+  it('numbers sections consecutively when weekly breakdown is omitted on a single-week window', () => {
+    const fromSec = Date.parse('2026-11-30T00:00:00+08:00') / 1000;
+    const toSec = Date.parse('2026-12-07T00:00:00+08:00') / 1000;
+    const hourlyEth: Array<[number, number]> = [];
+    const hourlyBtc: Array<[number, number]> = [];
+    for (let t = fromSec - 7200; t <= toSec + 7200; t += 3600) {
+      hourlyEth.push([t, 1500]);
+      hourlyBtc.push([t, 50000]);
+    }
+    const dump: PeriodDump = {
+      ...makeBaseDump(),
+      observedAt: toSec + 3600,
+      fromSec,
+      toSec,
+      ledger: [{ id: 'pre', marketAcc: marketAcc('02'), timeSec: fromSec - 3600, settlementToken: '0' }],
+      hourlyPrices: { ETH: hourlyEth, BTC: hourlyBtc },
+    };
+    const r = buildPeriodReport(dump);
+    expect(r.weekly).toEqual([]);
+    const text = formatPeriodReport(r);
+    expect(text).toContain('【一、已实现息差汇总（资金费 vs Boros 结算）】');
+    expect(text).toContain('【二、币种 × 策略拆解（逐笔还原仓位与切片，不含账户利息）】');
+    expect(text).toContain('【三、开平仓基差与调仓摩擦】');
+    expect(text).toContain('【四、全口径账户净值桥接】');
+    expect(text).not.toContain('按周演变');
+    expect(text).not.toContain('【五、');
   });
 });

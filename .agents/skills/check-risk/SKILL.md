@@ -1,11 +1,19 @@
 ---
 name: check-risk
-description: 只读检查 arbitrage-with-crossex 项目的当前持仓风险、近期与月度/期间收益归因（资金费、Boros 结算、手续费、利息、基差）；以及到期仓位展期、转浮动或平仓的比较。
+description: 只读检查 arbitrage-with-crossex 项目的当前持仓风险、服务与监控状态、指标异常追因，以及到期仓位展期、转浮动或平仓的比较。纯账户收益归因改用 attribute-carry。
 ---
 
 # 持仓风险检查
 
 使用项目脚本读取终端的共享 Risk 判定，输出带快照时间、关键指标及证据缺口的中文总结。默认一次查询；使用现有账号和配置。
+
+## 场景路由
+
+- **当前持仓风险（默认）**：按本文件下文运行 `python3 scripts/risk_report.py`。
+- **风险 + 近期（24h/7d）收益合并查**：运行 `python3 scripts/risk_report.py --carry ; echo EXIT=$?`，并调用 `attribute-carry` 技能的汇报口径展开收益分项。
+- **纯账户收益归因（近期 / 上周 / 某月 / 历史账期）**：直接调用 `attribute-carry` 技能。
+- **到期决策（展期、转浮动还是平仓）**：先读 [到期决策](references/rollover-decision.md)，按步骤用 `yarn -s roll:candidates` 逐批比较。
+- **指标追因（「为什么报这个」）**：先读 [风险指标追因](references/diagnosis.md)，再定位契约、生产者和采样证据。
 
 ## 执行
 
@@ -47,18 +55,6 @@ python3 scripts/risk_report.py --json
 脚本退出码：0 为当前判定正常；2 为存在风险、UNKNOWN 或覆盖缺口，仍须读取输出；1 为查询或配置失败，不能据此判断持仓安全。失败时不使用旧报告冒充当前快照。JSON 已去除账户/钱包身份与原始 collection；不要额外打印 API token、配置凭据或完整响应。
 
 按实际触发的阈值解释结果，不把初始保证金预警线当作交易所强平线。避免仅凭单腿浮亏或杠杆倍数判定整个对冲组合的风险。
-
-## 到期决策（问“展期、转浮动还是平仓”时）
-
-先读 [到期决策](references/rollover-decision.md)，按其中步骤用 `yarn -s roll:candidates` 逐批比较，不用固定回退费率或单个浮动快照下结论。
-
-## 追因（用户问“为什么报这个”时）
-
-先读 [风险指标追因](references/diagnosis.md)，再按其中的只读步骤定位契约、生产者和采样证据。
-
-## 收益归因（问「赚不赚钱」「某月/近期收益归因」时）
-
-先读 [收益归因](references/carry-attribution.md) 再按场景选命令：风险与近期 24h/7d 合并查跑 `python3 scripts/risk_report.py --carry`；**仅问收益归因或自然月/历史账期**直接跑 `yarn -s attribute:carry` 或 `yarn -s attribute:period`，不跑风险报告。
 
 范围是查询和报告；交易、转账、授权、测试通知及服务操作需要用户另行提出。
 

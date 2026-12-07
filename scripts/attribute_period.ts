@@ -7,7 +7,14 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { makeClients, type Clients } from '../src/core/clients';
 import { fetchBorosCollaterals, fetchBorosMarketsByIds, norm18 } from '../src/core/boros/client';
-import { assertKnownArgs, flagValue, resolveWindows } from './attribute_windows';
+import {
+  PERIOD_FLAGS,
+  PERIOD_USAGE,
+  assertKnownArgs,
+  flagValue,
+  hasHelpFlag,
+  resolveWindows,
+} from './attribute_windows';
 import type { LedgerRow } from './attribute_carry_core';
 import type { StrategySliceLeg } from './strategy_split';
 import {
@@ -21,7 +28,6 @@ import {
 } from './attribute_period_core';
 import { formatPeriodReport } from './attribute_period_format';
 
-const PERIOD_FLAGS = new Set(['--month', '--from', '--to', '--equity', '--json', '--dump', '--from-dump']);
 const PAGE_LIMIT = 100;
 const MAX_CHUNKS_PAGES = 200;
 const DAY_MS = 86_400_000;
@@ -338,6 +344,10 @@ async function collectDump(fromSec: number, toSec: number, nowSec: number): Prom
 
 async function main() {
   const argv = process.argv.slice(2);
+  if (hasHelpFlag(argv)) {
+    console.log(PERIOD_USAGE);
+    return;
+  }
   assertKnownArgs(argv, PERIOD_FLAGS);
   const asJson = argv.includes('--json');
   const dumpPath = flagValue(argv, '--dump');
