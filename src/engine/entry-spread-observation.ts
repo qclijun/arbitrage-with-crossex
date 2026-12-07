@@ -21,7 +21,7 @@ const latest = new WeakMap<Store, Map<string, EntrySpreadSnapshot>>();
 
 export function recordEntrySpreadSnapshot(store: Store, pair: PairRow, ctx: DecideCtx, quantity: string, now: number, action: Action): string | null {
   if (pair.entryFloorBp == null || !pair.b || !['OPENING', 'CONVERTING'].includes(pair.mode)) return null;
-  const priceA = pair.mode === 'CONVERTING' ? ctx.entryQuoteA : makerIntentPrice(pair, ctx);
+  const priceA = pair.mode === 'CONVERTING' ? ctx.entryQuoteA : makerIntentPrice(pair, ctx, now);
   const spreadBp = entrySpreadBp(pair.a.side, priceA, ctx.entryQuoteB);
   const restingBlocked = action.type === 'cancel' && entrySpreadBelowFloor(pair.a.side, action.order.price, ctx.entryQuoteB, pair.entryFloorBp);
   let entries = latest.get(store);

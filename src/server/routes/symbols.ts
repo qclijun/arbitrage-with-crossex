@@ -1,7 +1,7 @@
-import type { Symbol as RuleSymbol } from 'gate-api';
 import type { FastifyInstance } from 'fastify';
-import { isFundingOpenCoin, isSupportedCoin } from '../../core/coins';
+import type { TaggedRule } from '../../core/clients';
 import { CoreError } from '../../core/errors';
+import { BOOK_VENUES } from '../../core/estimate/books';
 import { nativeFundingId, reviewedContractEvidence } from '../../core/funding/contract-evidence';
 import { isQuoteTwin, parseSymbol } from '../../core/numbers';
 import { readCrossEx, type AppDeps } from '../app';
@@ -23,6 +23,7 @@ interface SymbolInfo {
   maxLimitSize: string | null;
   contractSize: string | null;
   state: string;
+  tag: string;
 }
 
 interface SymbolsQuery {
@@ -33,7 +34,7 @@ interface SymbolsQuery {
   fresh?: string;
 }
 
-function toInfo(rule: RuleSymbol): SymbolInfo {
+function toInfo(rule: TaggedRule): SymbolInfo {
   const { exchange, base, quote } = parseSymbol(rule.symbol);
   return {
     symbol: rule.symbol,
@@ -48,6 +49,7 @@ function toInfo(rule: RuleSymbol): SymbolInfo {
     maxLimitSize: rule.maxLimitSize,
     contractSize: rule.contractSize,
     state: rule.state,
+    tag: rule.tag ?? '',
   };
 }
 
@@ -57,12 +59,16 @@ function isReviewedFundingTwin(s: SymbolInfo): boolean {
   return contractId !== null && reviewedContractEvidence(s.exchange, contractId, s.base, '').underlying !== null;
 }
 
+const hasReadableBook = (s: SymbolInfo): boolean => BOOK_VENUES.has(s.exchange) && s.tag === '' && s.symbol === s.symbol.toUpperCase();
+
 /** Cached full rule list mapped to SymbolInfo, filtered to live FUTURE perps
- * (minus the excluded USDC twins `keepTwin` does not take back) on the bases `acceptsBase` allows. */
+ * (minus the excluded USDC twins `keepTwin` does not take back) on the bases `acceptsBase` allows —
+ * by default every coin CrossEx lists: the perp tickets trade any of them. Boros markets, alerts
+ * and Opportunities keep their own SUPPORTED_COINS gate (src/core/coins.ts). */
 export async function livePerps(
   deps: AppDeps,
   fresh: boolean,
-  acceptsBase: (base: string) => boolean = isSupportedCoin,
+  acceptsBase: (base: string) => boolean = () => true,
   keepTwin: (s: SymbolInfo) => boolean = () => false,
 ): Promise<{ list: SymbolInfo[]; stale: boolean }> {
   const { value, stale } = await deps.cache.get(
@@ -84,11 +90,10 @@ export function symbolsRoutes(deps: AppDeps) {
     app.get('/symbols', async (req, reply) => {
       const q = req.query as SymbolsQuery;
       const fresh = q.fresh === '1';
-      // The listing stays on SUPPORTED_COINS on purpose: only /symbols/:symbol
-      // serves the funding assets, and only for the funding form's defaults.
-      const { list, stale } = await livePerps(deps, fresh);
+      const { list: live, stale } = await livePerps(deps, fresh);
+      const list = live.filter(hasReadableBook);
 
-      // Venue counts come from the FULL live list so ?q= etc. don't skew multiOnly.
+      // Venue counts come from the whole tradable list so ?q= etc. don't skew multiOnly.
       const venuesByBase = new Map<string, Set<string>>();
       for (const s of list) {
         const set = venuesByBase.get(s.base) ?? new Set<string>();
@@ -118,9 +123,9 @@ export function symbolsRoutes(deps: AppDeps) {
     app.get('/symbols/:symbol', async (req, reply) => {
       const symbol = (req.params as { symbol: string }).symbol.toUpperCase();
       const fresh = (req.query as { fresh?: string }).fresh === '1';
-      // Funding opens trade FUNDING_ASSETS too, and their form reads each leg's max leverage here,
-      // including on the Binance USDC perps the funding page lists (never in the /symbols pickers).
-      const { list, stale } = await livePerps(deps, fresh, isFundingOpenCoin, isReviewedFundingTwin);
+      // Every coin, plus the Binance USDC perps the funding page lists (never in the /symbols pickers):
+      // the funding form reads each leg's max leverage here.
+      const { list, stale } = await livePerps(deps, fresh, undefined, isReviewedFundingTwin);
       const info = list.find((s) => s.symbol === symbol);
       if (!info) throw new CoreError(`${symbol} is not on CrossEx`, 'symbol-invalid');
       const limit = await positionLimitFor(deps, symbol, fresh).catch((err: unknown) => {

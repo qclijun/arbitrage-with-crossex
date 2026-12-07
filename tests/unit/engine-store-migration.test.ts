@@ -314,6 +314,7 @@ describe('Store migration of a pre-existing file', () => {
         bookOutageStartedAt: 0,
         maxClip: null,
         clipBandBp: null,
+        repegBehindBp: null, repegAutoBp: null, repegNotBefore: 0, haltKind: null,
         haltReason: null,
         reportJson: null,
         createdAt: 1,

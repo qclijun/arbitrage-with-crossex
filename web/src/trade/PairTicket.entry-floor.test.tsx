@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { expect, it } from 'vitest';
 import type { ActionInput, DealRequest, FillEstimate, PreviewResult, SymbolRule } from '../api/types';
-import { baseHandlers, ETH_GATE, previewFor, symbolHandlers } from '../test/fixtures';
+import { baseHandlers, ETH_GATE, previewFor, symbolHandlers, TWAP_OFF } from '../test/fixtures';
 import { env, server } from '../test/server';
 import { renderWithClient } from '../test/utils';
 import { PairTicket } from './PairTicket';
@@ -23,7 +23,8 @@ function serve(options: { source?: FillEstimate['source']; partialDepth?: boolea
     http.get('/api/books/:symbol', ({ params }) => HttpResponse.json(env({ symbol: params.symbol, bestBid: state.maker, bestAsk: state.maker + 1, mid: state.maker + 0.5 }))),
     http.post('/api/preview', async ({ request }) => {
       const { actions } = await request.json() as { actions: ActionInput[] };
-      return HttpResponse.json(env({ previews: actions.map((a, index): PreviewResult => {
+      // 1.8.0 picks the maker leg on the server: Gate's dear maker fee puts it on OKX.
+      return HttpResponse.json(env({ makerLeg: { auto: options.sellMaker ? 'b' : 'a', why: 'fees' }, twapDefault: TWAP_OFF, previews: actions.map((a, index): PreviewResult => {
         const venue = a.symbol.split('_')[0];
         const makerRate = options.sellMaker && venue === 'GATE' ? 0.002 : 0.0001;
         const fees = { makerRate, takerRate: 0.0005, specialOverride: false, quote: 'USDT', est: { maker: 0.1 } };
@@ -44,9 +45,17 @@ function serve(options: { source?: FillEstimate['source']; partialDepth?: boolea
   return state;
 }
 
+/** 1.8.0 moved the maker price into the Order settings fold as "Limit price". */
+function makerPrice(): HTMLInputElement {
+  const fold = screen.getByRole('button', { name: /Order settings/ });
+  if (fold.getAttribute('aria-expanded') !== 'true') fireEvent.click(fold);
+  return screen.getByLabelText('Limit price') as HTMLInputElement;
+}
+const shownPrice = () => Number(makerPrice().value.replace(/,/g, ''));
+
 async function arm(expected = '100') {
   await userEvent.click(screen.getByRole('button', { name: 'Arm four legs' }));
-  await waitFor(() => expect(screen.getByLabelText(/Maker price/)).toHaveValue(expected), { timeout: 4000 });
+  await waitFor(() => expect(shownPrice()).toBe(Number(expected)), { timeout: 4000 });
   return await screen.findByLabelText('Entry spread floor (bp)');
 }
 
@@ -95,7 +104,7 @@ it.each([null, '-.5'])('recovers a confirmed floor %s and ID after a lost respon
 it.each([false, true])('starts a fresh stage after a newer manual floor succeeds without reviving an older lost response (repeat old floor: %s)', async (repeatOldFloor) => {
   const options = { loseResponse: true };
   const state = serve(options);
-  renderWithClient(<Harness />);
+  const first = renderWithClient(<Harness />);
   const floor = await arm();
   fireEvent.change(floor, { target: { value: '-.5' } });
   await confirm();
@@ -106,8 +115,13 @@ it.each([false, true])('starts a fresh stage after a newer manual floor succeeds
   await waitFor(() => expect(state.requests).toHaveLength(2), { timeout: 2500 });
   expect(state.requests[1]).toMatchObject({ entryFloorBp: '5' });
   expect(state.requests[1].id).not.toBe(state.requests[0].id);
-  await waitFor(() => expect(floor).toHaveValue('1998'));
-  if (repeatOldFloor) fireEvent.change(floor, { target: { value: '-.5' } });
+  // 1.8.0 swaps the form for the run once sent; a fresh ticket starts a fresh stage.
+  first.unmount();
+  first.queryClient.clear();
+  renderWithClient(<Harness />);
+  const fresh = await arm();
+  await waitFor(() => expect(fresh).toHaveValue('1998'));
+  if (repeatOldFloor) fireEvent.change(fresh, { target: { value: '-.5' } });
   await confirm();
   await waitFor(() => expect(state.requests).toHaveLength(3), { timeout: 2500 });
   expect(state.requests[2].entryFloorBp).toBe(repeatOldFloor ? '-0.5' : '1998');
@@ -127,7 +141,6 @@ it('uses a new ID after remount when an automatic floor lost its response before
   options.loseResponse = false;
   await confirm();
   await waitFor(() => expect(state.requests).toHaveLength(2), { timeout: 2500 });
-  await waitFor(() => expect(floor).toHaveValue('1998'));
   first.unmount();
   first.queryClient.clear();
   renderWithClient(<Harness />);
@@ -143,7 +156,6 @@ it('uses a new ID after remount when an automatic floor lost its response before
 it.each([
   { source: 'reference+spread' as const },
   { source: 'mark' as const },
-  { source: 'gate-orderbook' as const },
   { partialDepth: true },
   { estimateQty: '0.5' },
   { missingHedgeEstimate: true },
@@ -168,12 +180,12 @@ it('uses the SELL maker sign and a pinned intent price, and accepts a negative e
   const floor = await arm();
   await waitFor(() => expect(floor).toHaveValue('-2002'));
   expect(screen.getByText('-2000 bp')).toBeInTheDocument();
-  fireEvent.change(screen.getByLabelText(/Maker price/), { target: { value: '130' } });
+  fireEvent.change(makerPrice(), { target: { value: '130' } });
   await waitFor(() => expect(floor).toHaveValue('398'), { timeout: 4000 });
   fireEvent.change(floor, { target: { value: '-.5' } });
   await confirm();
   await waitFor(() => expect(state.requests).toHaveLength(1), { timeout: 2500 });
-  expect(state.requests[0]).toMatchObject({ a: { side: 'SELL' }, price: '130', pricePolicy: 'fixed', entryFloorBp: '-0.5' });
+  expect(state.requests[0]).toMatchObject({ b: { side: 'SELL' }, price: '130', pricePolicy: 'fixed', entryFloorBp: '-0.5' });
 });
 
 it('freezes an automatic default across quote polling, lost-response retry, and remount', async () => {
@@ -187,7 +199,7 @@ it('freezes an automatic default across quote polling, lost-response retry, and 
   state.maker = 100.01;
   state.hedge = 100;
   await first.queryClient.invalidateQueries({ queryKey: ['preview', 'ticket-pair'] });
-  await waitFor(() => expect(screen.getByLabelText(/Maker price/)).toHaveValue('100.01'));
+  await waitFor(() => expect(shownPrice()).toBe(Number('100.01')));
   expect(floor).toHaveValue('1998');
   expect(await screen.findByText(/current entry spread is below the floor/)).toBeInTheDocument();
   await confirm();
@@ -228,7 +240,7 @@ it('keeps automatic maker reference-price fallback UNKNOWN, but can price an exp
   const floor = await arm();
   expect(floor).toHaveValue('');
   expect(screen.getByText('UNKNOWN')).toBeInTheDocument();
-  fireEvent.change(screen.getByLabelText(/Maker price/), { target: { value: '99' } });
+  fireEvent.change(makerPrice(), { target: { value: '99' } });
   await waitFor(() => expect(floor).toHaveValue('2078'), { timeout: 4000 });
   expect(await screen.findByText('2080 bp')).toBeInTheDocument();
 });
@@ -241,10 +253,10 @@ it('uses the agreed stablecoin parity for a USDT/USDC pair without treating cont
   expect(await screen.findByText('2000 bp')).toBeInTheDocument();
 });
 
-it('uses the confirmed touch-offset price when a Boros asset prefill opens a non-four-leg maker pair', async () => {
+it('prices a non-four-leg Boros prefill at the best price, as the 1.8.0 re-peg default rests there', async () => {
   serve();
   renderWithClient(<Harness fourLeg={false} />);
-  const floor = await arm('99');
-  await waitFor(() => expect(floor).toHaveValue('2078'));
-  expect(await screen.findByText('2080 bp')).toBeInTheDocument();
+  const floor = await arm('100');
+  await waitFor(() => expect(floor).toHaveValue('1998'));
+  expect(await screen.findByText('2000 bp')).toBeInTheDocument();
 });

@@ -7,7 +7,9 @@ import { t } from '../../i18n';
 import { fmtPct } from '../../lib/fmt';
 import { RISK_MM_USED, WATCH_MM_USED, type RiskLevel } from './accountsModel';
 
-export const BAR: Record<RiskLevel, string> = { ok: 'bg-grass', watch: 'bg-gold', risk: 'bg-guava' };
+// Bars stay neutral while an account is healthy; colour only when it needs
+// attention (amber) or is near liquidation (guava) — colour is meaning.
+export const BAR: Record<RiskLevel, string> = { ok: 'bg-ink-300', watch: 'bg-warning', risk: 'bg-guava' };
 export const TEXT: Record<RiskLevel, string> = { ok: 'text-ink-100', watch: 'text-amber-300', risk: 'text-rose-300' };
 
 /**
@@ -32,18 +34,18 @@ export function Usage({
 }) {
   const pct = used === null ? 0 : Math.max(0, Math.min(100, used * 100));
   return (
-    <span className={`flex items-center gap-2.5 ${stretch ? 'w-full' : ''}`}>
+    <span className={`flex items-center gap-3 ${stretch ? 'w-full' : ''}`}>
       {label !== undefined && <span className="w-14 shrink-0 text-xs text-ink-400">{label}</span>}
-      <span className={`relative block h-1.5 overflow-hidden rounded-full bg-ink-850 ${stretch ? 'flex-1' : 'w-28'}`}>
-        <span className={`block h-full ${used === null ? 'bg-ink-600' : barClass}`} style={{ width: `${pct}%` }} />
+      <span className={`relative block h-1 overflow-hidden rounded-full bg-wash/[0.12] ${stretch ? 'flex-1' : 'w-24'}`}>
+        <span className={`block h-full rounded-full ${used === null ? 'bg-ink-600' : barClass}`} style={{ width: `${pct}%` }} />
         {ticks && (
           <>
-            <span className="absolute inset-y-0 w-px bg-ink-400/60" style={{ left: `${WATCH_MM_USED * 100}%` }} />
-            <span className="absolute inset-y-0 w-px bg-ink-400/60" style={{ left: `${RISK_MM_USED * 100}%` }} />
+            <span className="absolute inset-y-0 w-px bg-ink-500" style={{ left: `${WATCH_MM_USED * 100}%` }} />
+            <span className="absolute inset-y-0 w-px bg-ink-500" style={{ left: `${RISK_MM_USED * 100}%` }} />
           </>
         )}
       </span>
-      <span className={`num w-10 shrink-0 text-right ${textClass}`}>{used === null ? t('accounts.ui.na') : fmtPct(used, 0)}</span>
+      <span className={`num w-9 shrink-0 text-right ${textClass}`}>{used === null ? t('accounts.ui.na') : fmtPct(used, 0)}</span>
     </span>
   );
 }

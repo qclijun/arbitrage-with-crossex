@@ -37,6 +37,7 @@ const DEFINITE_REJECT = [
   /MAX_MARKET_SIZE|MAX_LIMIT_SIZE|SIZE_TOO_LARGE|TOO_LARGE/i,
   /SIGNIFICANT_FIGURES|PRICE/i,
   /REDUCE_ONLY/i,
+  /ORDER_LIMIT_ERROR|MAX_ORDERS_ERROR/i,
   LEVERAGE_LABELS,
   BAD_REQUEST_LABELS,
 ];
@@ -114,6 +115,14 @@ export function gateVenue(getClients: () => Clients,
   const priceCache = new Map<string, { at: number; receivedAt: number; storedMono: number; value: string | null }>();
   const priceInflight = new Map<string, Promise<string | null>>();
   const entryQuoteFailures = new Map<string, VenueBookFailure | null>();
+  // No two-sided book: fall back to the held position's mark, so a close can still size.
+  const heldMark = async (contract: string): Promise<string | null> =>
+    withClient(async client => {
+      const { body } = await client.listCrossexPositions({ symbol: contract });
+      const held = (body ?? []).find((p) => p.symbol?.toUpperCase() === contract.toUpperCase() && Number(p.positionQty) !== 0);
+      const mark = Number(held?.markPrice);
+      return mark > 0 ? numToDec(mark) : null;
+    });
   const cachedPrice = async (key: string, contract: string, fetch: () => Promise<string | null>, evidence?: ObservationContext, fresh = false): Promise<string | null> => {
     const hit = fresh ? undefined : priceCache.get(key);
     const nowMs = Date.now();
@@ -357,7 +366,7 @@ export function gateVenue(getClients: () => Clients,
         if (Number.isFinite(bid) && Number.isFinite(ask)) {
           return numToDec(((bid as number) + (ask as number)) / 2);
         }
-        return null;
+        return await heldMark(contract);
       } catch {
         return null;
       }

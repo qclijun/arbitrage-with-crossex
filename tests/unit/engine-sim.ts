@@ -60,6 +60,8 @@ export class FakeVenue implements VenuePort {
   readsFail = false;
   sweepCoverage = true;
   touchA: string | null = '2500';
+  /** Set to pin A's `bestQuote` directly (main's re-peg tests); unset reads `books`. */
+  bestA: string | null | undefined = undefined;
   refPrices = new Map<string, string>([[A_CONTRACT, '2500'], [B_CONTRACT, '2500']]);
   /**
    * A REAL two-sided book per contract, as `[bid, ask]` decimal strings. Absent
@@ -207,6 +209,7 @@ export class FakeVenue implements VenuePort {
   async bestQuote(contract: string, side: Side, tick: string): Promise<string | null> {
     this.bestQuoteCalls.push(contract);
     if (this.readsFail || this.bookReadsFail) return null;
+    if (contract === A_CONTRACT && this.bestA !== undefined) return this.bestA;
     const b = this.books.get(contract);
     if (!b) return null;
     return bestQuotePrice(topOf(b.bid, b.ask), side, contract, tick);
@@ -383,6 +386,10 @@ export function mkWorld(opts?: {
     bookOutageStartedAt: 0,
     maxClip: opts?.maxClip ?? null,
     clipBandBp: opts?.clipBandBp ?? null,
+    repegBehindBp: null,
+    repegAutoBp: null,
+    repegNotBefore: 0,
+    haltKind: null,
     haltReason: null,
     reportJson: null,
     createdAt: clock.now(),

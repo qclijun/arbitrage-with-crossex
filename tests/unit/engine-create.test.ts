@@ -82,13 +82,9 @@ describe('maker-pair deadline default', () => {
     expect(row.deadlineAt).toBe(NOW + 60 * 1000);
   });
 
-  it('leaves the existing clamp exactly as it was (30s floor, 60m ceiling)', async () => {
-    const low = await resolveDeal(clients, makerPair({ pricePolicy: 'best', timeoutSec: 1 }), NOW);
-    expect(low.deadlineAt).toBe(NOW + 30 * 1000);
-    const high = await resolveDeal(clients, makerPair({ pricePolicy: 'best', timeoutSec: 99_999 }), NOW);
-    expect(high.deadlineAt).toBe(NOW + 3_600 * 1000);
-    // 30 minutes sits inside the window untouched — no constant other than the
-    // flow default may move.
+  it('refuses a wait outside 30s..24h and keeps 30 minutes untouched (1.8.0 validation)', async () => {
+    await expect(resolveDeal(clients, makerPair({ pricePolicy: 'best', timeoutSec: 1 }), NOW)).rejects.toThrow(/30s to 24h/);
+    await expect(resolveDeal(clients, makerPair({ pricePolicy: 'best', timeoutSec: 99_999 }), NOW)).rejects.toThrow(/30s to 24h/);
     const mid = await resolveDeal(clients, makerPair({ timeoutSec: 1_800 }), NOW);
     expect(mid.deadlineAt).toBe(NOW + 30 * 60 * 1000);
   });

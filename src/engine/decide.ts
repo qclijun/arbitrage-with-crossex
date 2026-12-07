@@ -7,10 +7,12 @@
 import { ENTRY_MAKER_PAUSE_REASON, ENTRY_TAKER_PAUSE_REASON, entrySpreadBelowFloor, makerIntentPrice, openingQuoteQty } from './entry-spread';
 import type { DecideCtx } from './decide-context';
 export type { DecideCtx } from './decide-context';
+import { classifyGateError } from '../core/errors';
 import { roundToStep, sigFigsDirectional, stripZeros } from '../core/numbers';
 import { leverageAction } from './leverage';
 import { fx, fxCeilToStep, fxFloorToStep, fxMax, fxMin, fxMul, fxStr, FX_DECIMALS, FX_ZERO, type Fx } from './fx';
 import {
+  HEDGE_HELD,
   TUNING,
   type Action,
   type LegSpec,
@@ -20,6 +22,9 @@ import {
   type Report,
 } from './types';
 
+export const OPEN_ORDER_CAP_REASON =
+  'Gate refused the order: too many open orders on this market. Cancel some on Gate, then start again.';
+export const HEDGE_WALL_ALERT = 'Hedge orders keep failing. The position is not hedged. Check it on Gate.';
 /** A close reason counts as a post-only rejection (requote), not a user STOP. */
 export const POC_REASON = /POC|POST[-_ ]?ONLY|IMMEDIATE/i;
 
@@ -35,6 +40,7 @@ export function project(pair: PairRow, orders: OrderRow[]): Projection {
   let bFilled = FX_ZERO;
   let bReserved = FX_ZERO;
   let makerOrder: OrderRow | null = null;
+  let lastHedge: OrderRow | null = null;
   let anyPending = false;
   let anyQuarantined = false;
   let quarantinedOrder: OrderRow | null = null;
@@ -50,6 +56,7 @@ export function project(pair: PairRow, orders: OrderRow[]): Projection {
     } else {
       bFilled += cum;
       bReserved += reserved;
+      if (!lastHedge || o.seq > lastHedge.seq) lastHedge = o;
     }
     if (o.state === 'PENDING') anyPending = true;
     if (o.quarantinedStatus) {
@@ -58,8 +65,22 @@ export function project(pair: PairRow, orders: OrderRow[]): Projection {
     }
   }
 
+  const hedges = orders.filter((x) => x.leg === 'B').sort((x, y) => y.seq - x.seq);
+  let hedgeReduceOnlyRefusals = 0;
+  for (const o of hedges) {
+    if (!isRefusedFor(o, 'reduce-only-violation')) break;
+    hedgeReduceOnlyRefusals++;
+  }
+  let hedgeMisses = 0;
+  for (const o of hedges) {
+    if (!endedUnfilled(o)) break;
+    hedgeMisses++;
+  }
+
   const target = fx(pair.targetQty);
   return {
+    hedgeReduceOnlyRefusals,
+    hedgeMisses,
     aFilled: fxStr(aFilled),
     aReserved: fxStr(aReserved),
     bFilled: fxStr(bFilled),
@@ -67,6 +88,7 @@ export function project(pair: PairRow, orders: OrderRow[]): Projection {
     unhedged: fxStr(fxMax(FX_ZERO, aFilled - bReserved)),
     residualA: fxStr(fxMax(FX_ZERO, target - aReserved)),
     makerOrder,
+    lastHedge,
     anyPending,
     anyQuarantined,
     quarantinedOrder,
@@ -161,6 +183,37 @@ export function clipBandPrice(ref: string, leg: LegSpec, bandBp: number): string
     return stripZeros(roundToStep(capped, leg.tick, dir));
   }
   return fxStr(raw);
+}
+
+function isRepegDue(pair: PairRow, m: OrderRow, now: number, best: string | null): boolean {
+  if (pair.pricePolicy !== 'touch' || pair.repegBehindBp === null) return false;
+  if (now < pair.repegNotBefore || now - m.createdAt < TUNING.REPEG_MIN_GAP_MS) return false;
+  if (!best || m.price === null) return false;
+  const bestFx = fx(best);
+  const behind = pair.a.side === 'BUY' ? bestFx - fx(m.price) : fx(m.price) - bestFx;
+  return behind > FX_ZERO && behind * 10_000n >= BigInt(Math.round(pair.repegBehindBp)) * bestFx;
+}
+
+function refusalCategory(order: OrderRow): string | null {
+  const label = order.closeReason?.startsWith('rejected:') ? order.closeReason.slice('rejected:'.length) : order.venueReason;
+  if (!label) return null;
+  return classifyGateError({ response: { data: { label } } }).category;
+}
+
+export function hasMarginRefusalLabel(order: OrderRow): boolean {
+  return refusalCategory(order) === 'insufficient-margin';
+}
+
+function endedUnfilled(o: OrderRow): boolean {
+  return (o.state === 'DEAD' || o.state === 'CLOSED') && fx(o.cumQty) === FX_ZERO;
+}
+
+function isRefusedFor(o: OrderRow | null, category: string): boolean {
+  return o !== null && endedUnfilled(o) && refusalCategory(o) === category;
+}
+
+function isRefusedForMargin(o: OrderRow | null): boolean {
+  return isRefusedFor(o, 'insufficient-margin');
 }
 
 function report(pair: PairRow, p: Projection, reason: string): Report {
@@ -292,7 +345,14 @@ function decideCore(pair: PairRow, p: Projection, now: number, ctx: DecideCtx, d
     m.closeReason === 'cancelled' &&
     !m.cancelRequested
   ) {
-    return { type: 'setMode', mode: 'STOPPING', reason: 'maker canceled on venue = STOP' };
+    return {
+      type: 'setMode',
+      mode: 'STOPPING',
+      reason: 'maker canceled on venue = STOP',
+      ...(pair.a.reduceOnly
+        ? { alert: `The resting close order on ${pair.a.contract} was cancelled on the venue. The close stopped with the rest still open.` }
+        : {}),
+    };
   }
   if (pair.mode === 'OPENING' && pair.deadlineAt !== null && now >= pair.deadlineAt) {
     return { type: 'setMode', mode: 'CONVERTING', reason: 'maker timeout' };
@@ -309,6 +369,7 @@ function decideCore(pair: PairRow, p: Projection, now: number, ctx: DecideCtx, d
       mode: 'HALTED',
       reason: 'persistent hedge wall',
       haltReason: `hedge failed ${pair.hedgeRejectStreak}x — stopped acquiring unhedgeable exposure`,
+      haltKind: isRefusedForMargin(p.lastHedge) ? 'hedge-margin' : undefined,
     };
   }
 
@@ -322,12 +383,34 @@ function decideCore(pair: PairRow, p: Projection, now: number, ctx: DecideCtx, d
   const hedgeSized = pair.b ? sizeFor(fx(p.unhedged), pair.b, ctx.refB) : FX_ZERO;
   const hedgeOwed =
     pair.b !== null && (hedgeSized === null ? fx(p.unhedged) >= fx(pair.b.lot) : hedgeSized > FX_ZERO);
-  if (now >= pair.hedgeNotBefore && hedgeSized !== null && hedgeSized > FX_ZERO && pair.b) {
+  // A reduce-only hedge refused this many times while stopping has no position
+  // left to reduce. Retrying cannot succeed, so the STOPPING branch finishes
+  // the deal and names what is left (see TUNING.STOP_HEDGE_GIVE_UP).
+  const hedgeGaveUp =
+    pair.mode === 'STOPPING' &&
+    pair.b?.reduceOnly === true &&
+    pair.hedgeRejectStreak >= TUNING.STOP_HEDGE_GIVE_UP &&
+    p.hedgeReduceOnlyRefusals >= TUNING.STOP_HEDGE_GIVE_UP;
+  const hedgeEnded =
+    pair.mode === 'STOPPING' &&
+    pair.haltKind === 'final-stop' &&
+    (pair.hedgeNotBefore === HEDGE_HELD ||
+      p.hedgeMisses >= TUNING.HEDGE_REJECT_HALT ||
+      pair.hedgeRejectStreak >= TUNING.STOP_HEDGE_GIVE_UP);
+  if (!hedgeGaveUp && !hedgeEnded && now >= pair.hedgeNotBefore && hedgeSized !== null && hedgeSized > FX_ZERO && pair.b) {
+    if (pair.a.reduceOnly === true && pair.b.contract === pair.a.contract && m?.state === 'OPEN') {
+      return { type: 'cancel', order: m };
+    }
     // Taker legs are pure MARKET IOC. The venue crosses within ITS OWN price-
     // limit band (measured against its mark), which IS the slippage protection;
     // a book-mid-derived LIMIT band can't reliably stay inside that venue band
     // and gets price-limit-rejected, blocking the fill. Reduce-only can't flip.
-    return { type: 'place', leg: 'B', kind: 'taker', tif: 'ioc', qty: fxStr(hedgeSized) };
+    // The order is capped at maxClip: one large maker fill must not go out as
+    // one market order that walks the whole hedge book. The rest follows on the
+    // next ticks. A cap below the leg's minimum falls back to the full size.
+    const capped = sizeFor(fxMin(fx(p.unhedged), fx(ctx.maxClip)), pair.b, ctx.refB);
+    const qty = capped !== null && capped > FX_ZERO ? capped : hedgeSized;
+    return { type: 'place', leg: 'B', kind: 'taker', tif: 'ioc', qty: fxStr(qty) };
   }
 
   switch (pair.mode) {
@@ -338,6 +421,19 @@ function decideCore(pair: PairRow, p: Projection, now: number, ctx: DecideCtx, d
 
     case 'STOPPING': {
       if (m && m.state === 'OPEN') return { type: 'cancel', order: m };
+      if (hedgeGaveUp && pair.b) {
+        if (!p.allSettled) return { type: 'idle', reason: 'waiting for orders to settle' };
+        const why = `hedge leg refused ${p.hedgeReduceOnlyRefusals} times — its position may already be closed`;
+        return {
+          type: 'finish',
+          report: report(pair, p, `${pair.haltReason ?? 'stopped'} (${why}; unhedged ${p.unhedged})`),
+          alert: `The close stopped: ${pair.b.contract} refused ${p.hedgeReduceOnlyRefusals} reduce-only orders in a row, so its position may already be closed. Check both legs on Gate.`,
+        };
+      }
+      if (hedgeEnded && hedgeSized !== FX_ZERO) {
+        if (!p.allSettled) return { type: 'idle', reason: 'waiting for orders to settle' };
+        return { type: 'finish', report: report(pair, p, pair.haltReason ?? 'stopped'), alert: HEDGE_WALL_ALERT };
+      }
       return finishIfSettled(pair, p, pair.haltReason ?? 'stopped', hedgeSized);
     }
 
@@ -419,7 +515,7 @@ function decideCore(pair: PairRow, p: Projection, now: number, ctx: DecideCtx, d
       }
       if (pair.entryFloorBp != null && m?.state === 'OPEN' && m.cancelRequested) return { type: 'cancel', order: m };
       if (deferMaker) return null;
-      const makerPrice = makerIntentPrice(pair, ctx);
+      const makerPrice = makerIntentPrice(pair, ctx, now);
       const entryBlocked = pair.entryFloorBp != null && pair.b && fx(openingQuoteQty(pair, p)) > FX_ZERO &&
         entrySpreadBelowFloor(pair.a.side, makerPrice, ctx.entryQuoteB, pair.entryFloorBp);
       const restingEntryBlocked = pair.entryFloorBp != null && pair.b && m?.state === 'OPEN' &&
@@ -497,6 +593,7 @@ function decideCore(pair: PairRow, p: Projection, now: number, ctx: DecideCtx, d
             }
           }
         }
+        if (isRepegDue(pair, m, now, ctx.bestA)) return { type: 'cancel', order: m };
         return { type: 'idle', reason: 'maker resting' };
       }
       // No live maker (fresh pair, POC reject, insta-cancel, or post-repeg-cancel).
@@ -507,12 +604,7 @@ function decideCore(pair: PairRow, p: Projection, now: number, ctx: DecideCtx, d
       // book with a stale intent price. A 'best' deal must never be auto-quoted
       // from a retained 'fixed' price either (spec: auto-reprice never overrides
       // a user's explicit fixed price — that is handled by pricePolicy).
-      const price =
-        pair.pricePolicy === 'best'
-          ? ctx.bestA
-          : pair.pricePolicy === 'touch'
-            ? (ctx.touchA ?? pair.limitPrice)
-            : pair.limitPrice;
+      const price = makerPrice;
       // Maker is a LIMIT order: its min-notional is checked at the placement price.
       const residual = price !== null ? sizeFor(fx(p.residualA), pair.a, price) : null;
       if (residual !== null && residual <= FX_ZERO) {
@@ -545,7 +637,24 @@ function decideCore(pair: PairRow, p: Projection, now: number, ctx: DecideCtx, d
         // terminal report — STOPPING finishes with `haltReason ?? 'stopped'`,
         // and a bare "stopped" hides the one failure the user can immediately
         // fix (the modal keys its try-again guidance off this text).
-        const why = `the limit price kept crossing the market — the venue rejected the post-only maker ${TUNING.MAX_POC_REJECTS} times in a row`;
+        const openOrderCap = /MAX_ORDERS_ERROR/.test(p.makerOrder?.closeReason ?? '');
+        const why = openOrderCap
+          ? OPEN_ORDER_CAP_REASON
+          : `the limit price kept crossing the market — the venue rejected the post-only maker ${TUNING.MAX_POC_REJECTS} times in a row`;
+        // A close the trader asked for finishes at market rather than stopping
+        // half done: the timeout would send the same market clips anyway.
+        if (pair.a.reduceOnly && pair.deadlineAt !== null) {
+          return {
+            type: 'setMode',
+            mode: 'CONVERTING',
+            reason: `${why} — closing the rest at market`,
+            haltReason: why,
+            resetClipBudget: true,
+            alert: openOrderCap
+              ? `Gate refused the resting close order on ${pair.a.contract}: too many open orders on this market. Closing the rest at market.`
+              : `The resting close order on ${pair.a.contract} kept crossing the market. Closing the rest at market.`,
+          };
+        }
         return { type: 'setMode', mode: 'STOPPING', reason: why, haltReason: why };
       }
       if (entryBlocked) return { type: 'idle', reason: ENTRY_MAKER_PAUSE_REASON };

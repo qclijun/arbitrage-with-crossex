@@ -35,9 +35,10 @@ describe('claim migration and restart', () => {
     store.close();
     db = new DatabaseSync(file);
     const migrated = ['pair', 'orders', 'alert_log'].map((table) => db.prepare(`SELECT * FROM ${table}`).all());
-    expect(migrated[0]!.map(({ entry_floor_bp, entry_floor_reprice_count, ...history }) => {
+    expect(migrated[0]!.map(({ entry_floor_bp, entry_floor_reprice_count, repeg_behind_bp, repeg_not_before, halt_kind, repeg_auto_bp, ...history }) => {
       expect(entry_floor_bp).toBeNull();
       expect(entry_floor_reprice_count).toBe(0);
+      expect([repeg_behind_bp, repeg_not_before, halt_kind, repeg_auto_bp]).toEqual([null, 0, null, null]);
       return history;
     })).toEqual(old[0]);
     expect(migrated.slice(1)).toEqual(old.slice(1));

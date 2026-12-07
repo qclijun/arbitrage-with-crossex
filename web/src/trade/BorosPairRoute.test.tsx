@@ -11,6 +11,7 @@ import { STRATEGY_STORAGE_KEY } from '../panels/HomeControls';
 import { SPREAD_OPP_MARKET_ID as SPREAD, SPREAD_OPP_MATURITY as MATURITY } from '../test/fixtures';
 import { env, server } from '../test/server';
 import { renderWithClient } from '../test/utils';
+import { pickOption, waitForOptions } from '../test/picker';
 import { BorosPairTicket } from './BorosPairTicket';
 import { useTradeFlow, type BorosOpenPrefill } from './TradeFlow';
 
@@ -160,9 +161,9 @@ const lastLegs = (bodies: Body[]) => bodies[bodies.length - 1]?.legs.map((l) => 
 /** The free ticket long Gate (slot A) and short Hyperliquid (slot B), sized. */
 async function pickHlGate(user: ReturnType<typeof userEvent.setup>) {
   renderWithClient(<BorosPairTicket />);
-  await waitFor(() => expect((screen.getByLabelText('Market A') as HTMLSelectElement).options.length).toBeGreaterThan(1));
-  await user.selectOptions(screen.getByLabelText('Market A'), String(GATE));
-  await user.selectOptions(screen.getByLabelText('Market B'), String(HL));
+  await waitForOptions(user, 'Market A');
+  await pickOption(user, 'Market A', String(GATE));
+  await pickOption(user, 'Market B', String(HL));
   await user.type(screen.getByLabelText(/^Size/), '0.5');
 }
 
@@ -182,8 +183,8 @@ describe('BorosPairTicket — Spread or two single markets', () => {
     await waitFor(() => expect(lastLegs(bodies)).toEqual([[SPREAD, 'short']]));
 
     await user.click(within(routeGroup()!).getByRole('radio', { name: '2 single markets' }));
-    expect(screen.getByLabelText('Market A')).toHaveValue(String(GATE));
-    expect(screen.getByLabelText('Market B')).toHaveValue(String(HL));
+    expect(screen.getByLabelText('Market A')).toHaveAttribute('data-value', String(GATE));
+    expect(screen.getByLabelText('Market B')).toHaveAttribute('data-value', String(HL));
     await waitFor(() => expect(lastLegs(bodies)).toEqual([[GATE, 'long'], [HL, 'short']]));
     expect(await screen.findByRole('button', { name: /Confirm · 2 Boros market orders/ })).toBeInTheDocument();
     expect(screen.getByLabelText(/^Size per market/)).toHaveValue('0.5');
@@ -206,9 +207,9 @@ describe('BorosPairTicket — Spread or two single markets', () => {
     expect(within(routeGroup()!).getByRole('radio', { name: '2 single markets' })).toBeChecked();
 
     // A pair no spread covers: no choice to show, and none left behind.
-    await user.selectOptions(screen.getByLabelText('Market B'), '213');
+    await pickOption(user, 'Market B', '213');
     expect(routeGroup()).not.toBeInTheDocument();
-    await user.selectOptions(screen.getByLabelText('Market B'), String(GATE));
+    await pickOption(user, 'Market B', String(GATE));
     await waitFor(() => expect(within(routeGroup()!).getByRole('radio', { name: /ETH Spread HL-GATE/ })).toBeChecked());
     await waitFor(() => expect(lastLegs(bodies)).toEqual([[SPREAD, 'long']]));
 
@@ -231,8 +232,8 @@ describe('BorosPairTicket — Spread or two single markets', () => {
     );
     await user.click(screen.getByRole('button', { name: 'fire' }));
     expect(await screen.findByRole('button', { name: /Confirm · 2 Boros market orders/ })).toBeInTheDocument();
-    expect(screen.getByLabelText('Market A')).toHaveValue(String(GATE));
-    expect(screen.getByLabelText('Market B')).toHaveValue(String(HL));
+    expect(screen.getByLabelText('Market A')).toHaveAttribute('data-value', String(GATE));
+    expect(screen.getByLabelText('Market B')).toHaveAttribute('data-value', String(HL));
     expect(screen.queryByText('ETH Spread HL-GATE')).not.toBeInTheDocument();
     expect(routeGroup()).not.toBeInTheDocument();
     await waitFor(() => expect(lastLegs(bodies)).toEqual([[GATE, 'long'], [HL, 'short']]));

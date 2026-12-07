@@ -69,6 +69,8 @@ function dealRow(id: string, plan: DealPlan, preview: Preview, intentId: string,
     lastMakerPlacementAt: 0, postOnlyRejects: 0, bookOutageStartedAt: 0,
     // MARKET IOC clips and hedge, as confirmed: no price band is claimed.
     maxClip: null, clipBandBp: null, haltReason: null, reportJson: null, createdAt: now,
+    // 'best' quoting follows the book itself; the 'touch' re-peg distance does not apply.
+    repegBehindBp: null, repegAutoBp: null, repegNotBefore: 0, haltKind: null,
     purpose: 'funding-two-leg',
     purposeContext: JSON.stringify(origin(preview, intentId)),
     leverage: [

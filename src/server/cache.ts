@@ -56,8 +56,9 @@ export const TTL = {
    * at 10 pages a tick it is also the fastest way into a 429 cooldown. */
   fills: 300_000,
   /** GitHub version.json update check — hours, not minutes: releases are
-   * hand-bumped and rare, and a FAILED fetch is cached as null for the same
-   * window (one quiet retry per window, silent by design). */
+   * hand-bumped and rare, and a FAILED plain fetch is cached as null for the
+   * same window (one quiet retry per window, silent by design). A press of
+   * Check for updates stores only a good answer. */
   version: 21_600_000,
   /** Short-link creation for the share modal. The backend is idempotent per
    * payload (content-addressed), so reopening the modal within the window
@@ -130,13 +131,14 @@ export class TtlCache {
     }
   }
 
-  /** Invalidate every key starting with `prefix` (e.g. after a cancel/leverage write). */
+  /** The last value stored for `key`, expired or not, without fetching. */
   peek<T>(key: string): { value: T; observedAt: number; stale: boolean } | null {
     const entry = this.entries.get(key);
     if (!entry?.has || entry.observedAt === undefined) return null;
     return { value: entry.value as T, observedAt: entry.observedAt, stale: Date.now() >= entry.expiresAt };
   }
 
+  /** Invalidate every key starting with `prefix` (e.g. after a cancel/leverage write). */
   bust(prefix: string): void {
     for (const key of [...this.entries.keys()]) {
       if (key.startsWith(prefix)) this.entries.delete(key);

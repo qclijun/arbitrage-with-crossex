@@ -59,6 +59,10 @@ interface PairDbRow {
   purpose: string | null;
   purpose_context: string | null;
   leverage_json: string | null;
+  repeg_behind_bp: number | null;
+  repeg_not_before: number;
+  halt_kind: string | null;
+  repeg_auto_bp: number | null;
 }
 
 interface OrderDbRow {
@@ -126,6 +130,10 @@ function toPair(r: PairDbRow): PairRow {
     purpose: r.purpose as PairRow['purpose'],
     purposeContext: r.purpose_context,
     leverage: r.leverage_json ? (JSON.parse(r.leverage_json) as LegLeverage[]) : null,
+    repegBehindBp: r.repeg_behind_bp,
+    repegAutoBp: r.repeg_auto_bp,
+    repegNotBefore: r.repeg_not_before,
+    haltKind: r.halt_kind as PairRow['haltKind'],
   };
 }
 
@@ -190,6 +198,9 @@ export interface PairPatch {
   bookOutageStartedAt?: number;
   haltReason?: string | null;
   reportJson?: string | null;
+  repegBehindBp?: number | null;
+  repegNotBefore?: number;
+  haltKind?: PairRow['haltKind'];
 }
 
 export interface OrderPatch {
@@ -223,6 +234,9 @@ const PAIR_COLS: Record<keyof PairPatch, string> = {
   bookOutageStartedAt: 'book_outage_started_at',
   haltReason: 'halt_reason',
   reportJson: 'report_json',
+  repegBehindBp: 'repeg_behind_bp',
+  repegNotBefore: 'repeg_not_before',
+  haltKind: 'halt_kind',
 };
 
 const ORDER_COLS: Record<keyof OrderPatch, string> = {
@@ -295,8 +309,9 @@ export class Store {
            target_qty, limit_price, price_policy, auto_price_policy, deadline_at,
            maker_not_before, hedge_not_before, poc_rejects, hedge_reject_streak,
            reprice_count, entry_floor_reprice_count, last_maker_placement_at, post_only_rejects, book_outage_started_at,
-           max_clip, clip_band_bp, entry_floor_bp, halt_reason, report_json, created_at, purpose, purpose_context, leverage_json)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+           max_clip, clip_band_bp, entry_floor_bp, halt_reason, report_json, created_at, purpose, purpose_context, leverage_json,
+           repeg_behind_bp, repeg_not_before, halt_kind, repeg_auto_bp)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       )
       .run(
         p.id, p.mode,
@@ -308,6 +323,7 @@ export class Store {
         p.repriceCount, p.entryFloorRepriceCount, p.lastMakerPlacementAt, p.postOnlyRejects, p.bookOutageStartedAt,
         p.maxClip, p.clipBandBp, p.entryFloorBp ?? null, p.haltReason, p.reportJson, p.createdAt,
         p.purpose ?? null, p.purposeContext ?? null, p.leverage?.length ? JSON.stringify(p.leverage) : null,
+        p.repegBehindBp, p.repegNotBefore, p.haltKind, p.repegAutoBp,
       );
   }
 
@@ -323,6 +339,20 @@ export class Store {
       ? "SELECT * FROM pair WHERE mode != 'DONE' ORDER BY created_at"
       : 'SELECT * FROM pair ORDER BY created_at';
     return (this.db.prepare(sql).all() as unknown as PairDbRow[]).map(toPair);
+  }
+
+  filledLegs(): { dealId: string; contract: string; reduceOnly: boolean; createdAt: number; resolvedAt: number | null }[] {
+    const rows = this.db
+      .prepare(
+        `SELECT p.id AS dealId,
+           CASE o.leg WHEN 'A' THEN p.a_contract ELSE p.b_contract END AS contract,
+           CASE o.leg WHEN 'A' THEN p.a_reduce_only ELSE p.b_reduce_only END AS reduceOnly,
+           o.created_at AS createdAt, o.resolved_at AS resolvedAt
+         FROM orders o JOIN pair p ON p.id = o.pair_id
+         WHERE CAST(o.cum_qty AS REAL) > 0`,
+      )
+      .all() as unknown as { dealId: string; contract: string | null; reduceOnly: number; createdAt: number; resolvedAt: number | null }[];
+    return rows.flatMap((r) => (r.contract ? [{ dealId: r.dealId, contract: r.contract, reduceOnly: r.reduceOnly === 1, createdAt: r.createdAt, resolvedAt: r.resolvedAt }] : []));
   }
 
   updatePair(id: string, patch: PairPatch): void {

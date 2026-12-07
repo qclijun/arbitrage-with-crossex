@@ -1122,6 +1122,7 @@ export function makeBorosApiOrderClient(config: BorosApiConfig): BorosOrderClien
   };
 
   return {
+    root: config.root,
     placeMarketOrders,
     simulateRollOver,
 

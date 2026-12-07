@@ -26,6 +26,7 @@ export function deal(
     targetQty: qty, limitPrice: '2500', pricePolicy: 'fixed', autoPricePolicy: 'touch', deadlineAt: null,
     makerNotBefore: 0, hedgeNotBefore: 0, pocRejects: 0, hedgeRejectStreak: 0, repriceCount: 0, entryFloorRepriceCount: 0,
     lastMakerPlacementAt: 0, postOnlyRejects: 0, bookOutageStartedAt: 0, maxClip: null, clipBandBp: null,
+    repegBehindBp: null, repegAutoBp: null, repegNotBefore: 0, haltKind: null,
     haltReason: null, reportJson: null, createdAt: opts.createdAt ?? 100,
   });
 }

@@ -25,7 +25,7 @@ export function AccountMoney({
   const { t } = useTranslation();
   const money = (usd: number | null) => (usd === null ? t('accounts.ui.na') : fmtUsd(usd));
   const main = size === 'card' ? 'text-lg' : '';
-  const share = `${size === 'card' ? 'text-xs' : 'text-[11.5px]'} text-ink-500`;
+  const share = `${size === 'card' ? 'text-xs' : 'text-[11px]'} text-ink-500`;
   if (!token) {
     return (
       <span className={`num ${main}`}>
@@ -35,7 +35,7 @@ export function AccountMoney({
     );
   }
   return (
-    <span className={`flex flex-col gap-0.5 ${align === 'right' ? 'items-end' : 'items-start'}`}>
+    <span className={`flex flex-col gap-1 leading-none ${align === 'right' ? 'items-end' : 'items-start'}`}>
       <span className={`num ${main}`}>
         <span className="text-ink-50">{fmtTokenQty(token.available, token.symbol)}</span>
         <span className="text-ink-500">

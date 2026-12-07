@@ -7,13 +7,18 @@
  */
 import type { FastifyInstance } from 'fastify';
 import nock from 'nock';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { tickPair } from '../../src/engine/loop';
 import { Store } from '../../src/engine/db';
 import type { PairRow } from '../../src/engine/types';
 import { manualGate } from '../../src/server/manualConflicts';
 import { A_CONTRACT, B_CONTRACT, FakeVenue, VirtualClock } from '../unit/engine-sim';
 import { gate, HOST, makeTestApp, mockGateGet } from './helpers/gate-nock';
+import { mockVenueBooks } from './helpers/venue-books';
+
+beforeEach(() => {
+  mockVenueBooks();
+});
 
 let app: FastifyInstance;
 afterEach(async () => {
@@ -88,6 +93,7 @@ function activeDeal(store: Store, contract: string): void {
     targetQty: '0.1', limitPrice: '2500', pricePolicy: 'fixed', autoPricePolicy: 'touch', deadlineAt: null,
     makerNotBefore: 0, hedgeNotBefore: 0, pocRejects: 0, hedgeRejectStreak: 0, repriceCount: 0, entryFloorRepriceCount: 0,
     lastMakerPlacementAt: 0, postOnlyRejects: 0, bookOutageStartedAt: 0, maxClip: null, clipBandBp: null,
+    repegBehindBp: null, repegAutoBp: null, repegNotBefore: 0, haltKind: null,
     haltReason: null, reportJson: null, createdAt: 1,
   } satisfies PairRow);
 }

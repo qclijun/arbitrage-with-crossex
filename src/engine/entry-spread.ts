@@ -12,9 +12,11 @@ export function isEntrySpreadPauseReason(reason: string | undefined): reason is 
 }
 
 /** New placements use the prescribed intent quote, independently of a resting order. */
-export function makerIntentPrice(pair: PairRow, ctx: Pick<DecideCtx, 'bestA' | 'touchA'>): string | null {
-  return pair.pricePolicy === 'best' ? ctx.bestA
-    : pair.pricePolicy === 'touch' ? ctx.touchA ?? pair.limitPrice : pair.limitPrice;
+export function makerIntentPrice(pair: PairRow, ctx: Pick<DecideCtx, 'bestA' | 'touchA'>, now: number): string | null {
+  if (pair.pricePolicy === 'best') return ctx.bestA;
+  // 'touch' with a re-peg distance follows the bare best; a refused re-peg holds the limit until repegNotBefore.
+  if (pair.pricePolicy !== 'touch' || now < pair.repegNotBefore) return pair.limitPrice;
+  return (pair.repegBehindBp == null ? ctx.touchA : ctx.bestA) ?? pair.limitPrice;
 }
 
 /** Signed opening basis in bp; B is always the hedge-price denominator. */

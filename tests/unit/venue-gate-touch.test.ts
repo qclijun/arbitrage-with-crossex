@@ -89,3 +89,32 @@ describe('gateVenue reference-book validation', () => {
     expect(await venue.refPrice('BINANCE_FUTURE_ETH_USDT', true)).toBe('101');
   });
 });
+
+describe('gateVenue.refPrice', () => {
+  const ETH = 'HYPERLIQUID_FUTURE_ETH_USDC';
+  const row = (symbol: string, positionQty: string, markPrice: string) => ({ symbol, positionQty, markPrice });
+  const priceWith = async (rows: unknown[], read?: Awaited<ReturnType<typeof fetchVenueBook>>) => {
+    vi.mocked(fetchVenueBook).mockResolvedValueOnce(read ?? null);
+    const listCrossexPositions = vi.fn(async () => ({ body: rows }));
+    const price = await gateVenue(() => ({ crossEx: { listCrossexPositions } }) as unknown as Clients).refPrice(ETH);
+    return { price, listCrossexPositions };
+  };
+
+  it('is the mid of the book, with no position read', async () => {
+    const { price, listCrossexPositions } = await priceWith([row(ETH, '1', '9')], { bids: [[99, 1]], asks: [[101, 1]], ts: 0 });
+    expect(price).toBe('100');
+    expect(listCrossexPositions).not.toHaveBeenCalled();
+  });
+
+  it('with no book, is the mark of the position held in exactly that contract, read now', async () => {
+    const { price, listCrossexPositions } = await priceWith([row('GATE_FUTURE_ETH_USDT', '1', '7'), row(ETH, '-2', '2501.5')]);
+    expect(price).toBe('2501.5');
+    expect(listCrossexPositions).toHaveBeenCalledWith({ symbol: ETH });
+  });
+
+  it('is null with no book and nothing held there', async () => {
+    expect((await priceWith([row('GATE_FUTURE_ETH_USDT', '1', '7')])).price).toBeNull();
+    expect((await priceWith([row(ETH, '0', '2500')])).price).toBeNull();
+    expect((await priceWith([row(ETH, '1', '0')])).price).toBeNull();
+  });
+});

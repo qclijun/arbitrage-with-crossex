@@ -29,12 +29,12 @@ import {
   type AssetPrefsPatch,
 } from '../../api/queries';
 import { useStrategySlices } from '../../api/sliceQueries';
-import type { AssetViewPrefs } from '../../api/types';
+import type { AssetGroup, AssetViewPrefs } from '../../api/types';
 import { EmptyState } from '../../components/EmptyState';
 import { QueryError } from '../../components/QueryError';
 import { TableSkeleton } from '../../components/Skeleton';
 import { SignedNumber } from '../../components/SignedNumber';
-import { fmtPct, fmtUsd, num } from '../../lib/fmt';
+import { fmtPct, fmtUsd } from '../../lib/fmt';
 import { lineFor as lineIn, liquidationLines } from '../../lib/liquidation';
 import { bookKey, useBookId } from '../bookId';
 import { short } from '../HomeControls';
@@ -46,6 +46,8 @@ import { AssetCard, PortfolioBorosLegs } from './AssetCard';
 import { StrategyOwnership } from './StrategyOwnership';
 import { sizesForWholeExclusions } from './excludeLeg';
 import { Wallet } from 'lucide-react';
+import { PnlBreakdown, type PnlRow } from '../../components/PnlBreakdown';
+import { TokenIcon } from '../../components/AssetIcon';
 
 const NO_PREFS: AssetViewPrefs = { sinceByAsset: {}, exclusions: {}, legSince: {} };
 
@@ -139,9 +141,15 @@ function AssetsHomeContent() {
   );
   const windows = useAssetViewWindows(address, extraSinces, legSince);
 
+  const [windowOn, setWindowOn] = useState<AssetGroup | null>(null);
   const derived = useMemo(
     () =>
-      (data?.assets ?? [])
+      [
+        ...(data?.assets ?? []),
+        ...(data && windowOn && !data.assets.some((g) => g.base === windowOn.base)
+          ? [{ ...windowOn, perpOpen: [], borosOpen: [] }]
+          : []),
+      ]
         .map((g) => {
           const stored: number | undefined = prefs.sinceByAsset[g.base];
           const win = stored !== undefined ? windows.bySince.get(stored) : undefined;
@@ -162,7 +170,7 @@ function AssetsHomeContent() {
             derived: deriveAsset(group, prefs.exclusions, sinceSec, meta?.nowSec ?? 0, feeRows, rebate, ledger),
           };
         }),
-    [data, windows.bySince, windows.errorBySince, prefs.exclusions, prefs.sinceByAsset, feeRows, rebate, ledger],
+    [data, windowOn, windows.bySince, windows.errorBySince, prefs.exclusions, prefs.sinceByAsset, feeRows, rebate, ledger],
   );
   /**
    * "Hide inactive pairs": on by default, the list shows only assets with
@@ -176,7 +184,7 @@ function AssetsHomeContent() {
   // deposit covers them all whether or not their card is shown.
   const borosLegs = useMemo(() => derived.flatMap(({ group }) => group.borosOpen.map((leg) => ({ base: group.base, leg }))), [derived]);
   const inactive = derived.filter((a) => !assetIsActive(a.group, prefs.exclusions, data?.nowSec ?? 0));
-  const shown = hideInactive ? derived.filter((a) => !inactive.includes(a)) : derived;
+  const shown = hideInactive ? derived.filter((a) => !inactive.includes(a) || a.group.base === windowOn?.base) : derived;
 
   /* Where each coin's move liquidates the ACCOUNT. Needs margin balance,
      maintenance and the wallet equities, which the header already polls, so
@@ -211,7 +219,31 @@ function AssetsHomeContent() {
   // total then differs from the cards' sum by exactly this line.
   const interestAvailable = data?.interest?.available === true;
   const interestUsd = interestAvailable ? data!.interest!.paidUsd : 0;
-  const totalPnl = derived.reduce((s, a) => s + a.derived.totals.pnlUsd, 0) - interestUsd;
+  const convertAvailable = data?.convertLoss?.available === true;
+  const convertLossUsd = convertAvailable ? data!.convertLoss!.lossUsd : 0;
+  const totalPnl = derived.reduce((s, a) => s + a.derived.totals.pnlUsd, 0) - interestUsd - convertLossUsd;
+  const coinRows: PnlRow[] = derived.map(({ group, derived: d }) => ({
+    key: group.base,
+    name: (
+      <span className="inline-flex items-center gap-1.5">
+        <TokenIcon symbol={group.base} size={14} />
+        {group.base}
+      </span>
+    ),
+    usd: d.totals.pnlUsd,
+  }));
+  const costRows: PnlRow[] = [
+    ...(interestUsd > 0 ? [{ key: 'interest', name: t('assets.home.interestPaid'), usd: -interestUsd }] : []),
+    ...(Math.abs(convertLossUsd) >= 0.005
+      ? [
+          {
+            key: 'convert',
+            name: t(convertLossUsd > 0 ? 'assets.home.convertLossCount' : 'assets.home.convertGainCount', { count: data!.convertLoss!.count }),
+            usd: -convertLossUsd,
+          },
+        ]
+      : []),
+  ];
   const totalCapital = derived.reduce((s, a) => s + a.derived.totals.capitalUsd, 0);
   // Blended APR: Σpnl over Σ(capital · its own elapsed clock) — each asset
   // keeps its clock, so a young asset doesn't dilute an old one's rate.
@@ -229,7 +261,7 @@ function AssetsHomeContent() {
     },
     { pnl: 0, capYears: 0 },
   );
-  const blendedApr = aprAgg.capYears > 0 ? (aprAgg.pnl - interestUsd) / aprAgg.capYears : null;
+  const blendedApr = aprAgg.capYears > 0 ? (aprAgg.pnl - interestUsd - convertLossUsd) / aprAgg.capYears : null;
   const header = (
     <div className="mb-4 flex flex-wrap items-baseline gap-2">
       <h2
@@ -238,7 +270,7 @@ function AssetsHomeContent() {
       >
         {t('assets.home.heading')}
       </h2>
-      {address && <span className="num text-xs text-ink-500">{short(address)}</span>}
+      {address && <span className="num text-xs text-ink-500">• {short(address)}</span>}
       {address && (
         <label
           className="ml-auto flex cursor-pointer items-center gap-2 whitespace-nowrap text-xs text-ink-300"
@@ -346,41 +378,26 @@ function AssetsHomeContent() {
         <div className="flex min-w-0 flex-col gap-2">
           <div
             className="tip-label w-fit text-[14px] font-normal leading-[16.94px] text-ink-300"
-            title={
+            title={[
               interestAvailable
                 ? t('assets.home.totalPnlTitleWithInterest')
-                : t('assets.home.totalPnlTitleNoInterest')
-            }
+                : t('assets.home.totalPnlTitleNoInterest'),
+              convertAvailable
+                ? t('assets.home.totalPnlTitleWithConvert')
+                : t('assets.home.totalPnlTitleNoConvert'),
+            ].join('\n')}
           >
             {t('assets.home.totalPnl')}
           </div>
-          <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
             <span className="num text-[34px] font-bold leading-none tracking-[-0.01em]">
               <SignedNumber value={totalPnl} format={fmtUsd} />
             </span>
-            {/* Only stated when the interest is actually known: with it
-                unreadable the total IS just the cards summed, and the phrase
-                would assert an arithmetic that did not happen. */}
-            {interestAvailable && interestUsd > 0 && (
-              <span
-                className="tip-label num text-[14px] text-ink-300"
-                title={(() => {
-                  // Per-coin rows only when there ARE any: the rule and the
-                  // total on their own read as a breakdown with nothing in it.
-                  const byCoin = Object.entries(data?.interest?.byCoin ?? {});
-                  return byCoin.length > 0
-                    ? [
-                        t('assets.home.interestPaid'),
-                        ...byCoin.map(([c, n]) => `${c}\t${num(n, 2)}`),
-                        '---',
-                        `${t('assets.home.interestTotal')}\t${fmtUsd(interestUsd)}`,
-                      ].join('\n')
-                    : `${t('assets.home.interestPaid')}\t${fmtUsd(interestUsd)}`;
-                })()}
-              >
-                {t('assets.home.afterInterest', { amount: fmtUsd(interestUsd) })}
-              </span>
-            )}
+            <PnlBreakdown
+              label={t('assets.home.breakdown')}
+              groups={[coinRows, costRows]}
+              total={{ key: 'total', name: t('assets.home.total'), usd: totalPnl }}
+            />
           </div>
         </div>
         <div className="ml-auto flex flex-wrap items-center gap-x-9 gap-y-4 self-stretch border-ink-700 pl-0 sm:border-l sm:pl-9">
@@ -432,6 +449,7 @@ function AssetsHomeContent() {
               defaultSinceSec={data.defaultSinceSec}
               backfilling={backfilling}
               supportedCoins={data.supportedCoins}
+              onWindow={(open) => setWindowOn((prev) => (open ? group : prev?.base === group.base ? null : prev))}
               onChangeSince={(sec) =>
                 save({ sinceByAsset: { [group.base]: sec !== undefined && sec >= 0 ? sec : null } })
               }

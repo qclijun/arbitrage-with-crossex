@@ -140,6 +140,7 @@ describe('the maker deadline never moves', () => {
       bookOutageStartedAt: 0,
       maxClip: null,
       clipBandBp: null,
+      repegBehindBp: null, repegAutoBp: null, repegNotBefore: 0, haltKind: null,
       haltReason: null,
       reportJson: null,
       createdAt: clock.now(),

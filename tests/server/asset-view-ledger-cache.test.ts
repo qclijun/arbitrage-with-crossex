@@ -111,6 +111,8 @@ function mockOpenWindowGate(nowSec: number, opts: { upnl?: string; onBook?: () =
       ];
     });
 
+  // 1.8.0's convert-loss reads history_trades per CONVERT symbol; keep it out of the fees-window count.
+  gate().get('/api/v4/crossex/history_trades').query((q) => q.symbol !== undefined).times(20).reply(200, []);
   mockGateGet('/history_trades', {
     body: [{ symbol: 'HYPERLIQUID_FUTURE_ETH_USDC', fee: '-3.5' }],
   }).on('replied', () => opts.onTrades?.());

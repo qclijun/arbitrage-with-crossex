@@ -122,6 +122,27 @@ export const LEDGER_STEPS: readonly LedgerStep[] = [
     quiescent: false,
     apply: (db) => db.exec('ALTER TABLE pair ADD COLUMN entry_floor_reprice_count INTEGER NOT NULL DEFAULT 0'),
   },
+  {
+    // Version 9 (release 1.8.0): re-peg distance, refused re-peg wait and halt kind.
+    // A 1.8.0 ledger already added these columns at boot, so each is added only when missing,
+    // and the backfill runs only with the column it fills. Open touch closes re-peg at 5 bp,
+    // the 1.8.0 default, frozen here so a later default cannot rewrite history.
+    to: 9,
+    quiescent: false,
+    apply: (db) => {
+      const cols = (db.prepare('PRAGMA table_info(pair)').all() as unknown as { name: string }[]).map((c) => c.name);
+      if (!cols.includes('repeg_behind_bp')) {
+        db.exec('ALTER TABLE pair ADD COLUMN repeg_behind_bp INTEGER');
+        db.exec("UPDATE pair SET repeg_behind_bp = 5 WHERE mode != 'DONE' AND price_policy = 'touch' AND a_reduce_only = 1");
+      }
+      if (!cols.includes('repeg_not_before')) db.exec('ALTER TABLE pair ADD COLUMN repeg_not_before INTEGER NOT NULL DEFAULT 0');
+      if (!cols.includes('halt_kind')) db.exec('ALTER TABLE pair ADD COLUMN halt_kind TEXT');
+      if (!cols.includes('repeg_auto_bp')) {
+        db.exec('ALTER TABLE pair ADD COLUMN repeg_auto_bp INTEGER');
+        db.exec('UPDATE pair SET repeg_auto_bp = repeg_behind_bp');
+      }
+    },
+  },
 ];
 
 export const LEDGER_VERSION = LEDGER_STEPS.at(-1)!.to;

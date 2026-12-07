@@ -76,11 +76,14 @@ function sliceRoom(store: Store, row: PairRow, sliceId: string, positions: Map<s
   return null;
 }
 
-export async function gateBeforeLeverage(store: Store, clients: Clients, row: PairRow, d: DealDeclaration, now: number): Promise<GateRefusal | Gated> {
+/** `runChild`: a slice or fix of a live TWAP/rebalance run, admitted when the run started. */
+export async function gateBeforeLeverage(
+  store: Store, clients: Clients, row: PairRow, d: DealDeclaration, now: number, runChild = false,
+): Promise<GateRefusal | Gated> {
   if (d.sliceId !== null && d.purpose !== 'reduce') {
     return refusal(400, 'slice-purpose', 'opening or adding to a strategy slice goes through its own admission; only a reduce names a slice here');
   }
-  const manualContracts = d.purpose === 'manual'
+  const manualContracts = d.purpose === 'manual' && !runChild
     ? [row.a, row.b].filter((leg): leg is NonNullable<typeof leg> => leg !== null && !leg.reduceOnly).map((leg) => leg.contract)
     : [];
   if (manualContracts.length) {

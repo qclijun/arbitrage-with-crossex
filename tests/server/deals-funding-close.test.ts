@@ -15,7 +15,7 @@ const SOL = 'GATE_FUTURE_SOL_USDT';
 const rule = { symbol: SOL, state: 'live', business_type: 'FUTURE', lot_size: '0.001', min_size: '0', min_notional: '0',
   tick_size: '0.01', max_market_size: '10000', max_limit_size: '10000' };
 
-it('lets a reduce-only leg close a funding-asset coin, but never open one', async () => {
+it('lets a reduce-only leg close a funding-asset coin, but never open one without a purpose', async () => {
   const store = new Store(':memory:');
   const venue = new FakeVenue();
   venue.refPrices.set(SOL, '150');
@@ -32,10 +32,8 @@ it('lets a reduce-only leg close a funding-asset coin, but never open one', asyn
 
   const mixed = await post({ id: 'close-000002', a: { symbol: SOL, side: 'SELL', reduceOnly: true },
     b: { symbol: 'BINANCE_FUTURE_SOL_USDT', side: 'BUY' }, ...taker });
+  // 1.8.0 trades any CrossEx coin, so the coin gate is gone; an open still needs a purpose (ticket 19).
   expect(mixed.statusCode).toBe(400);
-  expect(mixed.json().error.category).toBe('symbol-invalid');
-
-  const pepe = await post({ id: 'close-000003', a: { symbol: 'GATE_FUTURE_PEPE_USDT', side: 'SELL', reduceOnly: true }, ...taker });
-  expect(pepe.json().error.category).toBe('symbol-invalid');
+  expect(mixed.json().error.label).toBe('client-outdated');
   expect(store.listPairs()).toHaveLength(1);
 });

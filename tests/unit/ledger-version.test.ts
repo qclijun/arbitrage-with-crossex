@@ -293,14 +293,14 @@ describe('additive steps', () => {
     new Store(file, { now: NOW }).close();
     raw(file, (db) => {
       db.exec('ALTER TABLE pair DROP COLUMN entry_floor_reprice_count');
-      db.prepare('DELETE FROM ledger_migration WHERE to_version = 8').run();
+      db.prepare('DELETE FROM ledger_migration WHERE to_version >= 8').run();
       db.exec('PRAGMA user_version = 7');
     });
     const store = new Store(file, { now: NOW + 1 });
     expect(store.listPairs()).toEqual([]);
     store.close();
     raw(file, (db) => {
-      expect(userVersion(db)).toBe(8);
+      expect(userVersion(db)).toBe(LEDGER_VERSION);
       expect((db.prepare('PRAGMA table_info(pair)').all() as { name: string }[]).some(c => c.name === 'entry_floor_reprice_count')).toBe(true);
     });
   });

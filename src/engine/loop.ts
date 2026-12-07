@@ -16,7 +16,8 @@ import { makerFastPoll } from './maker-fast-poll';
 import { leverageAction, performSetLeverage } from './leverage';
 import { FX_ZERO, fx, fxStr, type Fx } from './fx';
 import { type EngineObservation, type ObservationContext, observeCall, recordObservation } from './observation';
-import { POC_REASON, decide, decideBeforeMakerPrices, project, sizeFor, type DecideCtx } from './decide';
+import { HEDGE_WALL_ALERT, POC_REASON, decide, decideBeforeMakerPrices, project, sizeFor, type DecideCtx } from './decide';
+import { classifyGateError } from '../core/errors';
 import type { Store } from './db';
 import type { ClaimEvidence, ClaimInput } from './claim-types';
 import { processSliceClaims } from './slice-claims';
@@ -26,6 +27,7 @@ import {
   type Clock,
   type OrderRow,
   type OrderSnapshot,
+  type PairHaltKind,
   type PairRow,
   type RepriceBudget,
   type VenuePort,
@@ -61,6 +63,34 @@ export interface LoopDeps {
    * the outcome. */
   crashAfterCommit?: () => boolean;
   onFinish?: (pairId: string) => void;
+  onSleep?: (gap: SleepGap) => void;
+}
+
+export const SLEEP_GAP_MS = 60_000;
+
+type SleepGap = { fromMs: number; toMs: number };
+
+function reportSleep(deps: LoopDeps, gap: SleepGap): void {
+  try {
+    deps.onSleep?.(gap);
+  } catch (err) {
+    console.error('[engine] sleep handler failed', err);
+  }
+}
+
+export const isOrderAllowanceRefusal = (label: string): boolean =>
+  classifyGateError({ response: { data: { label } } }).category === 'order-allowance';
+
+export const ORDER_ALLOWANCE_STOP = 10;
+
+function allowanceRefusalsOf(orders: OrderRow[]): number {
+  let n = 0;
+  for (const o of orders.filter((x) => x.leg === 'A').sort((x, y) => y.seq - x.seq)) {
+    const label = o.state === 'DEAD' && o.kind === 'maker' && o.closeReason?.startsWith('rejected:') ? o.closeReason.slice('rejected:'.length) : null;
+    if (label === null || !isOrderAllowanceRefusal(label)) break;
+    n++;
+  }
+  return n;
 }
 
 // Open-world status decoder: known strings map; anything else is quarantined,
@@ -198,12 +228,15 @@ function applySnapshot(deps: LoopDeps, pair: PairRow, o: OrderRow, snap: OrderSn
         // not). For a 'best' deal this is an expected book-jitter event, so it
         // draws its OWN budget and never touches pocRejects.
         bumpPostOnlyWall(deps, pair, now);
-      } else if (o.kind === 'taker' || isPostOnlyWall(o, reason)) {
-        // Zero-progress A-leg terminal for a NON-'best' deal — or, for a 'best'
-        // deal, a taker clip that whiffed/was rejected post-acceptance. All draw
-        // from ONE budget — without it a banded clip on a wide spread spins one
-        // new venue order per tick forever, and a REDUCE_ONLY reject (position
-        // vanished) never terminates the deal.
+      } else if (o.kind === 'taker' || isPostOnlyWall(o, reason) || !o.cancelRequested) {
+        // Zero-progress A-leg terminal for a NON-'best' deal's post-only reject,
+        // a taker clip that whiffed/was rejected post-acceptance, or a maker the
+        // venue refused after accepting it (CrossEx answers FAIL after a create
+        // succeeds). All draw from ONE budget — without it a banded clip on a
+        // wide spread spins one new venue order per tick forever, a refused
+        // maker is re-placed every fast tick until its deadline, and a
+        // REDUCE_ONLY reject (position vanished) never terminates the deal.
+        // Our own cancels (re-peg, stop, convert) are not failures.
         bumpClipWall(deps, pair, now);
       }
     }
@@ -262,7 +295,8 @@ function bumpClipWall(deps: LoopDeps, pair: PairRow, now: number): void {
     pocRejects: n,
     makerNotBefore: now + tuning(deps).POC_BACKOFF_MS,
   });
-  if (n >= tuning(deps).MAX_POC_REJECTS) {
+  const turnsToMarket = pair.mode === 'OPENING' && pair.a.reduceOnly === true && pair.deadlineAt !== null;
+  if (n >= tuning(deps).MAX_POC_REJECTS && !turnsToMarket) {
     deps.store.alert(
       'error',
       pair.id,
@@ -298,15 +332,16 @@ function bumpPostOnlyWall(deps: LoopDeps, pair: PairRow, now: number): void {
  * STOPPING, which the wall no longer re-halts). */
 function bumpHedgeWall(deps: LoopDeps, pair: PairRow, now: number): void {
   const streak = pair.hedgeRejectStreak + 1;
+  const notBefore = deps.store.getPair(pair.id)?.hedgeNotBefore ?? 0;
   deps.store.updatePair(pair.id, {
     hedgeRejectStreak: streak,
-    hedgeNotBefore: now + tuning(deps).HEDGE_BACKOFF_MS,
+    hedgeNotBefore: Math.max(notBefore, now + tuning(deps).HEDGE_BACKOFF_MS),
   });
   if (streak >= tuning(deps).HEDGE_REJECT_HALT) {
     deps.store.alert(
       'error',
       pair.id,
-      'Hedge orders keep failing. The position is not hedged. Check it on Gate.',
+      HEDGE_WALL_ALERT,
       now,
     );
   }
@@ -481,6 +516,25 @@ async function performPlace(
       closeReason: `rejected:${out.label}`,
       resolvedAt: deps.clock.now(),
     });
+    if (a.leg === 'A' && a.kind === 'maker' && isOrderAllowanceRefusal(out.label)) {
+      const refusedAt = deps.clock.now();
+      const wait = refusedAt + tuning(deps).REPEG_REFUSED_WAIT_MS;
+      deps.store.updatePair(pair.id, { limitPrice: pair.limitPrice, repegNotBefore: wait, makerNotBefore: wait });
+      const refusals = allowanceRefusalsOf(deps.store.listOrders(pair.id));
+      if (refusals >= ORDER_ALLOWANCE_STOP) {
+        deps.store.updatePair(pair.id, {
+          mode: 'STOPPING',
+          haltReason: `Gate refused the maker order ${refusals} times in a row: the venue has no order allowance left`,
+        });
+        deps.store.alert(
+          'error',
+          pair.id,
+          `Gate refused the maker order on ${leg.contract} ${refusals} times in a row: the venue has no order allowance left. The deal is stopping with what filled.`,
+          refusedAt,
+        );
+      }
+      return;
+    }
     if (a.leg === 'A') {
       // A create-time would-cross post-only reject on a 'best' quote is the
       // SAME book-jitter event as the observed insta-cancel above — it must draw
@@ -573,8 +627,11 @@ async function perform(deps: LoopDeps, pair: PairRow, action: Action): Promise<v
       deps.store.updatePair(pair.id, {
         mode: action.mode,
         ...(action.haltReason ? { haltReason: action.haltReason } : {}),
+        ...(action.haltKind ? { haltKind: action.haltKind } : {}),
+        ...(action.resetClipBudget ? { pocRejects: 0, makerNotBefore: 0 } : {}),
       });
       recordObservation(deps.evidence, 'intent-changed', { mode: action.mode });
+      if (action.alert) deps.store.alert('warn', pair.id, action.alert, deps.clock.now());
       if (action.mode === 'HALTED') deps.onFinish?.(pair.id);
       return;
     case 'cancel':
@@ -604,7 +661,9 @@ async function perform(deps: LoopDeps, pair: PairRow, action: Action): Promise<v
       // with 0.999 filled against a hedge leg whose minimum is 1.0 and the user
       // is 99.9% naked. That must not be discoverable only by reading
       // report_json - raise it where the operator actually looks.
-      if (pair.b) {
+      if (action.alert) {
+        deps.store.alert('error', pair.id, action.alert, deps.clock.now());
+      } else if (pair.b) {
         const left = fx(report.unhedged);
         if (left >= fx(pair.b.lot)) {
           deps.store.alert(
@@ -640,7 +699,9 @@ function changedPriceIntent(deps: LoopDeps, pair: PairRow): Action | null {
   const intent = deps.store.getPair(pair.id) ?? pair;
   if (intent.mode === pair.mode && intent.limitPrice === pair.limitPrice &&
       intent.pricePolicy === pair.pricePolicy && intent.autoPricePolicy === pair.autoPricePolicy &&
-      intent.entryFloorBp === pair.entryFloorBp) return null;
+      intent.entryFloorBp === pair.entryFloorBp && intent.haltKind === pair.haltKind &&
+      intent.repegBehindBp === pair.repegBehindBp && intent.repegNotBefore === pair.repegNotBefore &&
+      intent.hedgeNotBefore === pair.hedgeNotBefore) return null;
   recordObservation(deps.evidence, 'intent-changed', { mode: intent.mode, policy: intent.pricePolicy, price: intent.limitPrice });
   recordObservation(deps.evidence, 'decision', { action: 'idle', reason: 'intent changed mid-tick', operation: 'intent-changed' });
   return { type: 'idle', reason: 'intent changed mid-tick — deferring to a fresh tick' };
@@ -659,7 +720,7 @@ async function tickPairCore(deps: LoopDeps, pairId: string): Promise<Action> {
     const pair = deps.store.getPair(pairId)!;
     if (o.state === 'PENDING') await resolvePending(deps, pair, o);
     else if (o.state === 'OPEN' || (o.quarantinedStatus && o.state !== 'DEAD')) {
-      await observeOpen(deps, pair, o); // DEAD rows are proven absent — nothing to observe
+      await observeOpen(deps, pair, o);
     }
   }
 
@@ -675,6 +736,7 @@ async function tickPairCore(deps: LoopDeps, pairId: string): Promise<Action> {
     return leverage;
   }
   const optimized = deps.skipUnrelatedMakerWait === true;
+  // No stand-in price when the hedge reference is down: dev's book-outage rule blocks the hedge instead.
   const readRefB = () => observeCall(deps.evidence, 'refPrice', { leg: 'B', contract: pair.b!.contract },
     () => deps.venue.refPrice(pair.b!.contract, pair.autoPricePolicy === 'best', deps.evidence));
   const boundB = deps.hedgeNotionalLowerBound ? hedgeLowerBound(pair, proj, deps.store.avgFillPrice(pairId, 'A')) : null; // non-null => skip the hedge book read
@@ -717,12 +779,18 @@ async function tickPairCore(deps: LoopDeps, pairId: string): Promise<Action> {
   // cancels — which needs no price — so skip all fetches then.
   const frozen = proj.anyPending || proj.anyQuarantined;
   const needTouch =
-    !frozen && pair.mode === 'OPENING' && pair.pricePolicy === 'touch' && proj.makerOrder?.state !== 'OPEN';
+    !frozen &&
+    pair.mode === 'OPENING' &&
+    pair.pricePolicy === 'touch' &&
+    pair.repegBehindBp === null &&
+    proj.makerOrder?.state !== 'OPEN';
   // A 'best' deal needs the live same-side best on EVERY OPENING tick — not only
   // when it is about to place, but also to MEASURE the resting quote's lag
   // against the current book (the auto-reprice trigger). One extra cached book
   // read per tick while opening is the price of following a moving market.
-  const needBest = !frozen && pair.mode === 'OPENING' && pair.pricePolicy === 'best';
+  // A 'touch' deal with a re-peg distance reads the same best to judge how far behind it rests.
+  const needBest =
+    !frozen && pair.mode === 'OPENING' && (pair.pricePolicy === 'best' || (pair.pricePolicy === 'touch' && pair.repegBehindBp !== null));
   // A reference price is needed ONLY for a min-notional sizing check (taker legs
   // are plain MARKET, so no band pricing). Fetch it only when a leg with a
   // min-notional is actually about to submit.
@@ -860,9 +928,14 @@ export const commands = {
     const p = store.getPair(pairId);
     if (p && p.mode === 'OPENING') store.updatePair(pairId, { mode: 'CONVERTING' });
   },
-  stop(store: Store, pairId: string): void {
+  stop(store: Store, pairId: string, haltKind?: PairHaltKind): void {
     const p = store.getPair(pairId);
-    if (p && p.mode !== 'DONE') store.updatePair(pairId, { mode: 'STOPPING' });
+    if (!p || p.mode === 'DONE') return;
+    const pressed = p.mode === 'OPENING' || p.mode === 'CONVERTING';
+    store.updatePair(pairId, { mode: 'STOPPING', ...(pressed ? { haltReason: null } : {}), ...(haltKind ? { haltKind } : {}) });
+  },
+  stopForGood(store: Store, pairId: string): void {
+    commands.stop(store, pairId, 'final-stop');
   },
   /**
    * Re-peg the maker remainder. `pricePolicy` must be set to match WHAT the
@@ -886,7 +959,7 @@ export const commands = {
   resumeAfterHalt(store: Store, pairId: string): void {
     const p = store.getPair(pairId);
     if (p && p.mode === 'HALTED') {
-      store.updatePair(pairId, { mode: 'STOPPING', hedgeRejectStreak: 0, hedgeNotBefore: 0 });
+      store.updatePair(pairId, { mode: 'STOPPING', hedgeRejectStreak: 0, hedgeNotBefore: 0, haltKind: null });
     }
   },
 };
@@ -905,12 +978,27 @@ export const commands = {
  * pass queues exactly one immediate follow-up pass (still never overlapping). */
 export function startLoop(deps: LoopDeps, opts?: { signal?: AbortSignal }): { wake: () => void } {
   let timer: ReturnType<typeof setTimeout> | null = null;
+  let scheduledAt: number | null = null;
   let running = false;
   let wakeQueued = false;
+
+  const arm = (delay: number): void => {
+    scheduledAt = Math.min(scheduledAt ?? Infinity, deps.clock.now() + delay);
+    timer = setTimeout(run, delay);
+  };
+
+  const flagSleep = (): void => {
+    const firedAt = deps.clock.now();
+    const due = scheduledAt;
+    scheduledAt = null;
+    if (due === null || firedAt - due <= SLEEP_GAP_MS) return;
+    reportSleep(deps, { fromMs: due, toMs: firedAt });
+  };
 
   const run = async (): Promise<void> => {
     if (opts?.signal?.aborted) return;
     timer = null;
+    flagSleep();
     running = true;
     let acted = false;
     let makerOpen = false;
@@ -942,7 +1030,7 @@ export function startLoop(deps: LoopDeps, opts?: { signal?: AbortSignal }): { wa
       running = false;
       const delay = wakeQueued ? 0 : acted ? tuning(deps).FAST_TICK_MS : makerOpen ? deps.makerFastPollMs ?? tuning(deps).FAST_TICK_MS : tuning(deps).TICK_MS;
       wakeQueued = false;
-      timer = setTimeout(run, delay);
+      arm(delay);
     }
   };
 
@@ -962,7 +1050,7 @@ export function startLoop(deps: LoopDeps, opts?: { signal?: AbortSignal }): { wa
         return;
       }
       if (timer) clearTimeout(timer);
-      timer = setTimeout(run, 0);
+      arm(0);
     },
   };
 }

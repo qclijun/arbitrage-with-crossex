@@ -11,6 +11,7 @@ import type {
   BorosPairContext,
   CrossexAccount,
   PositionsResponse,
+  RebalanceView,
   TelegramInfo,
 } from '../api/types';
 
@@ -140,6 +141,12 @@ export const server = setupServer(
   // Default: no rebate. A rebated-account case overrides this with server.use.
   http.get('/api/boros/rebate', () => HttpResponse.json(env(null))),
   http.get('/api/asset-prefs/:book', () => HttpResponse.json(env({ sinceByAsset: {}, exclusions: {}, legSince: {} }))),
+  http.get('/api/rebalance', async () => {
+    const { makeRebalanceView } = await import('./fixtures');
+    return HttpResponse.json(env<RebalanceView>(makeRebalanceView()));
+  }),
+  // Default: no TWAP. A case with one serves it with twapHandler.
+  http.get('/api/twap', () => HttpResponse.json(env({ jobs: [] }))),
   http.post('/api/asset-prefs/import', () => HttpResponse.json(env({}))),
 );
 

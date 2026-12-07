@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { ActionInput, AssetGroup, DealRequest, PreviewResponse } from '../../api/types';
 import type { SlicesResponse } from '../../lib/fundingApplicability';
 import { ADDRESS, NOW, PX, cardsTitled, expand, groupOf, listMarkets, showPairs, textOf } from '../../test/assetCardBooks';
-import { baseHandlers, previewFor } from '../../test/fixtures';
+import { baseHandlers, ETH_GATE, previewFor, symbolHandlers, TWAP_OFF } from '../../test/fixtures';
 import { env, server } from '../../test/server';
 import { renderWithClient } from '../../test/utils';
 import { STRATEGY_STORAGE_KEY } from '../HomeControls';
@@ -44,12 +44,16 @@ function spies() {
   const seen: ActionInput[][] = [];
   server.use(
     ...baseHandlers(),
+    // The 1.8.0 close form waits for each leg's lot size.
+    ...symbolHandlers([ETH_GATE, { ...ETH_GATE, symbol: 'HYPERLIQUID_FUTURE_ETH_USDT', exchange: 'HYPERLIQUID' }]),
     http.get('/api/positions', () => HttpResponse.json({ positions: [] })),
     http.post('/api/preview', async ({ request }) => {
       const { actions } = (await request.json()) as { actions: ActionInput[] };
       seen.push(actions);
       return HttpResponse.json(env<PreviewResponse>({
         previews: actions.map((a) => previewFor(a, { side: 'SELL', type: 'LIMIT', tif: 'IOC', reduceOnly: true, qty: '0.4', price: String(PX), estNotional: PX, closing: { positionQty: '1', upnl: '0', mark: PX } })),
+        twapDefault: TWAP_OFF,
+        makerLeg: { auto: 'a', why: 'fees' },
       }));
     }),
     http.post('/api/deals', async ({ request }) => {

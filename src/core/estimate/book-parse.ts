@@ -8,6 +8,8 @@ export interface NormalizedBook {
   bids: Array<[number, number]>;
   asks: Array<[number, number]>;
   ts: number;
+  /** A side filled every requested level, so the venue holds more beyond it. */
+  cut?: { bids: boolean; asks: boolean };
 }
 
 type Level = [number, number];

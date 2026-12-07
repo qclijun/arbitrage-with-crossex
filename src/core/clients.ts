@@ -1,7 +1,7 @@
 /// <reference path="./proxy-from-env.d.ts" />
 import 'dotenv/config';
 import axios, { type AxiosInstance, type AxiosProxyConfig } from 'axios';
-import { ApiClient, CrossExApi, FuturesApi, SpotApi } from 'gate-api';
+import { ApiClient, CrossExApi, FuturesApi, SpotApi, Symbol as RuleSymbol } from 'gate-api';
 import { HttpsProxyAgent } from 'https-proxy-agent';
 import { getProxyForUrl } from 'proxy-from-env';
 import { CoreError } from './errors';
@@ -19,6 +19,9 @@ export const GATE_HTTP_TIMEOUT_MS = 15_000;
  * CCXT and Hummingbot use). Inert until Gate registers the id to us —
  * unregistered values are ignored server-side. */
 const GATE_CHANNEL_ID = 'boros';
+
+export type TaggedRule = RuleSymbol & { tag?: string };
+RuleSymbol.getAttributeTypeMap().push({ name: 'tag', baseName: 'tag', type: 'string' });
 
 export interface Clients {
   api: ApiClient;
