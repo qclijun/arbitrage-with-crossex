@@ -118,7 +118,7 @@ export interface PreviewContent {
   rounding: string | null;
   makerPrice: string | null;
   entrySpreadBp: string | null;
-  /** The pair's 7-day median entry spread at this size, the default floor's other anchor. */
+  /** The pair's 24-hour median entry spread at this size, the default floor's other anchor. */
   entryMedian: EntryMedian;
   entryFloorBp: string | null;
   /** 'best': the maker rests at, and follows, the same-side best, so `makerPrice` and the

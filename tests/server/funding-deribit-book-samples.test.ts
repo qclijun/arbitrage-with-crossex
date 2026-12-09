@@ -1,5 +1,5 @@
 /**
- * Deribit minute book sampling & 7-day entry spread median tests (ticket 02):
+ * Deribit minute book sampling & 24-hour entry spread median tests (ticket 02):
  * - REST polling via restBookPolls() into book-samples.sqlite covering FUNDING_ASSETS
  * - Safe failure skipping without affecting other coins or polled venues
  */
@@ -240,7 +240,7 @@ function seedMinutes(
   }
 }
 
-describe('Deribit preview 7-day median & entry floor', () => {
+describe('Deribit preview 24-hour median & entry floor', () => {
   const deribitLeg = { venue: 'DERIBIT', contractId: 'BTC_USDC-PERPETUAL', symbol: 'DERIBIT_FUTURE_BTC_USDC' };
   const binanceLeg = { venue: 'BINANCE', contractId: 'BTCUSDT', symbol: 'BINANCE_FUTURE_BTC_USDT' };
 
@@ -305,7 +305,7 @@ describe('Deribit preview 7-day median & entry floor', () => {
       storedDeribit: { bids: [['62500', '1']] as Level[], asks: [['62510', '1']] as Level[] },
       storedBinance: { bids: [['62437.5', '1']] as Level[], asks: [['62447.5', '1']] as Level[] },
     },
-  ])('returns known 7-day median and max(preview, median) - 2bp floor ($label)', async ({ short, long, makerLeg, live, storedDeribit, storedBinance }) => {
+  ])('returns known 24-hour median and max(preview, median) - 2bp floor ($label)', async ({ short, long, makerLeg, live, storedDeribit, storedBinance }) => {
     const store = makeTempStore();
     const world = setupBtcPreviewWorld(store, live);
     seedMinutes(store, Math.floor(world.clock.now() / MINUTE), MIN_MINUTES, storedDeribit, storedBinance);

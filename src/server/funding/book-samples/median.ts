@@ -1,10 +1,10 @@
 /**
- * The recent (up to 7 days) typical entry spread for a maker/hedge venue pair, priced the way
+ * The recent (up to 24 hours) typical entry spread for a maker/hedge venue pair, priced the way
  * the funding preview prices one entry: the maker rests at its own-side touch,
  * the hedge walks the opposite book for the whole quantity (scenario `walk`),
  * and the gap is `entrySpreadBp`. A minute counts only when both venues were
  * sampled and the hedge book was deep enough; the median is over whatever
- * minutes of the last 7 days count, once there is at least a day of them.
+ * minutes of the last 24 hours count, once there are at least 12 hours of them.
  */
 import { add, decimal, div, exact, sign, type Exact } from '../../../core/funding/exact';
 import { walk, type Level } from '../../../core/funding/scenario';
@@ -12,8 +12,9 @@ import { entrySpreadBp } from '../../../engine/entry-spread';
 import type { Side } from '../../../engine/types';
 import type { BookSampleStore } from './store';
 
-export const WINDOW_MINUTES = 7 * 24 * 60;
-export const MIN_MINUTES = 24 * 60;
+// 24h, not 7d: a week-old basis regime anchored DOGE floors 3 bp above a live spread nothing could reach (12-09).
+export const WINDOW_MINUTES = 24 * 60;
+export const MIN_MINUTES = 12 * 60;
 
 /** One venue's book as sampled in one minute (`minute` = epoch ms / 60 000). */
 export interface BookSample { minute: number; bids: Level[]; asks: Level[] }
@@ -30,7 +31,7 @@ export interface MedianInput {
   nowMinute: number;
 }
 
-// Floats only rank the week: ~10 000 minutes per preview run on the trading loop's thread, and
+// Floats only rank the window: up to ~1 440 minutes per preview run on the trading loop's thread, and
 // pricing each in bigints cost ~100 ms. The one or two middle minutes are then priced again
 // exactly, by the preview's own `walk` and `entrySpreadBp`, so the median is an exact spread.
 const DEPTH_SLACK = 1e-12;

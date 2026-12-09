@@ -657,10 +657,15 @@ function decideCore(pair: PairRow, p: Projection, now: number, ctx: DecideCtx, d
         }
         return { type: 'setMode', mode: 'STOPPING', reason: why, haltReason: why };
       }
+      // A spent floor quota can never quote again; stop now so the trader re-opens with a lower floor
+      // instead of a deal idling to its deadline while the spread is back above the floor.
+      if (pair.entryFloorBp != null && pair.b && pair.entryFloorRepriceCount >= TUNING.MAX_ENTRY_FLOOR_REPRICE_CYCLES) {
+        const why = `the entry spread fell below the ${pair.entryFloorBp} bp floor ${TUNING.MAX_ENTRY_FLOOR_REPRICE_CYCLES} times, canceling the maker each time — lower the floor and open again`;
+        return { type: 'setMode', mode: 'STOPPING', reason: why, haltReason: why };
+      }
       if (entryBlocked) return { type: 'idle', reason: ENTRY_MAKER_PAUSE_REASON };
-      if (pair.entryFloorBp != null && pair.b && m?.cancelRequested) {
-        if (pair.entryFloorRepriceCount >= TUNING.MAX_ENTRY_FLOOR_REPRICE_CYCLES) return { type: 'idle', reason: 'entry spread recovery: protective quota exhausted' };
-        if (now - pair.lastMakerPlacementAt < TUNING.ENTRY_FLOOR_RECOVERY_MS) return { type: 'idle', reason: 'entry spread recovery: reprice interval' };
+      if (pair.entryFloorBp != null && pair.b && m?.cancelRequested && now - pair.lastMakerPlacementAt < TUNING.ENTRY_FLOOR_RECOVERY_MS) {
+        return { type: 'idle', reason: 'entry spread recovery: reprice interval' };
       }
       if (now < pair.makerNotBefore) return { type: 'idle', reason: 'maker backoff' };
       if (price === null || residual === null) {

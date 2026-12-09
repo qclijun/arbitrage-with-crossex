@@ -74,8 +74,8 @@ describe('PreviewSummary headline rows', () => {
     render(<PreviewSummary preview={fundingPreview()} />);
     const [first, second] = rows();
     expect(first!.indexOf('Maker price')).toBeLessThan(first!.indexOf('Daily net funding'));
-    expect(first).not.toMatch(/Entry spread|7-day median/);
-    expect(second).toMatch(/^Entry spread 12\.5 bp7-day median .*Entry spread floor \(bp\) 2\.5 bp$/);
+    expect(first).not.toMatch(/Entry spread|24h median/);
+    expect(second).toMatch(/^Entry spread 12\.5 bp24h median .*Entry spread floor \(bp\) 2\.5 bp$/);
     expect(second).not.toMatch(/Daily net funding/);
   });
 

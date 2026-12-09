@@ -42,12 +42,16 @@ describe('OPENING entry spread floor', () => {
     expect(decide(pair, project(pair, [closed]), 2000, { ...ctx, entryQuoteB: '2501' })).toMatchObject({ type: 'idle' });
     expect(decide(pair, project(pair, [closed]), 6000, { ...ctx, entryQuoteB: '2501' })).toMatchObject({ type: 'place' });
     const exhausted = { ...pair, entryFloorRepriceCount: 20 };
-    expect(decide(exhausted, project(exhausted, [closed]), 6000, { ...ctx, entryQuoteB: '2501' })).toMatchObject({ type: 'idle' });
+    // A spent quota stops at once, above or below the floor, carrying the cause into the report.
+    for (const entryQuoteB of ['2501', '2499']) {
+      expect(decide(exhausted, project(exhausted, [closed]), 6000, { ...ctx, entryQuoteB }))
+        .toMatchObject({ type: 'setMode', mode: 'STOPPING', haltReason: expect.stringMatching(/below the 0 bp floor 20 times/) });
+    }
   });
-  it.each(['fixed', 'best'] as const)('fails closed for %s, cancels despite exhausted quota, and confirms a requested cancel', (pricePolicy) => {
+  it.each(['fixed', 'best'] as const)('never places for %s with an exhausted quota, still cancels, and confirms a requested cancel', (pricePolicy) => {
     const pair = pairRow({ entryFloorBp: '-1', pricePolicy, entryFloorRepriceCount: 20 });
     for (const entryQuoteB of [null, '2499']) {
-      expect(decide(pair, project(pair, []), 1000, { ...ctx, entryQuoteB })).toEqual({ type: 'idle', reason });
+      expect(decide(pair, project(pair, []), 1000, { ...ctx, entryQuoteB })).toMatchObject({ type: 'setMode', mode: 'STOPPING' });
       const maker = order({});
       expect(decide(pair, project(pair, [maker]), 1000, { ...ctx, entryQuoteB })).toMatchObject({ type: 'cancel', reprice: 'entry-floor' });
     }

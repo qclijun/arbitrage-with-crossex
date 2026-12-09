@@ -65,7 +65,7 @@ describe('entrySpreadMedian', () => {
       .toEqual({ status: 'known', medianBp: '50', minutes: WINDOW_MINUTES });
   });
 
-  it('takes the median over the minutes there are when the history is between a day and a week', () => {
+  it('takes the median over the minutes there are when the history is between half a day and a day', () => {
     const recent = minutes(2 * MIN_MINUTES);
     const maker = recent.map((m, i) => book(m, [['1', '9']], [[i < MIN_MINUTES + 1 ? '100.1' : '100.5', '9']]));
     const hedge = recent.map((m) => book(m, [['99', '9']], [['100', '9']]));
