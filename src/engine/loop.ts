@@ -12,7 +12,7 @@ import { forgetEntryQuotes, readEntryPrices } from './entry-quotes';
  */
 import { hedgeLowerBound } from './hedge-lower-bound';
 import { forgetHedgeWait, reportHedgeWait } from './hedge-wait';
-import { makerFastPoll } from './maker-fast-poll';
+import { startLoopScheduler, type SleepGap } from './loop-schedule';
 import { leverageAction, performSetLeverage } from './leverage';
 import { FX_ZERO, fx, fxStr, type Fx } from './fx';
 import { type EngineObservation, type ObservationContext, observeCall, recordObservation } from './observation';
@@ -20,7 +20,6 @@ import { HEDGE_WALL_ALERT, POC_REASON, decide, decideBeforeMakerPrices, project,
 import { classifyGateError } from '../core/errors';
 import type { Store } from './db';
 import type { ClaimEvidence, ClaimInput } from './claim-types';
-import { processSliceClaims } from './slice-claims';
 import {
   TUNING,
   type Action,
@@ -42,7 +41,7 @@ export interface LoopDeps {
   /** engine-config.json backgroundEntryQuote (entry-quote-refresh.ts); default off. */
   backgroundEntryQuote?: boolean;
   /** Request a pass after an OPENING tick has deferred on a depth read. */
-  wakeOnEntryQuote?: () => void;
+  wakeOnEntryQuote?: (pairId: string) => void;
   /** engine-config.json makerFastPoll (maker-fast-poll.ts; config default true); off when unset, e.g. in tests. */
   makerFastPoll?: boolean;
   /** Idle gap while a maker is OPEN (engine-config.json makerFastPollMs); FAST_TICK_MS when unset. */
@@ -68,17 +67,7 @@ export interface LoopDeps {
   onSleep?: (gap: SleepGap) => void;
 }
 
-export const SLEEP_GAP_MS = 60_000;
-
-type SleepGap = { fromMs: number; toMs: number };
-
-function reportSleep(deps: LoopDeps, gap: SleepGap): void {
-  try {
-    deps.onSleep?.(gap);
-  } catch (err) {
-    console.error('[engine] sleep handler failed', err);
-  }
-}
+export { SLEEP_GAP_MS } from './loop-schedule';
 
 export const isOrderAllowanceRefusal = (label: string): boolean =>
   classifyGateError({ response: { data: { label } } }).category === 'order-allowance';
@@ -920,10 +909,13 @@ async function tickPairCore(deps: LoopDeps, pairId: string): Promise<Action> {
     entryQuoteB: ctx.entryQuoteB ?? undefined, entryQuoteAgeMs, entrySpreadBp: entrySpread ?? undefined,
     restingSpreadBp: entrySpreadBp(pair.a.side, resting, ctx.entryQuoteB) ?? undefined });
   // ---- ACT (≤ 1 wire mutation) ----
-  await perform(deps, pair, action);
-  const mode = deps.store.getPair(pairId)?.mode;
-  if (mode !== pair.mode) forgetEntryQuotes(deps.venue, pairId);
-  if (mode === 'DONE') forgetHedgeWait(deps.store, pairId);
+  try {
+    await perform(deps, pair, action);
+  } finally {
+    const mode = deps.store.getPair(pairId)?.mode;
+    if (mode !== pair.mode) forgetEntryQuotes(deps.venue, pairId);
+    if (mode === 'DONE') forgetHedgeWait(deps.store, pairId);
+  }
   return action;
 }
 
@@ -971,93 +963,6 @@ export const commands = {
   },
 };
 
-/** The production loop: a setTimeout CHAIN (never setInterval) — the next pass
- * is scheduled only after the current one fully completes, so overlap is
- * impossible by construction.
- *
- * Pacing is WORK-CONSERVING: a pass in which any pair ACTED (placed, canceled,
- * mode-edited — anything non-idle) schedules the next pass at FAST_TICK_MS, so
- * multi-step convergences (Stop = hedge → cancel → observe → finish) complete
- * in network time, not one step per second. Quiet passes fall back to TICK_MS.
- *
- * Returns { wake }: routes call it after a command/create so the loop reacts
- * immediately instead of waiting out the current sleep. Wake during a running
- * pass queues exactly one immediate follow-up pass (still never overlapping). */
 export function startLoop(deps: LoopDeps, opts?: { signal?: AbortSignal }): { wake: () => void } {
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  let scheduledAt: number | null = null;
-  let running = false;
-  let wakeQueued = false;
-
-  const arm = (delay: number): void => {
-    scheduledAt = Math.min(scheduledAt ?? Infinity, deps.clock.now() + delay);
-    timer = setTimeout(run, delay);
-  };
-
-  const wake = (): void => {
-    if (opts?.signal?.aborted) return;
-    if (running) {
-      wakeQueued = true; // the in-flight pass reschedules immediately when it ends
-      return;
-    }
-    if (timer) clearTimeout(timer);
-    arm(0);
-  };
-
-  const flagSleep = (): void => {
-    const firedAt = deps.clock.now();
-    const due = scheduledAt;
-    scheduledAt = null;
-    if (due === null || firedAt - due <= SLEEP_GAP_MS) return;
-    reportSleep(deps, { fromMs: due, toMs: firedAt });
-  };
-
-  const run = async (): Promise<void> => {
-    if (opts?.signal?.aborted) return;
-    timer = null;
-    flagSleep();
-    running = true;
-    let acted = false;
-    let makerOpen = false;
-    // The loop's spine is fault-isolated end to end: a throw anywhere (listPairs
-    // on a sick disk, a tick bug, even the alert insert itself) must never kill
-    // the setTimeout chain — a silently-stopped reconciler with live orders on
-    // the venue is the worst possible posture.
-    try {
-      for (const pair of deps.store.listPairs({ activeOnly: true })) {
-        try {
-          const action = await tickPair({ ...deps, wakeOnEntryQuote: wake }, pair.id);
-          if (action.type !== 'idle') acted = true;
-          else if (makerFastPoll(deps.makerFastPoll, deps.store, pair.id)) makerOpen = true;
-        } catch (err) {
-          // A handler throw is a code bug: surface loudly, keep other pairs alive.
-          try {
-            deps.store.alert('error', pair.id, `Deal check failed and retries on its own: ${(err as Error).message}`, deps.clock.now());
-          } catch {
-            console.error(`[engine] tick failed for ${pair.id} (alert write also failed)`, err);
-          }
-        }
-      }
-      // Ownership commands never trade. Failure is isolated from the deal
-      // phase above, including its normal hedge/reconcile work.
-      if (deps.readClaimEvidence) await processSliceClaims(deps.store, deps.readClaimEvidence, () => deps.clock.now());
-    } catch (err) {
-      console.error('[engine] loop pass failed', err);
-    } finally {
-      running = false;
-      const delay = wakeQueued ? 0 : acted ? tuning(deps).FAST_TICK_MS : makerOpen ? deps.makerFastPollMs ?? tuning(deps).FAST_TICK_MS : tuning(deps).TICK_MS;
-      wakeQueued = false;
-      arm(delay);
-    }
-  };
-
-  // Fills a crash or a failed booking left unbooked on deals the loop no
-  // longer ticks reach the slice ledger before anything else happens.
-  try {
-    deps.store.slices.bookPending(deps.clock.now());
-  } catch (err) {
-    console.error('[engine] slice catch-up booking failed', err);
-  }
-  void run();
-  return { wake };
+  return startLoopScheduler(deps, tickPair, opts);
 }

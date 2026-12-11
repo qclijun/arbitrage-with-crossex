@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { fxStr } from '../../src/engine/fx';
-import { startLoop, tickPair } from '../../src/engine/loop';
+import { commands, startLoop, tickPair } from '../../src/engine/loop';
 import { EngineObservation } from '../../src/engine/observation';
 import { mkWorld, A_CONTRACT, B_CONTRACT } from './engine-sim';
 
@@ -195,7 +195,6 @@ describe('background entry quote', () => {
       release('2501');
       await new Promise<void>(resolve => setImmediate(resolve));
       w.clock.advance(1_000);
-      expect((await tickPair(w.deps, w.pairId)).type).toBe('idle');
       quote.mockResolvedValue('1');
       expect((await tickPair(w.deps, w.pairId)).type).toBe('idle');
       expect(w.venue.liveOrder(A_CONTRACT)).toBeUndefined();
@@ -207,7 +206,7 @@ describe('background entry quote', () => {
     }
   });
 
-  it.each([false, true])('wakes a new deal before the idle timer when depth arrives (busy pass=%s)', async busy => {
+  it.each([0, 100, 1_200])('services depth without repeating the unrelated deal (later work=%sms)', async laterWork => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
     const { w, stall, release } = world({ deadlineInMs: null });
     const abort = new AbortController();
@@ -215,7 +214,7 @@ describe('background entry quote', () => {
     let finishLaterBook!: (quote: string | null) => void;
     const laterBook = new Promise<string | null>(resolve => { finishLaterBook = resolve; });
     const best = vi.spyOn(w.venue, 'bestQuote').mockReturnValueOnce(laterBook).mockResolvedValue(null);
-    if (busy) {
+    if (laterWork > 0) {
       const pair = w.store.getPair(w.pairId)!;
       w.store.createPair({
         ...pair, id: 'later', createdAt: pair.createdAt + 1, pricePolicy: 'best', limitPrice: null, entryFloorBp: null,
@@ -226,16 +225,19 @@ describe('background entry quote', () => {
       await vi.advanceTimersByTimeAsync(50);
       expect(depth).toHaveBeenCalledTimes(1);
       expect(w.venue.liveOrder(A_CONTRACT)).toBeUndefined();
-      expect(best).toHaveBeenCalledTimes(busy ? 1 : 0);
+      expect(best).toHaveBeenCalledTimes(laterWork > 0 ? 1 : 0);
+      depth.mockImplementation(() => new Promise(resolve => setTimeout(() => resolve('2501'), 50)));
       release('2501');
-      if (busy) {
-        await vi.advanceTimersByTimeAsync(100); // the next deal is still in the current pass
+      if (laterWork > 0) {
+        await vi.advanceTimersByTimeAsync(laterWork);
         expect(w.venue.liveOrder(A_CONTRACT)).toBeUndefined();
         finishLaterBook(null);
       }
-      await vi.advanceTimersByTimeAsync(10);
+      await vi.advanceTimersByTimeAsync(65);
+      await new Promise<void>(resolve => setImmediate(resolve));
       expect(w.venue.liveOrder(A_CONTRACT)).toBeDefined();
-      expect(depth).toHaveBeenCalledTimes(1);
+      expect(depth).toHaveBeenCalledTimes(laterWork >= 1_000 ? 2 : 1);
+      expect(best).toHaveBeenCalledTimes(laterWork > 0 ? 1 : 0);
     } finally {
       abort.abort();
       finishLaterBook(null);
@@ -258,7 +260,6 @@ describe('background entry quote', () => {
       release(null);
       await new Promise<void>(resolve => setImmediate(resolve));
       w.clock.advance(1_000);
-      expect(await tickPair(w.deps, w.pairId)).toMatchObject({ type: 'idle', reason: 'waiting for hedge book' });
       depth.mockResolvedValue('2501');
       expect(await tickPair(w.deps, w.pairId)).toMatchObject({ type: 'idle', reason: 'maker resting' });
       expect(depth).toHaveBeenCalledTimes(2);
@@ -290,13 +291,16 @@ describe('background entry quote', () => {
     }
   });
 
-  it('drops a pending read when a sub-minimum opening finishes in the same tick', async () => {
+  it.each([false, true])('drops a pending read when an opening finishes (callback throws=%s)', async throws => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const { w, stall, release } = world({ target: '0.001', a: { minNotional: '10' } });
     const wake = vi.fn();
     try {
       const depth = stall();
-      expect(await tickPair({ ...w.deps, wakeOnEntryQuote: wake }, w.pairId)).toMatchObject({ type: 'finish' });
+      const onFinish = () => { if (throws) throw new Error('finish callback failed'); };
+      const tick = tickPair({ ...w.deps, onFinish, wakeOnEntryQuote: wake }, w.pairId);
+      if (throws) await expect(tick).rejects.toThrow('finish callback failed');
+      else expect(await tick).toMatchObject({ type: 'finish' });
       expect(w.store.getPair(w.pairId)?.mode).toBe('DONE');
       release('2501');
       await vi.advanceTimersByTimeAsync(550);
@@ -309,16 +313,37 @@ describe('background entry quote', () => {
     }
   });
 
+  it('disarms prefetch when Stop is committed before the next reconcile tick', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { w } = world();
+    try {
+      expect(await tickPair(w.deps, w.pairId)).toMatchObject({ type: 'place', leg: 'A' });
+      const reads = w.venue.takerQuoteCalls.length;
+      commands.stop(w.store, w.pairId);
+      expect(w.store.getPair(w.pairId)?.mode).toBe('STOPPING');
+      await vi.advanceTimersByTimeAsync(550);
+      expect(w.venue.takerQuoteCalls).toHaveLength(reads);
+      expect(await tickPair(w.deps, w.pairId)).toMatchObject({ type: 'cancel' });
+    } finally {
+      w.store.close();
+      vi.useRealTimers();
+    }
+  });
+
   it('processes a stop with depth still in flight and ignores the late result', async () => {
     const { w, stall, release } = world();
+    const wake = vi.fn();
+    w.deps.wakeOnEntryQuote = wake;
     try {
       await tickPair(w.deps, w.pairId);
       w.clock.advance(1_000);
       stall();
       expect(await tickPair(w.deps, w.pairId)).toMatchObject({ type: 'idle', reason: 'waiting for hedge book' });
-      w.store.updatePair(w.pairId, { mode: 'STOPPING' });
-      expect((await tickPair(w.deps, w.pairId)).type).toBe('cancel');
+      commands.stop(w.store, w.pairId);
       release('2501');
+      await new Promise<void>(resolve => setImmediate(resolve));
+      expect(wake).not.toHaveBeenCalled();
+      expect((await tickPair(w.deps, w.pairId)).type).toBe('cancel');
       await tickPair(w.deps, w.pairId);
       expect(w.store.getPair(w.pairId)?.mode).toBe('DONE');
       expect(w.venue.liveOrder(A_CONTRACT)).toBeUndefined();

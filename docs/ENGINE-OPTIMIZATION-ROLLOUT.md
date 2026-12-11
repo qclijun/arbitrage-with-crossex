@@ -84,7 +84,7 @@ window 的 safety/resources/queue/noNewErrors/confoundsCleared 审计仍全部�
 回退为改回 `false` 并重启。两项与签名连接池同受上述门禁约束，入口存在不代表可以启用。
 开仓使用价差下限时，对冲腿深度读取可以跨 tick 完成。请求在途时，挂单继续查成交并对冲；
 新挂单和依赖价差的自动改价等到报价返回。盘口明确不可用时，沿用原有的下限规则。
-在途请求返回后唤醒引擎。成功和失败回执都在 1 秒后过期，决策继续等待新的读取结果。
+在途请求返回后，引擎在当前交易对检查结束后优先重查该交易对。成功和失败回执都在 1 秒后过期，过期时重新发起读取。
 观测中的 `hedge-book-pending` 表示本轮正等待深度报价。[读取逻辑](../src/engine/opening-entry-quote.ts)
 
 `backgroundEntryQuote`（默认 `false`）额外启用预刷新。收到报价 500 ms 后，若期间有 tick 使用过报价，

@@ -16,6 +16,7 @@ interface CachedQuote {
   backgroundFailed: boolean;
   /** The latest tick's read and its observation context. */
   read: FreshQuoteRead; dropped: boolean;
+  isCurrent: () => boolean;
 }
 const cache = new WeakMap<VenuePort, Map<string, CachedQuote>>();
 
@@ -25,7 +26,7 @@ function refresh(clock: Clock, q: CachedQuote): void {
   q.inflight = q.read()
     .catch(() => null) // unavailable, as the venue reports any read failure; the floor then pauses
     .then(value => {
-      if (q.dropped) return;
+      if (q.dropped || !q.isCurrent()) return;
       if (value === null) {
         // Do not destroy a usable quote, nor stamp a failure as a fresh receipt.
         q.backgroundFailed = true;
@@ -37,7 +38,7 @@ function refresh(clock: Clock, q: CachedQuote): void {
       // Re-arm only while ticks keep reading: a deal that stopped ticking stops refreshing on its own.
       q.timer = setTimeout(() => {
         q.timer = null;
-        if (receipt.used && !q.inflight) refresh(clock, q);
+        if (receipt.used && !q.inflight && q.isCurrent()) refresh(clock, q);
       }, REFRESH_AFTER_MS);
       q.timer.unref?.();
     })
@@ -45,7 +46,7 @@ function refresh(clock: Clock, q: CachedQuote): void {
 }
 
 export async function cachedHedgeQuote(
-  venue: VenuePort, clock: Clock, pair: PairRow, qty: string, read: FreshQuoteRead,
+  venue: VenuePort, clock: Clock, pair: PairRow, qty: string, read: FreshQuoteRead, isCurrent: () => boolean,
 ): Promise<{ quote: string | null; ageMs: number; markUsed?: () => void }> {
   const key = `${pair.mode}:${pair.b!.contract}:${pair.b!.side}:${qty}`;
   let byPair = cache.get(venue);
@@ -53,10 +54,11 @@ export async function cachedHedgeQuote(
   let q = byPair.get(pair.id);
   if (!q || q.key !== key) {
     if (q) forgetHedgeQuote(venue, pair.id);
-    byPair.set(pair.id, q = { key, receipt: null, inflight: null, timer: null, backgroundFailed: false, read, dropped: false });
+    byPair.set(pair.id, q = { key, receipt: null, inflight: null, timer: null, backgroundFailed: false, read, dropped: false, isCurrent });
   }
   const cached = q;
   cached.read = read;
+  cached.isCurrent = isCurrent;
   const age = () => cached.receipt === null ? Infinity : clock.now() - cached.receipt.at;
   // An expired quote always forces a read, even while background polling is disarmed.
   if (!cached.inflight && (age() >= MAX_AGE_MS || (!cached.backgroundFailed && age() >= REFRESH_AFTER_MS))) refresh(clock, cached);

@@ -1,5 +1,6 @@
 /** Quantity-matched entry-depth observations; no venue or ledger mutations. */
 import { cachedHedgeQuote, forgetHedgeQuote } from './entry-quote-refresh';
+import type { Store } from './db';
 import { convertingClipQty, decideBeforeMakerPrices, type DecideCtx } from './decide';
 import { forgetOpeningQuote, pollOpeningQuote, type HedgeQuote, type OpeningQuote } from './opening-entry-quote';
 import { openingQuoteQty } from './entry-spread';
@@ -8,12 +9,13 @@ import { observeCall, type ObservationContext } from './observation';
 import type { Clock, PairRow, Projection, VenuePort } from './types';
 
 interface EntryQuoteDeps {
+  store: Pick<Store, 'getPair'>;
   venue: VenuePort;
   clock: Clock;
   evidence?: ObservationContext;
   /** engine-config.json backgroundEntryQuote (entry-quote-refresh.ts); default off. */
   backgroundEntryQuote?: boolean;
-  wakeOnEntryQuote?: () => void;
+  wakeOnEntryQuote?: (pairId: string) => void;
 }
 
 export function forgetEntryQuotes(venue: VenuePort, pairId: string): void {
@@ -47,9 +49,18 @@ export async function readEntryPrices(
   }
   const opening = pair.mode === 'OPENING';
   if (!opening) forgetOpeningQuote(deps.venue, pair.id);
+  const isCurrent = (): boolean => {
+    try {
+      const current = deps.store.getPair(pair.id);
+      return current?.mode === pair.mode && current.entryFloorBp != null;
+    } catch {
+      // A background read has no authority to proceed if it cannot confirm the intent.
+      return false;
+    }
+  };
   const hedgeQuote = async (): Promise<HedgeQuote> => {
     const result = deps.backgroundEntryQuote
-      ? await cachedHedgeQuote(deps.venue, deps.clock, pair, entryQuoteQty, () => quote('B', true))
+      ? await cachedHedgeQuote(deps.venue, deps.clock, pair, entryQuoteQty, () => quote('B', true), isCurrent)
       : { quote: await quote('B'), ageMs: undefined, markUsed: undefined };
     return {
       entryQuoteB: result.quote, entryQuoteAgeMs: result.ageMs, markEntryQuoteUsed: result.markUsed,
@@ -59,7 +70,8 @@ export async function readEntryPrices(
   };
   const hedge = opening
     ? await pollOpeningQuote(
-      deps.venue, deps.clock, pair.id, p.makerOrder?.clientId ?? null, entryQuoteQty, hedgeQuote, deps.wakeOnEntryQuote,
+      deps.venue, deps.clock, pair.id, p.makerOrder?.clientId ?? null, entryQuoteQty, hedgeQuote,
+      { wake: deps.wakeOnEntryQuote, isCurrent },
     )
     : await hedgeQuote();
   return { refA, entryQuoteQty, entryQuoteA, ...hedge };

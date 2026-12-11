@@ -35,7 +35,7 @@ monotonic durations. `startedMonoMs` joins the entry and receipt of one operatio
 | `send-entry`, `receipt` | Local Venue/SDK/public-book call entry and completion |
 | `fill-confirmed` | Newly merged cumulative order quantity, after ledger commit |
 | `projection` | Confirmed ledger fills and reservations, separately for both legs |
-| `decision` | Selected action, bounded reason code, and hashed free-form reason. A decision with hedge depth records `entryQuoteB` (hedge-leg VWAP), `entrySpreadBp` (spread at the Maker intent price in OPENING or at the leg-A taker VWAP in CONVERTING), and `restingSpreadBp` when an OPENING Maker rests. Hedge-first ticks carry none of these fields |
+| `decision` | Selected action, bounded reason code, and hashed free-form reason. A decision with hedge depth records `entryQuoteB` (hedge-leg VWAP). It records `entrySpreadBp` when the Maker intent price in OPENING or the leg-A taker VWAP in CONVERTING is also available, and `restingSpreadBp` when an OPENING Maker has a resting price. Hedge-first ticks carry none of these fields |
 | `registered` | PENDING reservation has committed; no wire call required yet |
 | `cache` | Actual adapter key/hit, local cache-write/receive time and monotonic residence |
 | `order-linked` | An accepted SDK create disclosed an order identifier |
