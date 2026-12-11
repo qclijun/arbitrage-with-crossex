@@ -98,8 +98,8 @@ class RulesTest(unittest.TestCase):
         self.assertIsNone(rules.book_metrics(book(100., 10, levels=3), 3000, .005)['buySlip'])
         self.assertIsNone(rules.book_metrics(dict(bids=[(101, 1)], asks=[(100, 1)]), 10, .005))
 
-    def leg(self, mid=100., usd=4000, mult=1, levels=50, complete=True):
-        return dict(book=rules.book_metrics(book(mid, usd, levels, complete=complete), 1000, .005), mult=mult, volumeUsd=5e7, oiUsd=1e7)
+    def leg(self, mid=100., usd=4000, mult=1, levels=50, complete=True, notional=1000, volume_usd=5e7):
+        return dict(book=rules.book_metrics(book(mid, usd, levels, complete=complete), notional, .005), mult=mult, volumeUsd=volume_usd, oiUsd=1e7)
 
     def test_cost_and_capacity_pass_and_cost(self):
         res = rules.cost_and_capacity(self.leg(), self.leg(), .00192, .002, 1000)
@@ -132,6 +132,14 @@ class RulesTest(unittest.TestCase):
         self.assertEqual(capped['layer3']['status'], 'UNKNOWN', capped['layer3'])
         full = rules.cost_and_capacity(self.leg(usd=40, levels=20), self.leg(), .00192, .002, 1000)
         self.assertEqual(full['layer3']['status'], 'FAIL')
+
+    def test_volume_scales_with_notional_above_dead_market_floor(self):
+        l3 = lambda n, v: rules.cost_and_capacity(self.leg(notional=n, volume_usd=v), self.leg(notional=n), .00192, .002, n)['layer3']
+        self.assertEqual(l3(1000, 199_999), dict(status='FAIL', reasons=['short 24h volume < $200,000']))
+        self.assertEqual(l3(1000, 200_000)['status'], 'PASS')
+        self.assertEqual(l3(5000, 499_999), dict(status='FAIL', reasons=['short size > 1.0% of 24h volume']))
+        self.assertEqual(l3(5000, 500_000)['status'], 'PASS')
+        self.assertEqual(l3(5000, None), dict(status='UNKNOWN', reasons=['short volumeUsd unavailable']))
 
 
 class StageTest(unittest.TestCase):

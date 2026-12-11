@@ -28,7 +28,8 @@ RULES = dict(
     depth_multiple=5.,         # layer 3: depth on each side vs the leg size
     max_bid_ask_bp=5.,         # layer 3
     max_oi_share=.005,         # layer 3: leg size vs the venue's open interest
-    min_volume_usd=20e6,       # layer 3: venue 24 h volume
+    max_volume_share=.01,      # layer 3: leg size vs the venue's 24 h volume (100x size)
+    min_volume_usd=2e5,        # layer 3: dead-market floor on venue 24 h volume
 )
 
 
@@ -158,6 +159,9 @@ def cost_and_capacity(short, long, fee_round_trip, expected_daily, notional, rul
     volumeUsd, oiUsd). `fee_round_trip`: taker open + close on both legs.
     """
     fail2, fail3, unknown2, unknown3 = [], [], [], []
+    vol_by_size = notional > rules['max_volume_share'] * rules['min_volume_usd']
+    vol_test = (lambda v: notional <= rules['max_volume_share'] * v) if vol_by_size else (lambda v: v >= rules['min_volume_usd'])
+    vol_why = f"size > {rules['max_volume_share']:.1%} of 24h volume" if vol_by_size else f"24h volume < ${rules['min_volume_usd']:,.0f}"
     for side, leg in (('short', short), ('long', long)):
         b = leg.get('book')
         if b is None:
@@ -172,7 +176,7 @@ def cost_and_capacity(short, long, fee_round_trip, expected_daily, notional, rul
         if b['bidAskBp'] > rules['max_bid_ask_bp']:
             fail3.append(f"{side} bid-ask {b['bidAskBp']:.1f}bp > {rules['max_bid_ask_bp']:g}bp")
         for key, test, why in (('oiUsd', lambda v: notional <= rules['max_oi_share'] * v, f"size > {rules['max_oi_share']:.1%} of OI"),
-                               ('volumeUsd', lambda v: v >= rules['min_volume_usd'], f"24h volume < ${rules['min_volume_usd'] / 1e6:g}M")):
+                               ('volumeUsd', vol_test, vol_why)):
             v = leg.get(key)
             if v is None:
                 unknown3.append(f'{side} {key} unavailable')
