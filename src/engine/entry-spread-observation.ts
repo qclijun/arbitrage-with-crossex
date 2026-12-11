@@ -22,19 +22,24 @@ const latest = new WeakMap<Store, Map<string, EntrySpreadSnapshot>>();
 export function recordEntrySpreadSnapshot(store: Store, pair: PairRow, ctx: DecideCtx, quantity: string, now: number, action: Action): string | null {
   if (pair.entryFloorBp == null || !pair.b || !['OPENING', 'CONVERTING'].includes(pair.mode)) return null;
   const priceA = pair.mode === 'CONVERTING' ? ctx.entryQuoteA : makerIntentPrice(pair, ctx, now);
-  const spreadBp = entrySpreadBp(pair.a.side, priceA, ctx.entryQuoteB);
+  const intentSpreadBp = entrySpreadBp(pair.a.side, priceA, ctx.entryQuoteB);
   const restingBlocked = action.type === 'cancel' && entrySpreadBelowFloor(pair.a.side, action.order.price, ctx.entryQuoteB, pair.entryFloorBp);
+  const snapshotSpreadBp = intentSpreadBp ?? (
+    restingBlocked && action.type === 'cancel' && action.reprice === 'entry-floor'
+      ? entrySpreadBp(pair.a.side, action.order.price, ctx.entryQuoteB)
+      : null
+  );
   let entries = latest.get(store);
   if (!entries) latest.set(store, entries = new Map());
   entries.set(pair.id, {
-    observedAt: now, quantity, spreadBp,
-    pauseReason: spreadBp === null ? null
+    observedAt: now, quantity, spreadBp: snapshotSpreadBp,
+    pauseReason: snapshotSpreadBp === null ? null
       : action.type === 'idle' && isEntrySpreadPauseReason(action.reason) ? action.reason
       : restingBlocked && action.type === 'cancel' && action.reprice === 'entry-floor' ? ENTRY_MAKER_PAUSE_REASON : null,
-    quoteFailure: spreadBp === null ? ctx.entryQuoteBFailure ?? null : null,
+    quoteFailure: snapshotSpreadBp === null ? ctx.entryQuoteBFailure ?? null : null,
     floor: pair.entryFloorBp, mode: pair.mode,
   });
-  return spreadBp;
+  return intentSpreadBp;
 }
 
 export function readEntrySpreadSnapshot(store: Store, pair: PairRow): EntrySpreadSnapshot | null {

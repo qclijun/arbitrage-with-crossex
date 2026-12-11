@@ -2,7 +2,7 @@ import { entrySpreadBp, openingQuoteQty } from './entry-spread';
 import { recordEntrySpreadSnapshot } from './entry-spread-observation';
 import { forgetEntryQuotes, readEntryPrices } from './entry-quotes';
 import { WAITING_HEDGE_BOOK_REASON, WAITING_MAKER_BOOK_REASON, type DecideCtx } from './decide-context';
-import { forgetOpeningMakerQuote, gradeMakerBookOutage, needsBestMakerQuote, readOpeningMakerQuote } from './opening-maker-quote';
+import { forgetOpeningMakerQuote, gradeMakerBookOutage, readOpeningMakerQuote } from './opening-maker-quote';
 /**
  * the reconcile loop: OBSERVE (resolve in-doubt orders, re-read open ones) →
  * PROJECT (pure folds) → DECIDE (pure) → ACT (at most ONE wire mutation).
@@ -24,6 +24,7 @@ import {
   decide,
   decideBeforeMakerPrices,
   isOpeningTargetSettled,
+  needsBestMakerQuote,
   project,
   sizeFor,
 } from './decide';
@@ -834,7 +835,7 @@ async function tickPairCore(deps: LoopDeps, pairId: string): Promise<Action> {
     ? await readOpeningMakerQuote({ ...deps, restingBookCheckMs: tuning(deps).RESTING_BOOK_CHECK_MS }, pair, proj)
     : null;
   const refB = needRefB ? (knownRefB === undefined ? await readRefB() : knownRefB) : '0';
-  const { entryQuoteQty, entryQuoteAgeMs, markEntryQuoteUsed, consumeEntryQuote, ...entryPrices } = await readEntryPrices(deps, pair, proj, {
+  const { entryQuoteQty, entryQuoteAgeMs, markEntryQuoteUsed, consumeEntryQuote, entryQuoteSkipped, ...entryPrices } = await readEntryPrices(deps, pair, proj, {
     refB,
     maxClip: pair.maxClip ?? tuning(deps).MAX_CLIP,
   }, fetchRefA, needEntryQuote && !skipMaker);
@@ -843,7 +844,7 @@ async function tickPairCore(deps: LoopDeps, pairId: string): Promise<Action> {
   if (changedAfterPrices) return changedAfterPrices;
   const now = deps.clock.now();
   const ordersHealthy = !orders.some((o) => o.readFailStreak > 0);
-  const { nextOutageStart, outageObservedAt } = gradeMakerBookOutage(pair, makerQuote, now, ordersHealthy, optimized || fetchBest);
+  const { nextOutageStart, outageObservedAt } = gradeMakerBookOutage(pair, makerQuote, now, ordersHealthy, optimized);
   const ctx: DecideCtx = {
     ...entryPrices,
     touchA,
@@ -877,11 +878,15 @@ async function tickPairCore(deps: LoopDeps, pairId: string): Promise<Action> {
   if (!deferredOnHedgeBook || makerQuote?.bestA === null) makerQuote?.consumeMakerQuote?.();
   if (!deferredOnMakerBook || entryPrices.entryQuoteB === null) consumeEntryQuote?.();
   if (!deferredOnMakerBook) markEntryQuoteUsed?.();
-  const throttledBestQuote = fetchBest && makerQuote === null && pair.pricePolicy === 'best';
-  const entrySpread =
-    throttledBestQuote && ctx.entryQuoteB !== null && action.type === 'idle'
-      ? null
-      : recordEntrySpreadSnapshot(deps.store, pairForDecide, ctx, entryQuoteQty, now, action);
+  const preserveEntrySpreadSnapshot =
+    entryQuoteSkipped === true ||
+    (makerQuote?.skipped !== undefined &&
+      pair.pricePolicy === 'best' &&
+      ctx.entryQuoteB !== null &&
+      !(action.type === 'cancel' && action.reprice === 'entry-floor'));
+  const entrySpread = preserveEntrySpreadSnapshot
+    ? null
+    : recordEntrySpreadSnapshot(deps.store, pairForDecide, ctx, entryQuoteQty, now, action);
   // decide()'s second floor comparison: the resting Maker's own price, which is the one that fills.
   const resting = pair.mode === 'OPENING' && proj.makerOrder?.state === 'OPEN' ? proj.makerOrder.price : null;
   const emitEntryFields = !deferredOnMakerBook || resting !== null;
@@ -889,7 +894,7 @@ async function tickPairCore(deps: LoopDeps, pairId: string): Promise<Action> {
   recordObservation(deps.evidence, 'decision', { action: action.type, reason: 'reason' in action ? action.reason : action.type,
     operation: proj.anyPending ? 'pending' : proj.anyQuarantined ? 'quarantine' : needRefB && ctx.refB === null
       ? 'hedge-price-unavailable' : boundB !== null ? 'hedge-min-notional-lower-bound'
-      : makerQuote !== null && (!ctx.makerQuotePending || ctx.bookOutageObservedAt !== null) && ctx.bestA === null ? 'maker-price-unavailable' : 'decide',
+      : makerQuote !== null && !makerQuote.skipped && (!ctx.makerQuotePending || ctx.bookOutageObservedAt !== null) && ctx.bestA === null ? 'maker-price-unavailable' : 'decide',
     entryQuoteB: emitEntryFields ? ctx.entryQuoteB ?? undefined : undefined,
     entryQuoteAgeMs: emitEntryFields ? entryQuoteAgeMs : undefined,
     entrySpreadBp: !deferredOnMakerBook ? entrySpread ?? undefined : undefined,

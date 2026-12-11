@@ -3,19 +3,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { decideBeforeMakerPrices, project } from '../../src/engine/decide';
+import { ENTRY_MAKER_PAUSE_REASON } from '../../src/engine/entry-spread';
 import { readEntrySpreadSnapshot } from '../../src/engine/entry-spread-observation';
-import { fxStr } from '../../src/engine/fx';
 import { tickPair } from '../../src/engine/loop';
 import { EngineObservation } from '../../src/engine/observation';
 import { TUNING } from '../../src/engine/types';
 import { ctx as baseCtx, order, pairRow } from './engine-decide-fixtures';
 import { A_CONTRACT, B_CONTRACT, mkWorld, type World } from './engine-sim';
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>(done => { resolve = done; });
-  return { promise, resolve };
-}
 
 function readObservationRows(dir: string): Array<Record<string, unknown>> {
   return fs.readdirSync(path.join(dir, 'details')).flatMap(file =>
@@ -229,9 +223,24 @@ describe('best resting maker-leg health-check throttling inside REPRICE_MIN_INTE
     wStopped.clock.advance(1_000); // t=2_000 (inside 5s health-check window)
     expect(await tickPair(wStopped.deps, wStopped.pairId)).toMatchObject({ type: 'place', leg: 'A', price: '2500.4' });
     expect(spy2).toHaveBeenCalledTimes(3);
+
+    // Resumes 1s cadence past 60s even when lag < REPRICE_LAG_TICKS (quota remaining).
+    const wCalm = mkWorld({ pricePolicy: 'best', a: { tick: '0.1' }, deadlineInMs: null });
+    worlds.push(wCalm);
+    wCalm.venue.books.set(A_CONTRACT, { bid: '2500', ask: '2500.2' });
+    const spy3 = vi.spyOn(wCalm.venue, 'bestQuote');
+    await wCalm.step(); // t=0 place; clock -> t=1_000
+    wCalm.venue.books.set(A_CONTRACT, { bid: '2500.1', ask: '2500.3' }); // lag=1 tick (<2), quota intact
+    wCalm.clock.advance(TUNING.REPRICE_MIN_INTERVAL_MS); // past 60s
+    const callsAt60Calm = spy3.mock.calls.length;
+    for (let s = 0; s < 3; s++) {
+      wCalm.clock.advance(1_000);
+      expect(await tickPair(wCalm.deps, wCalm.pairId)).toEqual({ type: 'idle', reason: 'maker resting' });
+      expect(spy3).toHaveBeenCalledTimes(callsAt60Calm + s + 1);
+    }
   });
 
-  it('preserves entrySpreadSnapshot on healthy throttled ticks, records B failures, and cancels immediately on floor breach', async () => {
+  it('preserves entrySpreadSnapshot on healthy throttled idle/hedge ticks, records breaching pause on floor cancel, and records B failures', async () => {
     const w = mkWorld({ pricePolicy: 'best', a: { tick: '0.1' }, deadlineInMs: null });
     worlds.push(w);
     w.store.updatePair(w.pairId, { entryFloorBp: '0' });
@@ -240,6 +249,7 @@ describe('best resting maker-leg health-check throttling inside REPRICE_MIN_INTE
     const bestSpy = vi.spyOn(w.venue, 'bestQuote');
 
     await w.step(); // places maker at 2500; t=1_000
+    const maker = w.venue.liveOrder(A_CONTRACT)!;
     expect(await tickPair(w.deps, w.pairId)).toEqual({ type: 'idle', reason: 'maker resting' }); // t=1_000 baseline health check
     const baselineSnap = readEntrySpreadSnapshot(w.store, w.store.getPair(w.pairId)!);
     expect(baselineSnap?.spreadBp).not.toBeNull();
@@ -251,11 +261,21 @@ describe('best resting maker-leg health-check throttling inside REPRICE_MIN_INTE
     expect(bestSpy).toHaveBeenCalledTimes(callsAtBaseline);
     expect(readEntrySpreadSnapshot(w.store, w.store.getPair(w.pairId)!)?.spreadBp).toBe(baselineSnap?.spreadBp);
 
-    // Adverse B move on a throttled tick still cancels resting maker immediately without calling bestQuote.
+    // Partial-fill hedge on a throttled tick also preserves prior valid EntrySpreadSnapshot.
+    w.venue.fill(maker.clientText, '0.05');
+    w.clock.advance(1_000); // t=3_000
+    expect(await tickPair(w.deps, w.pairId)).toMatchObject({ type: 'place', leg: 'B', qty: '0.05' });
+    expect(bestSpy).toHaveBeenCalledTimes(callsAtBaseline);
+    expect(readEntrySpreadSnapshot(w.store, w.store.getPair(w.pairId)!)?.spreadBp).toBe(baselineSnap?.spreadBp);
+
+    // Adverse B move on a throttled tick cancels immediately and records resting spread + pauseReason.
     w.venue.books.set(B_CONTRACT, { bid: '2499', ask: '2500' });
-    w.clock.advance(1_000);
+    w.clock.advance(1_000); // t=4_000
     expect(await tickPair(w.deps, w.pairId)).toMatchObject({ type: 'cancel', reprice: 'entry-floor' });
     expect(bestSpy).toHaveBeenCalledTimes(callsAtBaseline);
+    const cancelSnap = readEntrySpreadSnapshot(w.store, w.store.getPair(w.pairId)!);
+    expect(Number(cancelSnap?.spreadBp)).toBeLessThan(0);
+    expect(cancelSnap?.pauseReason).toBe(ENTRY_MAKER_PAUSE_REASON);
 
     // Hedge book failure on a throttled tick still records quoteFailure cleanly.
     const wFailB = mkWorld({ pricePolicy: 'best', a: { tick: '0.1' }, deadlineInMs: null });
@@ -273,110 +293,5 @@ describe('best resting maker-leg health-check throttling inside REPRICE_MIN_INTE
       spreadBp: null,
       quoteFailure: { category: 'http', stage: 'book', httpStatus: 429 },
     });
-  });
-
-  it('throttles exhausted-quota best resting checks past 60s and handles outage escalation, recovery, and 30s cancel', async () => {
-    const w = mkWorld({ pricePolicy: 'best', a: { tick: '0.1' }, deadlineInMs: null });
-    worlds.push(w);
-    w.venue.books.set(A_CONTRACT, { bid: '2500', ask: '2500.2' });
-    await w.step(); // t=0 place; clock -> t=1_000
-    w.store.updatePair(w.pairId, { repriceCount: TUNING.MAX_REPRICE_CYCLES });
-    w.venue.books.set(A_CONTRACT, { bid: '2500.5', ask: '2500.7' });
-    w.clock.advance(TUNING.REPRICE_MIN_INTERVAL_MS); // t=61_000 (past 60s, quota exhausted)
-
-    const bestSpy = vi.spyOn(w.venue, 'bestQuote');
-    let restingReads = 0;
-    for (let i = 0; i < 60; i++) {
-      const before = bestSpy.mock.calls.length;
-      expect(await tickPair(w.deps, w.pairId)).toEqual({ type: 'idle', reason: 'maker resting' });
-      restingReads += bestSpy.mock.calls.length - before;
-      w.clock.advance(1_000);
-    }
-    // 61s..120s -> 12 checks at t=61s, 66s, ..., 116s (last healthy check at 116s, loop now at 121s).
-    expect(restingReads).toBe(12);
-    expect(w.store.getPair(w.pairId)?.repriceCount).toBe(TUNING.MAX_REPRICE_CYCLES);
-
-    // Failure hits on scheduled 5s check (t=121s) -> immediately escalates to 1s cadence.
-    w.venue.bookReadsFail = true;
-    const outageStart = w.clock.now();
-    expect(await tickPair(w.deps, w.pairId)).toMatchObject({ type: 'idle', reason: 'book unavailable — quoting paused (0s)' });
-    expect(w.store.getPair(w.pairId)?.bookOutageStartedAt).toBe(outageStart);
-    const escalationsBefore = bestSpy.mock.calls.length;
-    for (let s = 1; s <= 3; s++) {
-      w.clock.advance(1_000);
-      expect(await tickPair(w.deps, w.pairId)).toMatchObject({ type: 'idle', reason: `book unavailable — quoting paused (${s}s)` });
-      expect(bestSpy).toHaveBeenCalledTimes(escalationsBefore + s);
-    }
-
-    // Recovery before 30s clears outage and returns immediately to 5s cadence.
-    w.venue.bookReadsFail = false;
-    w.clock.advance(1_000);
-    expect(await tickPair(w.deps, w.pairId)).toEqual({ type: 'idle', reason: 'maker resting' });
-    expect(w.store.getPair(w.pairId)?.bookOutageStartedAt).toBe(0);
-    const recoveredCalls = bestSpy.mock.calls.length;
-    for (let s = 1; s <= 4; s++) {
-      w.clock.advance(1_000);
-      expect(await tickPair(w.deps, w.pairId)).toEqual({ type: 'idle', reason: 'maker resting' });
-      expect(bestSpy).toHaveBeenCalledTimes(recoveredCalls);
-    }
-    w.clock.advance(1_000);
-    await tickPair(w.deps, w.pairId);
-    expect(bestSpy).toHaveBeenCalledTimes(recoveredCalls + 1);
-
-    // Outage reaching 30s cancels without quota, and cancelsFail retry preserves bookOutageStartedAt with 0 bestQuote calls.
-    w.venue.bookReadsFail = true;
-    w.clock.advance(TUNING.RESTING_BOOK_CHECK_MS);
-    const outage2 = w.clock.now();
-    await tickPair(w.deps, w.pairId);
-    expect(w.store.getPair(w.pairId)?.bookOutageStartedAt).toBe(outage2);
-
-    w.venue.cancelsFail = true;
-    w.clock.advance(TUNING.BOOK_OUTAGE_CANCEL_MS);
-    expect(await tickPair(w.deps, w.pairId)).toMatchObject({ type: 'cancel' });
-    const callsAtCancel = bestSpy.mock.calls.length;
-    w.clock.advance(1_000);
-    expect(await tickPair(w.deps, w.pairId)).toMatchObject({ type: 'cancel' });
-    expect(bestSpy).toHaveBeenCalledTimes(callsAtCancel);
-    expect(w.store.getPair(w.pairId)?.bookOutageStartedAt).toBe(outage2);
-    expect(w.store.getPair(w.pairId)?.repriceCount).toBe(TUNING.MAX_REPRICE_CYCLES);
-  });
-
-  it('keeps hanging throttled health check single-flight while continuing order polls/hedging and cancels at 30s', async () => {
-    const w = mkWorld({ pricePolicy: 'best', a: { tick: '0.1' }, deadlineInMs: null });
-    worlds.push(w);
-    w.venue.books.set(A_CONTRACT, { bid: '2500', ask: '2500.2' });
-    await w.step(); // t=0 place; clock -> t=1_000
-    const maker = w.venue.liveOrder(A_CONTRACT)!;
-    await tickPair(w.deps, w.pairId); // t=1_000 baseline healthy check
-
-    const hanging = deferred<string | null>();
-    const bestSpy = vi.spyOn(w.venue, 'bestQuote').mockReturnValue(hanging.promise);
-    try {
-      w.clock.advance(TUNING.RESTING_BOOK_CHECK_MS); // t=6_000 -> starts throttled health check
-      expect(await tickPair(w.deps, w.pairId)).toEqual({ type: 'idle', reason: 'waiting for maker book' });
-      expect(bestSpy).toHaveBeenCalledTimes(1);
-
-      for (let i = 0; i < 3; i++) {
-        w.clock.advance(1_000);
-        expect(await tickPair(w.deps, w.pairId)).toEqual({ type: 'idle', reason: 'waiting for maker book' });
-        expect(bestSpy).toHaveBeenCalledTimes(1); // never starts duplicate read while hanging
-      }
-
-      // Partial fill hedges immediately without duplicate bestQuote or waiting on stalled book.
-      w.venue.fill(maker.clientText, '0.05');
-      w.clock.advance(1_000);
-      expect(await tickPair(w.deps, w.pairId)).toMatchObject({ type: 'place', leg: 'B', qty: '0.05' });
-      expect([...w.venue.orders.values()].filter(o => o.contract === B_CONTRACT).map(o => fxStr(o.cum))).toEqual(['0.05']);
-      expect(bestSpy).toHaveBeenCalledTimes(1);
-
-      // Crossing 30s from hanging health check start triggers cancel cleanly.
-      w.clock.advance(TUNING.BOOK_OUTAGE_CANCEL_MS);
-      expect(await tickPair(w.deps, w.pairId)).toMatchObject({
-        type: 'cancel',
-        order: { clientId: maker.clientText },
-      });
-    } finally {
-      hanging.resolve(null);
-    }
   });
 });

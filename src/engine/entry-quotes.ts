@@ -26,7 +26,7 @@ export function forgetEntryQuotes(venue: VenuePort, pairId: string): void {
 export async function readEntryPrices(
   deps: EntryQuoteDeps, pair: PairRow, p: Projection,
   sizing: Pick<DecideCtx, 'refB' | 'maxClip'>, fetchRefA: boolean, fetchEntry: boolean,
-): Promise<Pick<DecideCtx, 'refA' | 'entryQuoteA'> & OpeningQuote & { entryQuoteQty: string }> {
+): Promise<Pick<DecideCtx, 'refA' | 'entryQuoteA'> & OpeningQuote & { entryQuoteQty: string; entryQuoteSkipped?: boolean }> {
   // Entry-depth IO must never delay an existing hedge or a risk-reducing cancel.
   const skipEntry = fetchEntry && decideBeforeMakerPrices(pair, p, deps.clock.now(), {
     touchA: null, bestA: null, bookOutageObservedAt: null, refA: '0', ...sizing,
@@ -45,7 +45,7 @@ export async function readEntryPrices(
   const entryQuoteA = read && pair.mode === 'CONVERTING' ? await quote('A') : null;
   if (!read) {
     forgetEntryQuotes(deps.venue, pair.id);
-    return { refA, entryQuoteQty, entryQuoteA, entryQuoteB: null };
+    return { refA, entryQuoteQty, entryQuoteA, entryQuoteB: null, entryQuoteSkipped: true };
   }
   const opening = pair.mode === 'OPENING';
   if (!opening) forgetOpeningQuote(deps.venue, pair.id);
@@ -74,5 +74,5 @@ export async function readEntryPrices(
       { wake: deps.wakeOnEntryQuote, isCurrent },
     )
     : await hedgeQuote();
-  return { refA, entryQuoteQty, entryQuoteA, ...hedge };
+  return { refA, entryQuoteQty, entryQuoteA, entryQuoteSkipped: false, ...hedge };
 }
