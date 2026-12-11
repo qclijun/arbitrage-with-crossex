@@ -1,3 +1,4 @@
+import { Agent as HttpsAgent, globalAgent } from 'node:https';
 import axios from 'axios';
 import nock from 'nock';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -6,6 +7,8 @@ import { HistoryQuotaWaitError } from '../../src/core/funding/history-collector'
 
 const now = Date.UTC(2026, 9, 30);
 const signal = () => new AbortController().signal;
+const crossExRulesUrl = 'https://api.gateio.ws/api/v4/crossex/rule/symbols';
+const gateHistoryUrl = 'https://api.gateio.ws/api/v4/futures/usdt/funding_rate';
 beforeEach(() => nock.disableNetConnect());
 afterEach(() => {
   nock.cleanAll();
@@ -15,21 +18,38 @@ afterEach(() => {
 });
 
 it('can read the CrossEx funding catalog directly while other public reads keep their proxy', async () => {
-  const rules = 'https://api.gateio.ws/api/v4/crossex/rule/symbols';
-  const history = 'https://api.gateio.ws/api/v4/futures/usdt/funding_rate';
   vi.stubEnv('PUBLIC_MARKET_DATA_DIRECT_HOSTS', 'api.gateio.ws');
   vi.stubEnv('PUBLIC_MARKET_DATA_PROXY', 'http://127.0.0.1:7898');
   const request = vi.spyOn(axios, 'request').mockResolvedValue({ data: [], status: 200, headers: {} });
   const read = createOfficialPublicReader({ crossExRulesDirect: true });
 
-  await read('GATE', rules, signal());
-  await read('GATE', history, signal());
-  await createOfficialPublicReader()('GATE', rules, signal());
+  await read('GATE', crossExRulesUrl, signal());
+  await read('GATE', gateHistoryUrl, signal());
+  await createOfficialPublicReader()('GATE', crossExRulesUrl, signal());
 
-  expect(request.mock.calls[0][0]).toMatchObject({ url: rules, proxy: false, timeout: 30_000 });
-  expect(request.mock.calls[0][0]).not.toHaveProperty('httpsAgent');
-  expect(request.mock.calls[1][0]).toMatchObject({ url: history, httpsAgent: expect.anything(), timeout: 10_000 });
-  expect(request.mock.calls[2][0]).toMatchObject({ url: rules, httpsAgent: expect.anything(), timeout: 30_000 });
+  expect(request.mock.calls[0][0]).toMatchObject({
+    url: crossExRulesUrl, proxy: false, timeout: 30_000, httpsAgent: expect.any(HttpsAgent),
+  });
+  expect(request.mock.calls[0][0].httpsAgent).not.toBe(globalAgent);
+  expect(request.mock.calls[1][0]).toMatchObject({ url: gateHistoryUrl, httpsAgent: expect.anything(), timeout: 10_000 });
+  expect(request.mock.calls[2][0]).toMatchObject({ url: crossExRulesUrl, httpsAgent: expect.anything(), timeout: 30_000 });
+});
+
+it.each([
+  ['the direct CrossEx catalog', crossExRulesUrl, gateHistoryUrl],
+  ['proxied Gate history', gateHistoryUrl, crossExRulesUrl],
+] as const)('keeps the other Gate route available when %s is rate-limited', async (_label, limited, available) => {
+  vi.stubEnv('GATE_PROXY', 'http://127.0.0.1:7898');
+  vi.stubEnv('PUBLIC_MARKET_DATA_DIRECT_HOSTS', '');
+  const request = vi.spyOn(axios, 'request')
+    .mockResolvedValueOnce({ data: {}, status: 429, headers: { 'retry-after': '120' } })
+    .mockResolvedValueOnce({ data: [], status: 200, headers: {} });
+  const read = createOfficialPublicReader({ now: () => now, crossExRulesDirect: true });
+
+  await expect(read('GATE', limited, signal())).rejects.toMatchObject({ message: 'official-rate-limit', retryAfterMs: 120_000 });
+  await expect(read('GATE', limited, signal())).rejects.toMatchObject({ message: 'public-read-cooldown', retryAfterMs: 120_000 });
+  await expect(read('GATE', available, signal())).resolves.toEqual([]);
+  expect(request).toHaveBeenCalledTimes(2);
 });
 
 it('parses seconds and HTTP-date Retry-After without interpreting missing headers as zero', () => {

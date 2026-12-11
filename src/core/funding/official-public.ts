@@ -1,4 +1,5 @@
 /** Shared public-only IO: bounded reads, per-instance quotas and server cooldowns. */
+import { Agent as HttpsAgent } from 'node:https';
 import axios from 'axios';
 import { backgroundBookRequestOptions } from '../estimate/books';
 import { HistoryQuotaWaitError, HistoryRateLimitError } from './history-collector';
@@ -44,12 +45,18 @@ export function createOfficialPublicReader(opts: {
   crossExRulesDirect?: boolean;
 } = {}): PublicRead {
   const now = opts.now ?? Date.now;
+  // Use a native agent explicitly so Node's global environment proxy cannot reroute this read.
+  const directRulesAgent = opts.crossExRulesDirect ? new HttpsAgent({ keepAlive: true }) : undefined;
   const states = new Map<string, { until: number; used: number; blockedUntil: number; minuteLimit?: number }>();
   return async (venue, url, signal, body, format) => {
+    const crossExRules = venue === 'GATE' && url === CROSSEX_FUNDING_RULES_URL;
+    const directCrossExRules = crossExRules && directRulesAgent !== undefined;
+    // A Gate rate limit on one route must not block requests on the other route.
+    const stateKey = directCrossExRules ? CROSSEX_FUNDING_RULES_URL : venue;
     const at = now();
     const [capacity, period] = QUOTAS[venue] ?? [10, 60_000];
-    let state = states.get(venue);
-    if (!state) states.set(venue, state = { until: at + period, used: 0, blockedUntil: 0 });
+    let state = states.get(stateKey);
+    if (!state) states.set(stateKey, state = { until: at + period, used: 0, blockedUntil: 0 });
     if (at >= state.until) { state.until = at + period; state.used = 0; }
     // Reserve worst-case response weight before starting concurrent HL requests.
     const weight = venue === 'HYPERLIQUID' ? 45 : 1;
@@ -57,9 +64,8 @@ export function createOfficialPublicReader(opts: {
     if (state.used + weight > capacity) throw new HistoryQuotaWaitError(state.until - at);
     const reservationPeriod = state.until;
     state.used += weight;
-    const crossExRules = venue === 'GATE' && url === CROSSEX_FUNDING_RULES_URL;
-    const route = crossExRules && opts.crossExRulesDirect
-      ? { proxy: false as const, maxRedirects: 0 }
+    const route = directCrossExRules
+      ? { proxy: false as const, httpsAgent: directRulesAgent, maxRedirects: 0 }
       : backgroundBookRequestOptions(url);
     const timeout = crossExRules ? CROSSEX_FUNDING_RULES_TIMEOUT_MS : 10_000;
     const response = await axios.request({ ...route, timeout, method: body ? 'POST' : 'GET',
