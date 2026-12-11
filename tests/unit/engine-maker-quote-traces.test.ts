@@ -125,8 +125,7 @@ describe('non-blocking maker best-quote observation traces and fast-poll loop', 
     }
   });
 
-  it('invalidates makerQuoteKey on repegBehindBp edits, wakes on repeg without a live maker, clears stale pre-placement outage, omits entrySpreadBp on touch+repeg pending, and consumes null hedge quotes', async () => {
-    // 1a. repegBehindBp edit invalidates makerQuoteKey and starts a fresh read that wakes cleanly.
+  it('invalidates makerQuoteKey on repegBehindBp edits and wakes on repeg without a live maker', async () => {
     const w1 = mkWorld({ pricePolicy: 'touch', limitPrice: '2499', deadlineInMs: null });
     worlds.push(w1);
     const wake = vi.fn();
@@ -145,7 +144,6 @@ describe('non-blocking maker best-quote observation traces and fast-poll loop', 
     expect(wake).toHaveBeenCalledTimes(1);
     expect(await tickPair(w1.deps, w1.pairId)).toMatchObject({ type: 'place', leg: 'A', price: '2500.2' });
 
-    // 1b. commands.repeg without a live maker on a best deal still wakes on completion.
     const wBestRepeg = mkWorld({ pricePolicy: 'best', deadlineInMs: null });
     worlds.push(wBestRepeg);
     const wakeBest = vi.fn();
@@ -158,8 +156,9 @@ describe('non-blocking maker best-quote observation traces and fast-poll loop', 
     await new Promise<void>(resolve => setImmediate(resolve));
     expect(wakeBest).toHaveBeenCalledTimes(1);
     expect(await tickPair(wBestRepeg.deps, wBestRepeg.pairId)).toMatchObject({ type: 'place', leg: 'A', price: '2500.3' });
+  });
 
-    // 2. Stale pre-placement bookOutageStartedAt clears to 0 even on a <30s pending tick.
+  it('clears stale pre-placement bookOutageStartedAt during <30s pending ticks', async () => {
     const w2 = mkWorld({ pricePolicy: 'best', deadlineInMs: null });
     worlds.push(w2);
     await w2.step();
@@ -169,8 +168,9 @@ describe('non-blocking maker best-quote observation traces and fast-poll loop', 
     expect(await tickPair(w2.deps, w2.pairId)).toMatchObject({ type: 'idle', reason: 'waiting for maker book' });
     expect(w2.store.getPair(w2.pairId)?.bookOutageStartedAt).toBe(0);
     dStale.resolve(null);
+  });
 
-    // 3. Failed null hedge quote is consumed while waiting for maker book; touch+repeg omits entrySpreadBp while pending.
+  it('consumes failed null hedge quotes while waiting for maker book and omits entrySpreadBp on pending touch+repeg ticks (non-resting and resting)', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'touch-repeg-obs-'));
     tempDirs.push(dir);
     const observation = new EngineObservation(dir, () => {});
@@ -179,7 +179,10 @@ describe('non-blocking maker best-quote observation traces and fast-poll loop', 
     w3.deps.observation = observation;
     w3.store.updatePair(w3.pairId, { repegBehindBp: 5, entryFloorBp: '0' });
     const dTouchMaker = deferred<string | null>();
-    vi.spyOn(w3.venue, 'bestQuote').mockReturnValueOnce(dTouchMaker.promise);
+    const dRestingMaker = deferred<string | null>();
+    vi.spyOn(w3.venue, 'bestQuote')
+      .mockReturnValueOnce(dTouchMaker.promise)
+      .mockReturnValueOnce(dRestingMaker.promise);
     const takerSpy = vi.spyOn(w3.venue, 'takerQuote').mockResolvedValueOnce(null).mockResolvedValue('2501');
     try {
       expect(await tickPair(w3.deps, w3.pairId)).toMatchObject({ type: 'idle', reason: 'waiting for maker book' });
@@ -188,13 +191,20 @@ describe('non-blocking maker best-quote observation traces and fast-poll loop', 
       expect(await tickPair(w3.deps, w3.pairId)).toMatchObject({ type: 'place', leg: 'A', price: '2499.9' });
       expect(takerSpy).toHaveBeenCalledTimes(2);
 
+      // Resting maker waiting on bestQuote with entryQuoteB ready emits restingSpreadBp/entryQuoteB, never entrySpreadBp.
+      w3.clock.advance(1_000);
+      expect(await tickPair(w3.deps, w3.pairId)).toMatchObject({ type: 'idle', reason: 'waiting for maker book' });
+
       await observation.flush();
       const decisions = readObservationRows(dir).filter(r => r.stage === 'decision');
       expect(decisions[0]).toMatchObject({ tick: 1, action: 'idle', reasonCode: 'maker-book-pending' });
       expect(decisions[0]).not.toHaveProperty('entrySpreadBp');
       expect(decisions[0]).not.toHaveProperty('entryQuoteB');
+      expect(decisions[2]).toMatchObject({ tick: 3, action: 'idle', reasonCode: 'maker-book-pending', entryQuoteB: '2501', restingSpreadBp: expect.any(String) });
+      expect(decisions[2]).not.toHaveProperty('entrySpreadBp');
     } finally {
       dTouchMaker.resolve(null);
+      dRestingMaker.resolve(null);
       await observation.close();
     }
   });

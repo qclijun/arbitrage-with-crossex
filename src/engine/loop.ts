@@ -882,7 +882,7 @@ async function tickPairCore(deps: LoopDeps, pairId: string): Promise<Action> {
       : fetchBest && (!ctx.makerQuotePending || ctx.bookOutageObservedAt !== null) && ctx.bestA === null ? 'maker-price-unavailable' : 'decide',
     entryQuoteB: emitEntryFields ? ctx.entryQuoteB ?? undefined : undefined,
     entryQuoteAgeMs: emitEntryFields ? entryQuoteAgeMs : undefined,
-    entrySpreadBp: emitEntryFields ? entrySpread ?? undefined : undefined,
+    entrySpreadBp: !deferredOnMakerBook ? entrySpread ?? undefined : undefined,
     restingSpreadBp: entrySpreadBp(pair.a.side, resting, ctx.entryQuoteB) ?? undefined });
   // ---- ACT (≤ 1 wire mutation) ----
   try {

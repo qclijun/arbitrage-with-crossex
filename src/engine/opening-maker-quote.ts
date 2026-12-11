@@ -23,7 +23,7 @@ export function needsBestMakerQuote(pair: Pick<PairRow, 'pricePolicy' | 'repegBe
   return pair.pricePolicy === 'best' || (pair.pricePolicy === 'touch' && pair.repegBehindBp !== null);
 }
 
-export function makerQuoteKey(pair: PairRow, makerOrder: OrderRow | null): string {
+function makerQuoteKey(pair: PairRow, makerOrder: OrderRow | null): string {
   return [
     pair.pricePolicy,
     String(pair.repegBehindBp ?? ''),
