@@ -1,4 +1,5 @@
 import type { Store } from './db';
+import { canBestAutoReprice, canTouchAutoRepeg, needsBestMakerQuote } from './decide';
 import { observeCall, type ObservationContext } from './observation';
 import { createOpeningQuotePoll } from './opening-quote-poll';
 import { TUNING, type Clock, type OrderRow, type PairRow, type Projection, type VenuePort } from './types';
@@ -13,14 +14,32 @@ interface MakerQuoteDeps {
   clock: Clock;
   evidence?: ObservationContext;
   wakeOnMakerQuote?: (pairId: string) => void;
+  restingBookCheckMs?: number;
+}
+
+interface HealthyRestingCheck {
+  key: string;
+  checkedAt: number;
 }
 
 const makerPoll = createOpeningQuotePoll<string | null>();
+const healthyChecks = new WeakMap<VenuePort, Map<string, HealthyRestingCheck>>();
 
-export const forgetOpeningMakerQuote = makerPoll.forget;
+export function forgetOpeningMakerQuote(venue: VenuePort, pairId: string): void {
+  makerPoll.forget(venue, pairId);
+  healthyChecks.get(venue)?.delete(pairId);
+}
 
-export function needsBestMakerQuote(pair: Pick<PairRow, 'pricePolicy' | 'repegBehindBp'>): boolean {
-  return pair.pricePolicy === 'best' || (pair.pricePolicy === 'touch' && pair.repegBehindBp !== null);
+export { needsBestMakerQuote };
+
+function isActiveMakerBookOutage(
+  pair: Pick<PairRow, 'pricePolicy' | 'bookOutageStartedAt' | 'lastMakerPlacementAt'>,
+): boolean {
+  return (
+    pair.pricePolicy === 'best' &&
+    pair.bookOutageStartedAt > 0 &&
+    pair.bookOutageStartedAt >= pair.lastMakerPlacementAt
+  );
 }
 
 function makerQuoteKey(pair: PairRow, makerOrder: OrderRow | null): string {
@@ -35,12 +54,37 @@ function makerQuoteKey(pair: PairRow, makerOrder: OrderRow | null): string {
   ].join('\0');
 }
 
-/** Non-blocking maker best-quote poll during OPENING (`best`, or `touch` with re-peg enabled). */
+/** Non-blocking maker best-quote poll during OPENING (`best`, or `touch` with re-peg enabled).
+ * Returns null when a resting maker is in a non-repriceable window and no book read is needed. */
 export async function readOpeningMakerQuote(
   deps: MakerQuoteDeps,
   pair: PairRow,
   proj: Projection,
-): Promise<OpeningMakerQuote> {
+): Promise<OpeningMakerQuote | null> {
+  const m = proj.makerOrder;
+  const resting = m !== null && m.state === 'OPEN';
+  const now = deps.clock.now();
+  const key = makerQuoteKey(pair, m);
+  if (!resting) {
+    healthyChecks.get(deps.venue)?.delete(pair.id);
+  } else if (m.cancelRequested) {
+    forgetOpeningMakerQuote(deps.venue, pair.id);
+    return null;
+  } else if (pair.pricePolicy === 'touch') {
+    if (!canTouchAutoRepeg(pair, m, now)) {
+      forgetOpeningMakerQuote(deps.venue, pair.id);
+      return null;
+    }
+  } else if (isActiveMakerBookOutage(pair) || canBestAutoReprice(pair, now)) {
+    healthyChecks.get(deps.venue)?.delete(pair.id);
+  } else {
+    const intervalMs = deps.restingBookCheckMs ?? TUNING.RESTING_BOOK_CHECK_MS;
+    const last = healthyChecks.get(deps.venue)?.get(pair.id);
+    if (last && last.key === key && now >= last.checkedAt && now - last.checkedAt < intervalMs) {
+      return null;
+    }
+    healthyChecks.get(deps.venue)?.delete(pair.id);
+  }
   const isCurrent = (): boolean => {
     try {
       const current = deps.store.getPair(pair.id);
@@ -56,7 +100,7 @@ export async function readOpeningMakerQuote(
     deps.venue,
     deps.clock,
     pair.id,
-    makerQuoteKey(pair, proj.makerOrder),
+    key,
     () => observeCall(
       deps.evidence,
       'bestQuote',
@@ -68,7 +112,22 @@ export async function readOpeningMakerQuote(
   if (result.pending) {
     return { bestA: null, makerQuotePending: true, makerQuoteStartedAt: result.startedAt };
   }
-  return { bestA: result.value, makerQuoteStartedAt: result.startedAt, consumeMakerQuote: result.consume };
+  return {
+    bestA: result.value,
+    makerQuoteStartedAt: result.startedAt,
+    consumeMakerQuote: () => {
+      result.consume();
+      if (pair.pricePolicy === 'best') {
+        if (!resting || result.value === null) {
+          healthyChecks.get(deps.venue)?.delete(pair.id);
+        } else {
+          let pairChecks = healthyChecks.get(deps.venue);
+          if (!pairChecks) healthyChecks.set(deps.venue, pairChecks = new Map());
+          pairChecks.set(pair.id, { key, checkedAt: result.receiptAt });
+        }
+      }
+    },
+  };
 }
 
 /** Grade `'best'` book-outage duration from request start time across non-blocking reads. */
@@ -85,10 +144,7 @@ export function gradeMakerBookOutage(
   if (pair.pricePolicy !== 'best') {
     return { nextOutageStart: 0, outageObservedAt: null };
   }
-  const carriedStart =
-    pair.bookOutageStartedAt > 0 && pair.bookOutageStartedAt >= pair.lastMakerPlacementAt
-      ? pair.bookOutageStartedAt
-      : 0;
+  const carriedStart = isActiveMakerBookOutage(pair) ? pair.bookOutageStartedAt : 0;
   if (!makerQuote.makerQuotePending && makerQuote.bestA !== null) {
     return { nextOutageStart: 0, outageObservedAt: null };
   }

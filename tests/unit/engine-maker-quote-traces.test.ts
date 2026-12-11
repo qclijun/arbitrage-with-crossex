@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fxStr } from '../../src/engine/fx';
 import { commands, startLoop, tickPair } from '../../src/engine/loop';
 import { EngineObservation } from '../../src/engine/observation';
+import { TUNING } from '../../src/engine/types';
 import { A_CONTRACT, B_CONTRACT, mkWorld, type World } from './engine-sim';
 
 function deferred<T>() {
@@ -192,7 +193,7 @@ describe('non-blocking maker best-quote observation traces and fast-poll loop', 
       expect(takerSpy).toHaveBeenCalledTimes(2);
 
       // Resting maker waiting on bestQuote with entryQuoteB ready emits restingSpreadBp/entryQuoteB, never entrySpreadBp.
-      w3.clock.advance(1_000);
+      w3.clock.advance(TUNING.REPEG_MIN_GAP_MS);
       expect(await tickPair(w3.deps, w3.pairId)).toMatchObject({ type: 'idle', reason: 'waiting for maker book' });
 
       await observation.flush();

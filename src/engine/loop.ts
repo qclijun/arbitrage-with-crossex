@@ -795,11 +795,11 @@ async function tickPairCore(deps: LoopDeps, pairId: string): Promise<Action> {
     pair.pricePolicy === 'touch' &&
     pair.repegBehindBp === null &&
     proj.makerOrder?.state !== 'OPEN';
-  // A 'best' deal needs the live same-side best on EVERY OPENING tick — not only
-  // when it is about to place, but also to MEASURE the resting quote's lag
-  // against the current book (the auto-reprice trigger). One extra cached book
-  // read per tick while opening is the price of following a moving market.
-  // A 'touch' deal with a re-peg distance reads the same best to judge how far behind it rests.
+  // A 'best' deal monitors the live same-side best to place and reprice; while a
+  // maker rests inside a non-repriceable window (under 60 s or quota exhausted),
+  // readOpeningMakerQuote throttles healthy book checks to RESTING_BOOK_CHECK_MS.
+  // A 'touch' deal with a re-peg distance reads the same best only when re-peg
+  // is eligible or no maker rests.
   const needBest =
     !frozen && !openingComplete && pair.mode === 'OPENING' && needsBestMakerQuote(pair);
   // A reference price is needed ONLY for a min-notional sizing check (taker legs
@@ -830,7 +830,9 @@ async function tickPairCore(deps: LoopDeps, pairId: string): Promise<Action> {
 
   if (!needBest) forgetOpeningMakerQuote(deps.venue, pair.id);
   const touchA = fetchTouch ? await observeCall(deps.evidence, 'touch', { leg: 'A', contract: pair.a.contract }, () => deps.venue.touch(pair.a.contract, pair.a.side, pair.a.tick, deps.evidence)) : null;
-  const makerQuote = fetchBest ? await readOpeningMakerQuote(deps, pair, proj) : null;
+  const makerQuote = fetchBest
+    ? await readOpeningMakerQuote({ ...deps, restingBookCheckMs: tuning(deps).RESTING_BOOK_CHECK_MS }, pair, proj)
+    : null;
   const refB = needRefB ? (knownRefB === undefined ? await readRefB() : knownRefB) : '0';
   const { entryQuoteQty, entryQuoteAgeMs, markEntryQuoteUsed, consumeEntryQuote, ...entryPrices } = await readEntryPrices(deps, pair, proj, {
     refB,
@@ -841,7 +843,7 @@ async function tickPairCore(deps: LoopDeps, pairId: string): Promise<Action> {
   if (changedAfterPrices) return changedAfterPrices;
   const now = deps.clock.now();
   const ordersHealthy = !orders.some((o) => o.readFailStreak > 0);
-  const { nextOutageStart, outageObservedAt } = gradeMakerBookOutage(pair, makerQuote, now, ordersHealthy, optimized);
+  const { nextOutageStart, outageObservedAt } = gradeMakerBookOutage(pair, makerQuote, now, ordersHealthy, optimized || fetchBest);
   const ctx: DecideCtx = {
     ...entryPrices,
     touchA,
@@ -875,7 +877,11 @@ async function tickPairCore(deps: LoopDeps, pairId: string): Promise<Action> {
   if (!deferredOnHedgeBook || makerQuote?.bestA === null) makerQuote?.consumeMakerQuote?.();
   if (!deferredOnMakerBook || entryPrices.entryQuoteB === null) consumeEntryQuote?.();
   if (!deferredOnMakerBook) markEntryQuoteUsed?.();
-  const entrySpread = recordEntrySpreadSnapshot(deps.store, pairForDecide, ctx, entryQuoteQty, now, action);
+  const throttledBestQuote = fetchBest && makerQuote === null && pair.pricePolicy === 'best';
+  const entrySpread =
+    throttledBestQuote && ctx.entryQuoteB !== null && action.type === 'idle'
+      ? null
+      : recordEntrySpreadSnapshot(deps.store, pairForDecide, ctx, entryQuoteQty, now, action);
   // decide()'s second floor comparison: the resting Maker's own price, which is the one that fills.
   const resting = pair.mode === 'OPENING' && proj.makerOrder?.state === 'OPEN' ? proj.makerOrder.price : null;
   const emitEntryFields = !deferredOnMakerBook || resting !== null;
@@ -883,7 +889,7 @@ async function tickPairCore(deps: LoopDeps, pairId: string): Promise<Action> {
   recordObservation(deps.evidence, 'decision', { action: action.type, reason: 'reason' in action ? action.reason : action.type,
     operation: proj.anyPending ? 'pending' : proj.anyQuarantined ? 'quarantine' : needRefB && ctx.refB === null
       ? 'hedge-price-unavailable' : boundB !== null ? 'hedge-min-notional-lower-bound'
-      : fetchBest && (!ctx.makerQuotePending || ctx.bookOutageObservedAt !== null) && ctx.bestA === null ? 'maker-price-unavailable' : 'decide',
+      : makerQuote !== null && (!ctx.makerQuotePending || ctx.bookOutageObservedAt !== null) && ctx.bestA === null ? 'maker-price-unavailable' : 'decide',
     entryQuoteB: emitEntryFields ? ctx.entryQuoteB ?? undefined : undefined,
     entryQuoteAgeMs: emitEntryFields ? entryQuoteAgeMs : undefined,
     entrySpreadBp: !deferredOnMakerBook ? entrySpread ?? undefined : undefined,

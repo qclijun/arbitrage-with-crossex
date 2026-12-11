@@ -185,13 +185,41 @@ export function clipBandPrice(ref: string, leg: LegSpec, bandBp: number): string
   return fxStr(raw);
 }
 
+export function needsBestMakerQuote(pair: Pick<PairRow, 'pricePolicy' | 'repegBehindBp'>): boolean {
+  return pair.pricePolicy === 'best' || (pair.pricePolicy === 'touch' && pair.repegBehindBp !== null);
+}
+
+export function canBestAutoReprice(
+  pair: Pick<PairRow, 'pricePolicy' | 'lastMakerPlacementAt' | 'repriceCount'>,
+  now: number,
+): boolean {
+  return (
+    pair.pricePolicy === 'best' &&
+    now - pair.lastMakerPlacementAt >= TUNING.REPRICE_MIN_INTERVAL_MS &&
+    pair.repriceCount < TUNING.MAX_REPRICE_CYCLES
+  );
+}
+
+export function canTouchAutoRepeg(
+  pair: Pick<PairRow, 'pricePolicy' | 'repegBehindBp' | 'repegNotBefore'>,
+  maker: Pick<OrderRow, 'createdAt' | 'cancelRequested'>,
+  now: number,
+): boolean {
+  return (
+    pair.pricePolicy === 'touch' &&
+    pair.repegBehindBp !== null &&
+    !maker.cancelRequested &&
+    now >= pair.repegNotBefore &&
+    now - maker.createdAt >= TUNING.REPEG_MIN_GAP_MS
+  );
+}
+
 function isRepegDue(pair: PairRow, m: OrderRow, now: number, best: string | null): boolean {
-  if (pair.pricePolicy !== 'touch' || pair.repegBehindBp === null) return false;
-  if (now < pair.repegNotBefore || now - m.createdAt < TUNING.REPEG_MIN_GAP_MS) return false;
+  if (!canTouchAutoRepeg(pair, m, now)) return false;
   if (!best || m.price === null) return false;
   const bestFx = fx(best);
   const behind = pair.a.side === 'BUY' ? bestFx - fx(m.price) : fx(m.price) - bestFx;
-  return behind > FX_ZERO && behind * 10_000n >= BigInt(Math.round(pair.repegBehindBp)) * bestFx;
+  return behind > FX_ZERO && behind * 10_000n >= BigInt(Math.round(pair.repegBehindBp!)) * bestFx;
 }
 
 function refusalCategory(order: OrderRow): string | null {
@@ -519,7 +547,9 @@ function decideCore(pair: PairRow, p: Projection, now: number, ctx: DecideCtx, d
         if (m && m.state === 'OPEN') return { type: 'cancel', order: m };
         return { type: 'idle', reason: 'acquisition paused: hedge failed, waiting out its backoff' };
       }
-      if (pair.entryFloorBp != null && m?.state === 'OPEN' && m.cancelRequested) return { type: 'cancel', order: m };
+      if ((pair.entryFloorBp != null || needsBestMakerQuote(pair)) && m?.state === 'OPEN' && m.cancelRequested) {
+        return { type: 'cancel', order: m };
+      }
       if (isOpeningTargetSettled(pair, p)) {
         return finishIfSettled(pair, p, 'target reached', hedgeSized);
       }
@@ -554,8 +584,7 @@ function decideCore(pair: PairRow, p: Projection, now: number, ctx: DecideCtx, d
         // a reprice cycle behaves identically to one beginning between cycles.
         // A cancel ALREADY initiated (an in-flight reprice cycle whose outcome is
         // unknown, or a crash between commit and wire) is confirmed idempotently
-        // without consuming a second quota unit.
-        if (pair.pricePolicy === 'best' && m.cancelRequested) return { type: 'cancel', order: m };
+        // above without waiting on book quotes or consuming a second quota unit.
         const outageAt = ctx.bookOutageObservedAt;
         if (pair.pricePolicy === 'best' && ctx.bestA === null && outageAt !== null) {
           const startedAt = pair.bookOutageStartedAt > 0 ? pair.bookOutageStartedAt : outageAt;
@@ -583,11 +612,7 @@ function decideCore(pair: PairRow, p: Projection, now: number, ctx: DecideCtx, d
         if (pair.pricePolicy === 'best') {
           if (m.price !== null && ctx.bestA !== null && !entryBlocked) {
             const lag = lagTicks(m.price, ctx.bestA, pair.a);
-            if (
-              lag >= TUNING.REPRICE_LAG_TICKS &&
-              now - pair.lastMakerPlacementAt >= TUNING.REPRICE_MIN_INTERVAL_MS &&
-              pair.repriceCount < TUNING.MAX_REPRICE_CYCLES
-            ) {
+            if (lag >= TUNING.REPRICE_LAG_TICKS && canBestAutoReprice(pair, now)) {
               return { type: 'cancel', order: m, reprice: 'best-quote' };
             }
           }

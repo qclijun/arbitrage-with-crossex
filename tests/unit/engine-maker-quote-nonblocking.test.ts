@@ -108,6 +108,7 @@ describe('non-blocking maker best-quote loop polling', () => {
     const stall = deferred<string | null>();
     try {
       await w.step();
+      if (pricePolicy === 'touch') w.clock.advance(TUNING.REPEG_MIN_GAP_MS);
       const maker = w.venue.liveOrder(A_CONTRACT)!;
       const best = vi.spyOn(w.venue, 'bestQuote').mockReturnValue(stall.promise);
       const t1 = tickPair(w.deps, w.pairId);

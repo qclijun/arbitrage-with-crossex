@@ -400,6 +400,11 @@ export interface Tuning {
    * position in the book, so this is the same order of magnitude as the number
    * of reprices we tolerate — not the old "5 = the price is wrong" fault cap. */
   MAX_POST_ONLY_REJECTS: number;
+  /** Bounded slower health-check cadence for resting `'best'` makers when
+   * auto-reprice cannot fire (inside `REPRICE_MIN_INTERVAL_MS` or after
+   * `MAX_REPRICE_CYCLES` is exhausted), keeping outage detection well within
+   * `BOOK_OUTAGE_CANCEL_MS`. */
+  RESTING_BOOK_CHECK_MS: number;
   /** How long a `'best'` deal's book may stay unavailable before the resting
    * maker is CANCELLED. Under it the maker is preserved (it can still fill and
    * the loop keeps observing/hedging); over it the pause becomes a cancel —
@@ -427,5 +432,6 @@ export const TUNING: Tuning = {
   MAX_REPRICE_CYCLES: 20,
   MAX_ENTRY_FLOOR_REPRICE_CYCLES: 20,
   MAX_POST_ONLY_REJECTS: 20,
+  RESTING_BOOK_CHECK_MS: 5_000,
   BOOK_OUTAGE_CANCEL_MS: 30_000,
 };
