@@ -41,10 +41,12 @@ monotonic durations. `startedMonoMs` joins the entry and receipt of one operatio
 | `order-linked` | An accepted SDK create disclosed an order identifier |
 | `tick-start`, `tick-end` | Tick boundaries; unsuccessful ticks end with `unknown` |
 
-An OPENING tick may return with `hedge-book-pending` while its depth request is
-in flight. The request's `send-entry` and `receipt` share the initiating tick
-ID, and the receipt can follow that tick's `tick-end`. The decision fields
-appear on the tick that consumes the quote.
+An OPENING tick may return with `maker-book-pending` while its maker best-quote
+request (`best` or `touch` with re-peg) is in flight, or `hedge-book-pending`
+while its hedge entry-depth request is in flight; both requests can remain in
+flight concurrently. Each request's `send-entry` and `receipt` share the
+initiating tick ID, and the receipt can follow that tick's `tick-end`. The
+decision fields appear on the tick that consumes the quote.
 
 An outer `create` receipt includes the adapter's follow-up query. Its inner
 `sdk-create` and `sdk-confirm` spans separate venue acceptance from confirmation.

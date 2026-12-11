@@ -510,6 +510,9 @@ function decideCore(pair: PairRow, p: Projection, now: number, ctx: DecideCtx, d
         return { type: 'idle', reason: 'acquisition paused: hedge failed, waiting out its backoff' };
       }
       if (pair.entryFloorBp != null && m?.state === 'OPEN' && m.cancelRequested) return { type: 'cancel', order: m };
+      if (m?.state !== 'OPEN' && fx(p.residualA) <= FX_ZERO && (pair.b === null || fx(p.unhedged) === FX_ZERO)) {
+        return finishIfSettled(pair, p, 'target reached', hedgeSized);
+      }
       if (deferMaker) return null;
       const makerPrice = makerIntentPrice(pair, ctx, now);
       const entryBlocked = pair.entryFloorBp != null && pair.b && fx(openingQuoteQty(pair, p)) > FX_ZERO &&
@@ -558,6 +561,8 @@ function decideCore(pair: PairRow, p: Projection, now: number, ctx: DecideCtx, d
             reason: `book unavailable — quoting paused (${Math.floor(outageMs / 1000)}s)`,
           };
         }
+        if (pair.pricePolicy === 'best' && m.cancelRequested) return { type: 'cancel', order: m };
+        if (ctx.makerQuotePending) return { type: 'idle', reason: 'waiting for maker book' };
         if (ctx.entryQuotePending) return { type: 'idle', reason: 'waiting for hedge book' };
         // 'best' auto-reprice: a resting quote that has fallen at least
         // REPRICE_LAG_TICKS behind the CURRENT same-side best is canceled and
@@ -570,15 +575,6 @@ function decideCore(pair: PairRow, p: Projection, now: number, ctx: DecideCtx, d
         // flagged `reprice` so the loop consumes exactly one quota unit at the
         // cancel-initiation boundary.
         if (pair.pricePolicy === 'best') {
-          if (m.cancelRequested) {
-            // Mid-cycle: the cancel was already initiated (its quota unit
-            // consumed in performCancel) but the order is still live — an unknown
-            // cancel outcome, or a crash between the quota commit and the wire
-            // call. Re-send the cancel idempotently WITHOUT a second unit; a
-            // fresh cycle begins only once this order goes terminal and the
-            // remainder is re-placed.
-            return { type: 'cancel', order: m };
-          }
           if (m.price !== null && ctx.bestA !== null && !entryBlocked) {
             const lag = lagTicks(m.price, ctx.bestA, pair.a);
             if (
@@ -601,16 +597,15 @@ function decideCore(pair: PairRow, p: Projection, now: number, ctx: DecideCtx, d
       // book with a stale intent price. A 'best' deal must never be auto-quoted
       // from a retained 'fixed' price either (spec: auto-reprice never overrides
       // a user's explicit fixed price — that is handled by pricePolicy).
+      const rawResidual = fx(p.residualA);
+      if (rawResidual <= FX_ZERO) {
+        return finishIfSettled(pair, p, 'target reached', hedgeSized);
+      }
       const price = makerPrice;
       // Maker is a LIMIT order: its min-notional is checked at the placement price.
-      const residual = price !== null ? sizeFor(fx(p.residualA), pair.a, price) : null;
+      const residual = price !== null ? sizeFor(rawResidual, pair.a, price) : null;
       if (residual !== null && residual <= FX_ZERO) {
-        const rawResidual = fx(p.residualA);
-        const reason =
-          rawResidual > FX_ZERO
-            ? `target reached (unacquired sub-minimum residual ${p.residualA} on the maker leg)`
-            : 'target reached';
-        return finishIfSettled(pair, p, reason, hedgeSized);
+        return finishIfSettled(pair, p, `target reached (unacquired sub-minimum residual ${p.residualA} on the maker leg)`, hedgeSized);
       }
       // 'best' post-only budget: quoting AT the same-side best puts the order at
       // the most easily-crossed position in the book, so a would-cross reject is
@@ -660,6 +655,7 @@ function decideCore(pair: PairRow, p: Projection, now: number, ctx: DecideCtx, d
         const why = `the entry spread fell below the ${pair.entryFloorBp} bp floor ${TUNING.MAX_ENTRY_FLOOR_REPRICE_CYCLES} times, canceling the maker each time — lower the floor and open again`;
         return { type: 'setMode', mode: 'STOPPING', reason: why, haltReason: why };
       }
+      if (ctx.makerQuotePending) return { type: 'idle', reason: 'waiting for maker book' };
       if (ctx.entryQuotePending) return { type: 'idle', reason: 'waiting for hedge book' };
       if (entryBlocked) return { type: 'idle', reason: ENTRY_MAKER_PAUSE_REASON };
       if (pair.entryFloorBp != null && pair.b && m?.cancelRequested && now - pair.lastMakerPlacementAt < TUNING.ENTRY_FLOOR_RECOVERY_MS) {

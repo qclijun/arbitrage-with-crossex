@@ -213,11 +213,21 @@ describe('background entry quote', () => {
     const depth = stall();
     let finishLaterBook!: (quote: string | null) => void;
     const laterBook = new Promise<string | null>(resolve => { finishLaterBook = resolve; });
-    const best = vi.spyOn(w.venue, 'bestQuote').mockReturnValueOnce(laterBook).mockResolvedValue(null);
+    const origTouch = w.venue.touch.bind(w.venue);
+    let laterTouchCalls = 0;
+    const touch = vi.spyOn(w.venue, 'touch').mockImplementation((contract, side, tick) => {
+      if (contract === 'GATE_FUTURE_BTC_USDT') {
+        laterTouchCalls++;
+        return laterTouchCalls === 1 ? laterBook : Promise.resolve(null);
+      }
+      return origTouch(contract, side, tick);
+    });
     if (laterWork > 0) {
       const pair = w.store.getPair(w.pairId)!;
       w.store.createPair({
-        ...pair, id: 'later', createdAt: pair.createdAt + 1, pricePolicy: 'best', limitPrice: null, entryFloorBp: null,
+        ...pair, id: 'later', createdAt: pair.createdAt + 1,
+        a: { ...pair.a, contract: 'GATE_FUTURE_BTC_USDT' },
+        pricePolicy: 'touch', limitPrice: null, entryFloorBp: null,
       });
     }
     try {
@@ -225,7 +235,7 @@ describe('background entry quote', () => {
       await vi.advanceTimersByTimeAsync(50);
       expect(depth).toHaveBeenCalledTimes(1);
       expect(w.venue.liveOrder(A_CONTRACT)).toBeUndefined();
-      expect(best).toHaveBeenCalledTimes(laterWork > 0 ? 1 : 0);
+      expect(laterTouchCalls).toBe(laterWork > 0 ? 1 : 0);
       depth.mockImplementation(() => new Promise(resolve => setTimeout(() => resolve('2501'), 50)));
       release('2501');
       if (laterWork > 0) {
@@ -237,7 +247,8 @@ describe('background entry quote', () => {
       await new Promise<void>(resolve => setImmediate(resolve));
       expect(w.venue.liveOrder(A_CONTRACT)).toBeDefined();
       expect(depth).toHaveBeenCalledTimes(laterWork >= 1_000 ? 2 : 1);
-      expect(best).toHaveBeenCalledTimes(laterWork > 0 ? 1 : 0);
+      expect(laterTouchCalls).toBe(laterWork > 0 ? 1 : 0);
+      touch.mockRestore();
     } finally {
       abort.abort();
       finishLaterBook(null);

@@ -1,6 +1,7 @@
 import { entrySpreadBp, openingQuoteQty } from './entry-spread';
 import { recordEntrySpreadSnapshot } from './entry-spread-observation';
 import { forgetEntryQuotes, readEntryPrices } from './entry-quotes';
+import { forgetOpeningMakerQuote, gradeMakerBookOutage, readOpeningMakerQuote } from './opening-maker-quote';
 /**
  * the reconcile loop: OBSERVE (resolve in-doubt orders, re-read open ones) →
  * PROJECT (pure folds) → DECIDE (pure) → ACT (at most ONE wire mutation).
@@ -42,6 +43,8 @@ export interface LoopDeps {
   backgroundEntryQuote?: boolean;
   /** Request a pass after an OPENING tick has deferred on a depth read. */
   wakeOnEntryQuote?: (pairId: string) => void;
+  /** Request a pass after an OPENING tick has deferred on a maker best-quote read. */
+  wakeOnMakerQuote?: (pairId: string) => void;
   /** engine-config.json makerFastPoll (maker-fast-poll.ts; config default true); off when unset, e.g. in tests. */
   makerFastPoll?: boolean;
   /** Idle gap while a maker is OPEN (engine-config.json makerFastPollMs); FAST_TICK_MS when unset. */
@@ -457,6 +460,7 @@ async function performPlace(
   const now = deps.clock.now();
   const leg = a.leg === 'A' ? pair.a : pair.b;
   if (!leg) return; // defensive: decide never places on B for a single-leg deal
+  if (a.leg === 'A' && a.kind === 'maker') forgetOpeningMakerQuote(deps.venue, pair.id);
   const o = deps.store.insertPendingOrder({
     pairId: pair.id,
     leg: a.leg,
@@ -550,6 +554,7 @@ async function performPlace(
 }
 
 async function performCancel(deps: LoopDeps, pair: PairRow, o: OrderRow, reprice?: RepriceBudget): Promise<void> {
+  if (o.leg === 'A' && o.kind === 'maker') forgetOpeningMakerQuote(deps.venue, pair.id);
   const ref = { venueOrderId: o.venueOrderId ?? undefined, clientText: o.clientId };
   let request: ReturnType<VenuePort['cancel']>;
   if (reprice && !o.cancelRequested) {
@@ -694,6 +699,7 @@ function changedPriceIntent(deps: LoopDeps, pair: PairRow): Action | null {
       intent.repegBehindBp === pair.repegBehindBp && intent.repegNotBefore === pair.repegNotBefore &&
       intent.hedgeNotBefore === pair.hedgeNotBefore) return null;
   if (intent.mode !== pair.mode) forgetEntryQuotes(deps.venue, pair.id);
+  forgetOpeningMakerQuote(deps.venue, pair.id);
   recordObservation(deps.evidence, 'intent-changed', { mode: intent.mode, policy: intent.pricePolicy, price: intent.limitPrice });
   recordObservation(deps.evidence, 'decision', { action: 'idle', reason: 'intent changed mid-tick', operation: 'intent-changed' });
   return { type: 'idle', reason: 'intent changed mid-tick — deferring to a fresh tick' };
@@ -703,6 +709,7 @@ async function tickPairCore(deps: LoopDeps, pairId: string): Promise<Action> {
   const pair0 = deps.store.getPair(pairId);
   if (!pair0 || pair0.mode === 'DONE') {
     forgetEntryQuotes(deps.venue, pairId);
+    forgetOpeningMakerQuote(deps.venue, pairId);
     forgetHedgeWait(deps.store, pairId);
     return { type: 'idle', reason: 'done' };
   }
@@ -771,8 +778,14 @@ async function tickPairCore(deps: LoopDeps, pairId: string): Promise<Action> {
   // dragging Stop/Convert. While frozen (an order in doubt) decide() only ever
   // cancels — which needs no price — so skip all fetches then.
   const frozen = proj.anyPending || proj.anyQuarantined;
+  const openingComplete =
+    pair.mode === 'OPENING' &&
+    proj.allSettled &&
+    fx(proj.residualA) === FX_ZERO &&
+    (pair.b === null || fx(proj.unhedged) === FX_ZERO);
   const needTouch =
     !frozen &&
+    !openingComplete &&
     pair.mode === 'OPENING' &&
     pair.pricePolicy === 'touch' &&
     pair.repegBehindBp === null &&
@@ -783,7 +796,7 @@ async function tickPairCore(deps: LoopDeps, pairId: string): Promise<Action> {
   // read per tick while opening is the price of following a moving market.
   // A 'touch' deal with a re-peg distance reads the same best to judge how far behind it rests.
   const needBest =
-    !frozen && pair.mode === 'OPENING' && (pair.pricePolicy === 'best' || (pair.pricePolicy === 'touch' && pair.repegBehindBp !== null));
+    !frozen && !openingComplete && pair.mode === 'OPENING' && (pair.pricePolicy === 'best' || (pair.pricePolicy === 'touch' && pair.repegBehindBp !== null));
   // A reference price is needed ONLY for a min-notional sizing check (taker legs
   // are plain MARKET, so no band pricing). Fetch it only when a leg with a
   // min-notional is actually about to submit.
@@ -810,110 +823,76 @@ async function tickPairCore(deps: LoopDeps, pairId: string): Promise<Action> {
   const fetchBest = needBest && !skipMaker;
   const fetchRefA = needRefA && !skipMaker;
 
-  // ---- book-outage pause (ticket 04) -------------------------------------
-  // Sample the observable BEFORE the (possibly slow) book fetch: a book call
-  // that HANGS must not understate the outage's age. `bookOutageStartedAt` is a
-  // persisted fact, so the 30 s grading survives a restart and can never be
-  // reset by a tick that merely succeeds. It is cleared the instant a FRESH
-  // valid book is observed, which is also exactly when a stale marker (one
-  // older than the last successful placement) is discarded: recovering and
-  // later failing again starts a NEW window, and the pause always grades from
-  // the CURRENT outage.
-  const fetchStartedAt = fetchBest ? deps.clock.now() : null;
-  let outageObservedAt = fetchStartedAt;
-  // "The book endpoint is down" and "the whole venue is unreachable" are
-  // DIFFERENT states, and only the first makes a cancel a safe action. A failed
-  // ORDER read on any order means we cannot even confirm what the venue holds —
-  // the cancel's own outcome would be unknown — so the observable is withdrawn
-  // and decide() falls through to the existing freeze/quarantine rules instead
-  // of emitting a cancel. (An unconfirmed cancel is never guessed or resent.)
-  if (orders.some((o) => o.readFailStreak > 0)) outageObservedAt = null;
-  const carriedStart =
-    pair.bookOutageStartedAt > 0 && pair.bookOutageStartedAt >= pair.lastMakerPlacementAt
-      ? pair.bookOutageStartedAt
-      : 0;
+  if (!needBest) forgetOpeningMakerQuote(deps.venue, pair.id);
   const touchA = fetchTouch ? await observeCall(deps.evidence, 'touch', { leg: 'A', contract: pair.a.contract }, () => deps.venue.touch(pair.a.contract, pair.a.side, pair.a.tick, deps.evidence)) : null;
-  const bestA = fetchBest ? await observeCall(deps.evidence, 'bestQuote', { leg: 'A', contract: pair.a.contract }, () => deps.venue.bestQuote(pair.a.contract, pair.a.side, pair.a.tick, deps.evidence)) : null;
+  const makerQuote = fetchBest ? await readOpeningMakerQuote(deps, pair, proj) : null;
   const refB = needRefB ? (knownRefB === undefined ? await readRefB() : knownRefB) : '0';
-  const { entryQuoteQty, entryQuoteAgeMs, markEntryQuoteUsed, ...entryPrices } = await readEntryPrices(deps, pair, proj, {
+  const { entryQuoteQty, entryQuoteAgeMs, markEntryQuoteUsed, consumeEntryQuote, ...entryPrices } = await readEntryPrices(deps, pair, proj, {
     refB,
     maxClip: pair.maxClip ?? tuning(deps).MAX_CLIP,
   }, fetchRefA, needEntryQuote && !skipMaker);
+  // Never mix pre-await prices with a Stop/Convert/quote-mode edit committed during IO.
+  const changedAfterPrices = changedPriceIntent(deps, pair);
+  if (changedAfterPrices) return changedAfterPrices;
+  const now = deps.clock.now();
+  const ordersHealthy = !orders.some((o) => o.readFailStreak > 0);
+  const { nextOutageStart, outageObservedAt } = gradeMakerBookOutage(pair, makerQuote, now, ordersHealthy, optimized);
   const ctx: DecideCtx = {
     ...entryPrices,
-    touchA, bestA,
+    touchA,
+    bestA: makerQuote?.bestA ?? null,
+    makerQuotePending: makerQuote?.makerQuotePending,
     bookOutageObservedAt: outageObservedAt,
     // '0' (unused) when no hedge is owed; a real fetch only when one is.
     refB,
     maxClip: pair.maxClip ?? tuning(deps).MAX_CLIP,
   };
-  // Never mix pre-await prices with a Stop/Convert/quote-mode edit committed during IO.
-  const changedAfterPrices = changedPriceIntent(deps, pair);
-  if (changedAfterPrices) return changedAfterPrices;
-  // Persist bookOutageStartedAt only AFTER the book fetch resolves: writing a
-  // provisional timestamp before the await exposed a fake outage to /api/deals
-  // during every normal tick's network IO (and left it stuck on mid-tick Stop).
-  const nextOutageStart = !fetchBest
-    ? (optimized ? pair.bookOutageStartedAt : 0)
-    : ctx.bestA !== null
-      ? 0
-      : carriedStart > 0
-        ? carriedStart
-        : (fetchStartedAt ?? deps.clock.now());
   if (nextOutageStart !== pair.bookOutageStartedAt) {
     deps.store.updatePair(pairId, { bookOutageStartedAt: nextOutageStart });
   }
   reportHedgeWait(deps, pair, proj, orders, needRefB && boundB === null ? ctx.refB : undefined); // a bound is no book read: never report the wait recovered
-  // A hedge that cannot be SIZED is a hedge wall like any other. refPrice()
-  // returns null on any failure — unsupported venue, a wrong native symbol, a
-  // venue outage, a book slower than the 2.5s timeout — and with a positive
-  // min_notional (Gate, OKX and Deribit futures have none) sizeFor then answers
-  // "cannot size safely". No B order is created, so no terminal is ever
-  // observed, so bumpHedgeWall is never called from applySnapshot and
-  // hedgeRejectStreak stays 0 forever: the HEDGE_REJECT_HALT transition was
-  // unreachable and a naked deal could sit in an 'active' mode indefinitely
-  // with no operator signal. Count it here instead.
-  //
-  // Gated on the residual being genuinely SUBMITTABLE, not merely positive:
-  // sizeFor answers FX_ZERO for sub-lot/sub-minSize dust before ever consulting
-  // the ref price, and dust is the steady state between fills whenever leg A's
-  // lot is finer than leg B's. Such a residual is unhedgeable whatever the book
-  // says, no B order is ever submitted for it, and the streak's only reset is a
-  // B fill — so counting dust here would let isolated ref-price blips, even
-  // hours apart, ratchet a healthy deal into a spurious HALT. Only when sizeFor
-  // says "cannot size safely" (null: a whole number of lots blocked purely by
-  // the missing ref) is the null ref a real hedge wall. Backoff-gated, so it
-  // increments at most once per HEDGE_BACKOFF_MS rather than once per tick.
   if (
     needRefB &&
     ctx.refB === null &&
     sizeFor(fx(proj.unhedged), pair.b!, null) === null &&
-    deps.clock.now() >= pair.hedgeNotBefore
+    now >= pair.hedgeNotBefore
   ) {
-    bumpHedgeWall(deps, pair, deps.clock.now());
+    bumpHedgeWall(deps, pair, now);
   }
 
   // Decide against the outage marker THIS tick established, not the pre-update
   // snapshot: `nextOutageStart` is the committed start (or 0 on the recovery tick),
   // and decide() must grade the pause from exactly that.
   const pairForDecide: PairRow = { ...pair, bookOutageStartedAt: nextOutageStart };
-  const action = decide(pairForDecide, proj, deps.clock.now(), ctx);
-  markEntryQuoteUsed?.();
-  const entrySpread = recordEntrySpreadSnapshot(deps.store, pairForDecide, ctx, entryQuoteQty, deps.clock.now(), action);
+  const action = decide(pairForDecide, proj, now, ctx);
+  const deferredOnHedgeBook = action.type === 'idle' && action.reason === 'waiting for hedge book';
+  const deferredOnMakerBook = action.type === 'idle' && action.reason === 'waiting for maker book';
+  if (!deferredOnHedgeBook || makerQuote?.bestA === null) makerQuote?.consumeMakerQuote?.();
+  if (!deferredOnMakerBook) {
+    consumeEntryQuote?.();
+    markEntryQuoteUsed?.();
+  }
+  const entrySpread = recordEntrySpreadSnapshot(deps.store, pairForDecide, ctx, entryQuoteQty, now, action);
   // decide()'s second floor comparison: the resting Maker's own price, which is the one that fills.
   const resting = pair.mode === 'OPENING' && proj.makerOrder?.state === 'OPEN' ? proj.makerOrder.price : null;
 
   recordObservation(deps.evidence, 'decision', { action: action.type, reason: 'reason' in action ? action.reason : action.type,
     operation: proj.anyPending ? 'pending' : proj.anyQuarantined ? 'quarantine' : needRefB && ctx.refB === null
-      ? 'hedge-price-unavailable' : boundB !== null ? 'hedge-min-notional-lower-bound' : needBest && ctx.bestA === null ? 'maker-price-unavailable' : 'decide',
-    entryQuoteB: ctx.entryQuoteB ?? undefined, entryQuoteAgeMs, entrySpreadBp: entrySpread ?? undefined,
+      ? 'hedge-price-unavailable' : boundB !== null ? 'hedge-min-notional-lower-bound'
+      : fetchBest && (!ctx.makerQuotePending || ctx.bookOutageObservedAt !== null) && ctx.bestA === null ? 'maker-price-unavailable' : 'decide',
+    entryQuoteB: !deferredOnMakerBook || resting !== null ? ctx.entryQuoteB ?? undefined : undefined,
+    entryQuoteAgeMs: !deferredOnMakerBook || resting !== null ? entryQuoteAgeMs : undefined,
+    entrySpreadBp: entrySpread ?? undefined,
     restingSpreadBp: entrySpreadBp(pair.a.side, resting, ctx.entryQuoteB) ?? undefined });
   // ---- ACT (≤ 1 wire mutation) ----
   try {
     await perform(deps, pair, action);
   } finally {
     const mode = deps.store.getPair(pairId)?.mode;
-    if (mode !== pair.mode) forgetEntryQuotes(deps.venue, pairId);
+    if (mode !== pair.mode) {
+      forgetEntryQuotes(deps.venue, pairId);
+      forgetOpeningMakerQuote(deps.venue, pairId);
+    }
     if (mode === 'DONE') forgetHedgeWait(deps.store, pairId);
   }
   return action;

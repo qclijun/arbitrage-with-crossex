@@ -82,10 +82,12 @@ window 的 safety/resources/queue/noNewErrors/confoundsCleared 审计仍全部�
 `hedgeNotionalLowerBound` 与 `skipUnrelatedMakerWait`（均默认 `false`）分别开启
 [对冲最小名义下界](../src/engine/hedge-lower-bound.ts)与[对冲依赖等待优化](HEDGE-DEPENDENCY.md)；
 回退为改回 `false` 并重启。两项与签名连接池同受上述门禁约束，入口存在不代表可以启用。
-开仓使用价差下限时，对冲腿深度读取可以跨 tick 完成。请求在途时，挂单继续查成交并对冲；
-新挂单和依赖价差的自动改价等到报价返回。盘口明确不可用时，沿用原有的下限规则。
-在途请求返回后，引擎在当前交易对检查结束后优先重查该交易对。成功和失败回执都在 1 秒后过期，过期时重新发起读取。
-观测中的 `hedge-book-pending` 表示本轮正等待深度报价。[读取逻辑](../src/engine/opening-entry-quote.ts)
+开仓期间（`best` 与开启追价的 `touch`），maker 腿最优报价读取同样可跨 tick 非阻塞完成，并与对冲腿深度读取同时在途：
+请求在途时，挂单继续按快轮询查成交并立即对冲已确认成交；已有对冲腿报价命中入场价差下限时也会立即撤单，不必等待 maker 盘口返回。
+正常在途读取不会触发或清除 30 秒盘口中断暂停，失败回执或挂起超过 30 秒的读取按请求开始时间计入中断并触发撤单，收到有效报价后清除标记；
+目标已全额成交且无未对冲敞口时直接结束，不再补发尾随 maker 盘口读取。
+在途请求返回后，引擎立即唤醒该交易对复查；成功与失败回执均在 1 秒后过期，并在停止、转吃单、结束或撤单/重挂时清理丢弃。
+观测中的 `maker-book-pending` 与 `hedge-book-pending` 分别表示等待 maker 最优报价与对冲腿深度报价，异步回执可落在发起 tick 的 `tick-end` 之后，决策字段记录在消费该报价的 tick 上。[maker 读取逻辑](../src/engine/opening-maker-quote.ts) [对冲读取逻辑](../src/engine/opening-entry-quote.ts)
 
 `backgroundEntryQuote`（默认 `false`）额外启用预刷新。收到报价 500 ms 后，若期间有 tick 使用过报价，
 定时器重新取数；报价满 1 秒即过期。`entryQuoteAgeMs` 记录所用预刷新报价的年龄。

@@ -42,13 +42,16 @@ export function startLoopScheduler(
     });
   };
 
+  const wakePair = (pairId: string): void => {
+    if (opts?.signal?.aborted) return;
+    ready.add(pairId);
+    scheduleReady();
+  };
+
   const tickDeps: LoopDeps = {
     ...deps,
-    wakeOnEntryQuote: pairId => {
-      if (opts?.signal?.aborted) return;
-      ready.add(pairId);
-      scheduleReady();
-    },
+    wakeOnEntryQuote: wakePair,
+    wakeOnMakerQuote: wakePair,
   };
 
   const flagSleep = (): void => {

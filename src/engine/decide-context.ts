@@ -26,5 +26,7 @@ export interface DecideCtx {
   entryQuoteB?: string | null;
   /** Opening depth read in flight; no new floor observation yet. */
   entryQuotePending?: boolean;
+  /** Opening maker best-quote read in flight; no fresh maker quote yet. */
+  makerQuotePending?: boolean;
   entryQuoteBFailure?: EntryQuoteFailure | null;
 }
