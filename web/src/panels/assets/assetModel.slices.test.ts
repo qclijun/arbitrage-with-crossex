@@ -70,6 +70,38 @@ describe('deriveAsset with the slice ledger', () => {
     expect(d.unpairedPerps.map((p) => `${p.venue} ${p.sizeBase}`).sort()).toEqual(['BYBIT 0.1', 'LIGHTER 0.1']);
   });
 
+  it('claims a Binance USDC twin leg for the funding slices naming it (live 2026-12 BTC book)', () => {
+    const twinSlice = (id: string): SlicesResponse['slices'][number] => ({
+      id, kind: 'funding-two-leg', source: null, createdAt: 0,
+      legs: [
+        { leg: 'long', account: 'crossex', contract: 'BINANCE_FUTURE_BTC_USDC', side: 'long', unit: 'BTC', qty: '0.021' },
+        { leg: 'short', account: 'crossex', contract: 'HYPERLIQUID_FUTURE_BTC_USDC', side: 'short', unit: 'BTC', qty: '0.021' },
+      ],
+      reducible: { long: { qty: '0.021', reserved: '0', reducible: '0.021' }, short: { qty: '0.021', reserved: '0', reducible: '0.021' } },
+    });
+    const g: AssetGroup = {
+      ...group,
+      borosOpen: [],
+      perpOpen: [
+        { ...perp('BINANCE', 'LONG', 'BINANCE_FUTURE_BTC_USDC', 0.084), quoteTwin: true },
+        perp('BYBIT', 'LONG', 'BYBIT_FUTURE_BTC_USDT', 0.021),
+        perp('HYPERLIQUID', 'SHORT', 'HYPERLIQUID_FUTURE_BTC_USDC', 0.105),
+      ],
+    };
+    const d = deriveAsset(g, {}, 0, NOW, undefined, null, [
+      ...Array<number>(4).fill(0).map((_, i) => twinSlice(`fs-twin-${i}`)),
+      slice('fs-bybit', 'BYBIT', 'HYPERLIQUID', '0.021'),
+    ]);
+    expect(units(d)).toEqual([
+      'floating BINANCE/HYPERLIQUID 0.0840 0/0',
+      'floating BYBIT/HYPERLIQUID 0.0210 0/0',
+    ]);
+    expect(d.unpairedPerps).toEqual([]);
+    const binance = d.perpOnly.find((p) => p.longVenue === 'BINANCE')!;
+    expect(binance.long.symbol).toBe('BINANCE_FUTURE_BTC_USDC');
+    expect(binance.slices).toHaveLength(4);
+  });
+
   it('marks ownership unknown when the ledger is unreadable', () => {
     const d = deriveAsset(group, {}, 0, NOW, undefined, null, null);
     expect(d.ownershipUnknown).toBe(true);

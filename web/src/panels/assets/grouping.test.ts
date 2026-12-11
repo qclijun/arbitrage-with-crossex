@@ -86,7 +86,7 @@ describe('groupBook', () => {
     const result = groupBook(bookOf(['G L 100', 'H S 110', 'G LONG 100 O a1', 'H SHORT 100 O b2', 'G LONG 100 N a11', 'H SHORT 100 N b12']));
     expect(cardsOf(result)).toEqual(['H G/H N 100', 'PM G/H O 100']);
     const old = result.cards.find((c) => cardKeyOf(c) === 'PM G/H O');
-    expect(old?.perps).toEqual([{ venue: 'HYPERLIQUID', side: 'SHORT', symbol: 'HYPERLIQUID_FUTURE_ETH_USDT', size: 10 }]);
+    expect(old?.perps).toEqual([{ venue: 'HYPERLIQUID', side: 'SHORT', symbol: 'HYPERLIQUID_FUTURE_ETH_USDT', size: 10, quoteTwin: false }]);
   });
 
   it('A3 three venue legs go to Ungrouped', () => {

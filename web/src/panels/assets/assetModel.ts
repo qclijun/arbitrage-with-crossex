@@ -1307,8 +1307,8 @@ export function deriveAsset(
     restShare: unit === 'base' ? 0.001 : 0.005,
   });
 
-  const perpSharesOf = (venue: string, side: 'LONG' | 'SHORT', size: number) => {
-    const at = keptPerps.filter((l) => l.venue === venue && l.side === side && !l.quoteTwin);
+  const perpSharesOf = (venue: string, side: 'LONG' | 'SHORT', size: number, twin = false) => {
+    const at = keptPerps.filter((l) => l.venue === venue && l.side === side && !!l.quoteTwin === twin);
     const total = at.reduce((t, l) => t + legSize(l), 0);
     return total > 0 ? at.map((l) => ({ l, share: size / total })) : [];
   };
@@ -1326,9 +1326,9 @@ export function deriveAsset(
       quoteTwin: l.quoteTwin ?? false,
     };
   };
-  const perpRowOf = (row: { venue: string; side: 'LONG' | 'SHORT'; size: number } | undefined): UnpairedPerp | null => {
+  const perpRowOf = (row: GroupCard['perps'][number] | undefined): UnpairedPerp | null => {
     if (!row) return null;
-    const [first, ...rest] = perpSharesOf(row.venue, row.side, row.size).map(({ l, share }) => unpairedOf(l, share));
+    const [first, ...rest] = perpSharesOf(row.venue, row.side, row.size, row.quoteTwin).map(({ l, share }) => unpairedOf(l, share));
     if (!first) return null;
     return rest.reduce(
       (t, p) => ({ ...t, sizeBase: t.sizeBase + p.sizeBase, notionalUsd: t.notionalUsd + p.notionalUsd, imUsd: t.imUsd + p.imUsd }),
@@ -1380,7 +1380,7 @@ export function deriveAsset(
     const legStart = (t: number | null | undefined) => {
       if (t && t > hedgedSince) hedgedSince = t;
     };
-    for (const { l, share } of card.perps.flatMap((row) => perpSharesOf(row.venue, row.side, row.size))) {
+    for (const { l, share } of card.perps.flatMap((row) => perpSharesOf(row.venue, row.side, row.size, row.quoteTwin))) {
       const f = keepOf(l) * share;
       cap += l.imUsd * f;
       notionalUsd += l.notionalUsd * f;

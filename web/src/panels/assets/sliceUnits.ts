@@ -1,5 +1,6 @@
 /** The slice ledger's side of deriveAsset: which perp pairs a slice owns,
  * and the floating unit a card shows for them (issue positions-slice-grouping/01). */
+import { isQuoteTwin, parseSymbol } from '../../../../src/core/numbers';
 import type { AssetPerpOpen } from '../../api/types';
 import type { SlicesResponse } from '../../lib/fundingApplicability';
 import type { PerpOnlyPair, UnpairedPerp } from './assetModel';
@@ -9,10 +10,13 @@ export type LedgerSlice = GroupSlice & { reducible: number };
 
 /** Only funding-two-leg slices claim perp pairs; a boros-hedge slice's perps
  * keep pairing with their Boros legs through the solver. A slice with no leg
- * held in this book is left out. */
+ * held in this book is left out. A slice naming a USDC twin contract (the
+ * reviewed Binance USDC perps the funding page trades) claims that twin perp
+ * exactly as it claims a primary one — the twin flag travels with the leg so
+ * grouping keeps it out of the Boros solver but inside its own floating card. */
 export function ledgerSlices(slices: SlicesResponse['slices'], perps: AssetPerpOpen[], unit: 'base' | 'usd'): LedgerSlice[] {
   const held = (contract: string, side: 'LONG' | 'SHORT') =>
-    perps.find((l) => !l.quoteTwin && l.side === side && l.symbol.toUpperCase() === contract.toUpperCase());
+    perps.find((l) => l.side === side && l.symbol.toUpperCase() === contract.toUpperCase());
   const inUnit = (l: AssetPerpOpen, qty: string) => Number(qty) * (unit === 'base' ? 1 : l.notionalUsd / l.qty);
   return slices.flatMap((s) => {
     const long = s.legs.find((l) => l.side === 'long');
@@ -23,7 +27,17 @@ export function ledgerSlices(slices: SlicesResponse['slices'], perps: AssetPerpO
     const priced = pl ?? ps;
     if (s.kind !== 'funding-two-leg' || s.legs.length !== 2 || !long || !short || !priced) return [];
     const reducible = Math.min(Number(s.reducible[long.leg]?.reducible ?? 0), Number(s.reducible[short.leg]?.reducible ?? 0));
-    const legOf = (l: typeof long, p: AssetPerpOpen | undefined) => ({ venue: p?.venue ?? l.contract.split('_')[0], size: inUnit(p ?? priced, l.qty) });
+    const legOf = (l: typeof long, p: AssetPerpOpen | undefined) => {
+      const { exchange, quote } = parseSymbol(l.contract.toUpperCase());
+      return {
+        venue: p?.venue ?? exchange,
+        size: inUnit(p ?? priced, l.qty),
+        // From the held perp when there is one; from the contract itself when
+        // the leg is not held (closed, or excluded), so an unheld twin leg can
+        // never claim the venue's primary-contract perp instead.
+        quoteTwin: p?.quoteTwin ?? isQuoteTwin(exchange, quote),
+      };
+    };
     return [{ id: s.id, long: legOf(long, pl), short: legOf(short, ps), reducible }];
   });
 }

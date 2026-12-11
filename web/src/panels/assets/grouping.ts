@@ -20,8 +20,14 @@ export type GroupPerp = { venue: string; side: Side; symbol: string; size: numbe
 
 export type GroupBoros = { marketId: number; legs: VenueLeg[]; size: number; notionalUsd: number; maturity: number };
 
-/** A strategy slice's two perp legs, sized in the book's unit. */
-export type GroupSlice = { id: string; long: { venue: string; size: number }; short: { venue: string; size: number } };
+/** A strategy slice's two perp legs, sized in the book's unit. `quoteTwin`
+ * marks a leg naming a USDC twin contract (Binance/OKX/Bybit): only a slice
+ * naming that contract may claim the twin leg; it never enters the solver. */
+export type GroupSlice = {
+  id: string;
+  long: { venue: string; size: number; quoteTwin?: boolean };
+  short: { venue: string; size: number; quoteTwin?: boolean };
+};
 
 /** `slices`: the ledger's claims. Claimed perps group by slice; only the
  * unclaimed rest goes to the solver. */
@@ -33,7 +39,7 @@ export type GroupCard = {
   shortVenue: string;
   maturity: number | null;
   size: number;
-  perps: Array<{ venue: string; side: Side; symbol: string; size: number }>;
+  perps: Array<{ venue: string; side: Side; symbol: string; size: number; quoteTwin: boolean }>;
   boros: Array<{ marketId: number; size: number }>;
   holds: Holds;
   spread: boolean;
@@ -56,7 +62,7 @@ export type UngroupedBoros = { marketId: number; size: number; wrongSide: WrongS
 
 export type GroupResult = { cards: GroupCard[]; ungrouped: { perps: UngroupedPerp[]; boros: UngroupedBoros[] }; solves: number };
 
-type PerpLeg = { kind: 'perp'; venue: string; side: Side; symbol: string; size: number; notionalUsd: number };
+type PerpLeg = { kind: 'perp'; venue: string; side: Side; symbol: string; size: number; notionalUsd: number; quoteTwin: boolean };
 type BorosLeg = { kind: 'boros'; position: GroupBoros; size: number; notionalUsd: number };
 type Leg = PerpLeg | BorosLeg;
 
@@ -84,16 +90,26 @@ const holdsLeg = (position: GroupBoros, venue: string, side: Side): boolean =>
 function perpLegsOf(perps: GroupPerp[]): PerpLeg[] {
   const byKey = new Map<string, PerpLeg>();
   for (const p of perps) {
-    const key = `${p.venue}|${p.side}`;
+    // A USDC twin is a different book from the venue's primary contract:
+    // never merge the two into one leg, even at the same venue and side.
+    const key = `${p.venue}|${p.side}|${p.quoteTwin ? 'twin' : 'main'}`;
     const leg = byKey.get(key);
     if (leg) {
       leg.size += p.size;
       leg.notionalUsd += p.notionalUsd;
       continue;
     }
-    byKey.set(key, { kind: 'perp', venue: p.venue, side: p.side, symbol: p.symbol, size: p.size, notionalUsd: p.notionalUsd });
+    byKey.set(key, { kind: 'perp', venue: p.venue, side: p.side, symbol: p.symbol, size: p.size, notionalUsd: p.notionalUsd, quoteTwin: p.quoteTwin });
   }
-  return [...byKey.values()].sort((a, b) => (a.venue === b.venue ? a.side.localeCompare(b.side) : a.venue < b.venue ? -1 : 1));
+  return [...byKey.values()].sort((a, b) =>
+    a.venue === b.venue
+      ? a.side === b.side
+        ? Number(a.quoteTwin) - Number(b.quoteTwin)
+        : a.side.localeCompare(b.side)
+      : a.venue < b.venue
+        ? -1
+        : 1,
+  );
 }
 
 function netSideOf(perpLegs: PerpLeg[], venue: string): Side | null {
@@ -229,9 +245,9 @@ function cardsOf(legs: Leg[], chosen: Chosen[]): GroupCard[] {
       const leg = legs[r];
       const size = c.size + (c.rides.get(r) ?? 0);
       if (leg.kind === 'perp') {
-        const row = card.perps.find((p) => p.venue === leg.venue && p.side === leg.side);
+        const row = card.perps.find((p) => p.venue === leg.venue && p.side === leg.side && p.quoteTwin === leg.quoteTwin);
         if (row) row.size += size;
-        else card.perps.push({ venue: leg.venue, side: leg.side, symbol: leg.symbol, size });
+        else card.perps.push({ venue: leg.venue, side: leg.side, symbol: leg.symbol, size, quoteTwin: leg.quoteTwin });
         continue;
       }
       const row = card.boros.find((b) => b.marketId === leg.position.marketId);
@@ -293,7 +309,7 @@ function sliceCardsOf(perpLegs: PerpLeg[], slices: GroupSlice[]): { cards: Group
   const loose: UngroupedPerp[] = [];
   for (const s of slices) {
     const takes = ([[s.long, 'LONG'], [s.short, 'SHORT']] as const).flatMap(([want, side]) => {
-      const leg = perpLegs.find((l) => l.venue === want.venue && l.side === side);
+      const leg = perpLegs.find((l) => l.venue === want.venue && l.side === side && l.quoteTwin === (want.quoteTwin ?? false));
       const take = leg ? Math.min(want.size, leg.size) : 0;
       return leg && take > EPS ? [{ leg, take }] : [];
     });
@@ -303,20 +319,20 @@ function sliceCardsOf(perpLegs: PerpLeg[], slices: GroupSlice[]): { cards: Group
       leg.notionalUsd = leg.size * price;
     }
     if (takes.length < 2) {
-      loose.push(...takes.map(({ leg, take }) => perpOut({ ...leg, size: take }, false)));
+      loose.push(...takes.map(({ leg, take }) => perpOut({ ...leg, size: take }, leg.quoteTwin)));
       continue;
     }
     const [long, short] = takes;
-    const key = `${long.leg.venue}|${short.leg.venue}`;
+    const key = `${long.leg.venue}|${long.leg.quoteTwin}|${short.leg.venue}|${short.leg.quoteTwin}`;
     const card: GroupCard = byPair.get(key) ?? {
       kind: 'floating', longVenue: long.leg.venue, shortVenue: short.leg.venue, maturity: null, size: 0, perps: [], boros: [],
       holds: 'none', spread: false, offer: { long: 0, short: 0 }, room: { long: 0, short: 0 },
       blocked: { long: false, short: false }, otherWay: [], sliceIds: [],
     };
     for (const { leg, take } of takes) {
-      const row = card.perps.find((p) => p.side === leg.side);
+      const row = card.perps.find((p) => p.side === leg.side && p.quoteTwin === leg.quoteTwin);
       if (row) row.size += take;
-      else card.perps.push({ venue: leg.venue, side: leg.side, symbol: leg.symbol, size: take });
+      else card.perps.push({ venue: leg.venue, side: leg.side, symbol: leg.symbol, size: take, quoteTwin: leg.quoteTwin });
     }
     card.size += Math.min(long.take, short.take);
     card.sliceIds!.push(s.id);
@@ -334,12 +350,18 @@ const perpOut = (p: { venue: string; side: Side; symbol: string; size: number },
 });
 
 export function groupBook(input: GroupInput): GroupResult {
-  const twins = input.perps.filter((p) => p.quoteTwin && p.size > 0).map((p) => perpOut(p, true));
-  // Net sides judge Boros against everything held; the solver sees only what no slice claims.
+  // Net sides judge Boros against the primary contracts held; the solver
+  // sees only what no slice claims. A USDC twin leg is a different book from
+  // its venue's primary contract, so it never enters the solver or a Boros
+  // pairing — but a funding slice naming the twin contract still owns it:
+  // the slice pool below carries twin legs segregated by quoteTwin, slices
+  // claim them into floating cards, and whatever twin size no slice claimed
+  // stays Ungrouped.
   const heldLegs = perpLegsOf(input.perps.filter((p) => !p.quoteTwin && p.size > 0));
-  const claimed = heldLegs.map((l) => ({ ...l }));
+  const claimed = perpLegsOf(input.perps.filter((p) => p.size > 0)).map((l) => ({ ...l }));
   const { cards: floating, loose } = sliceCardsOf(claimed, input.slices ?? []);
-  const perpLegs = claimed.filter((l) => l.size > 0);
+  const twinRests = claimed.filter((l) => l.quoteTwin && l.size > EPS).map((l) => perpOut(l, true));
+  const perpLegs = claimed.filter((l) => !l.quoteTwin && l.size > 0);
   const positions = input.boros.filter((p) => p.size > 0).sort((a, b) => a.marketId - b.marketId);
   const ungroupedBoros: UngroupedBoros[] = [];
   const wrongWay: WrongWay[] = [];
@@ -370,7 +392,7 @@ export function groupBook(input: GroupInput): GroupResult {
     return {
       cards: floating,
       ungrouped: {
-        perps: [...twins, ...loose, ...perpLegs.map((l) => perpOut(l, false))],
+        perps: [...twinRests, ...loose, ...perpLegs.map((l) => perpOut(l, false))],
         boros: positions.map((p) => {
           const againstVenue = flipped.get(p.marketId);
           return { marketId: p.marketId, size: p.size, wrongSide: againstVenue === undefined ? null : { blocks: false, againstVenue } };
@@ -410,7 +432,7 @@ export function groupBook(input: GroupInput): GroupResult {
 
   return {
     cards: [...cards, ...floating],
-    ungrouped: { perps: [...twins, ...loose, ...rests], boros: ungroupedBoros.sort((a, b) => a.marketId - b.marketId) },
+    ungrouped: { perps: [...twinRests, ...loose, ...rests], boros: ungroupedBoros.sort((a, b) => a.marketId - b.marketId) },
     solves,
   };
 }
