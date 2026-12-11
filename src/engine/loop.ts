@@ -1,7 +1,8 @@
 import { entrySpreadBp, openingQuoteQty } from './entry-spread';
 import { recordEntrySpreadSnapshot } from './entry-spread-observation';
 import { forgetEntryQuotes, readEntryPrices } from './entry-quotes';
-import { forgetOpeningMakerQuote, gradeMakerBookOutage, readOpeningMakerQuote } from './opening-maker-quote';
+import { WAITING_HEDGE_BOOK_REASON, WAITING_MAKER_BOOK_REASON, type DecideCtx } from './decide-context';
+import { forgetOpeningMakerQuote, gradeMakerBookOutage, needsBestMakerQuote, readOpeningMakerQuote } from './opening-maker-quote';
 /**
  * the reconcile loop: OBSERVE (resolve in-doubt orders, re-read open ones) →
  * PROJECT (pure folds) → DECIDE (pure) → ACT (at most ONE wire mutation).
@@ -17,7 +18,7 @@ import { startLoopScheduler, type SleepGap } from './loop-schedule';
 import { leverageAction, performSetLeverage } from './leverage';
 import { FX_ZERO, fx, fxStr, type Fx } from './fx';
 import { type EngineObservation, type ObservationContext, observeCall, recordObservation } from './observation';
-import { HEDGE_WALL_ALERT, POC_REASON, decide, decideBeforeMakerPrices, project, sizeFor, type DecideCtx } from './decide';
+import { HEDGE_WALL_ALERT, POC_REASON, decide, decideBeforeMakerPrices, project, sizeFor } from './decide';
 import { classifyGateError } from '../core/errors';
 import type { Store } from './db';
 import type { ClaimEvidence, ClaimInput } from './claim-types';
@@ -796,7 +797,7 @@ async function tickPairCore(deps: LoopDeps, pairId: string): Promise<Action> {
   // read per tick while opening is the price of following a moving market.
   // A 'touch' deal with a re-peg distance reads the same best to judge how far behind it rests.
   const needBest =
-    !frozen && !openingComplete && pair.mode === 'OPENING' && (pair.pricePolicy === 'best' || (pair.pricePolicy === 'touch' && pair.repegBehindBp !== null));
+    !frozen && !openingComplete && pair.mode === 'OPENING' && needsBestMakerQuote(pair);
   // A reference price is needed ONLY for a min-notional sizing check (taker legs
   // are plain MARKET, so no band pricing). Fetch it only when a leg with a
   // min-notional is actually about to submit.
@@ -865,24 +866,23 @@ async function tickPairCore(deps: LoopDeps, pairId: string): Promise<Action> {
   // and decide() must grade the pause from exactly that.
   const pairForDecide: PairRow = { ...pair, bookOutageStartedAt: nextOutageStart };
   const action = decide(pairForDecide, proj, now, ctx);
-  const deferredOnHedgeBook = action.type === 'idle' && action.reason === 'waiting for hedge book';
-  const deferredOnMakerBook = action.type === 'idle' && action.reason === 'waiting for maker book';
+  const deferredOnHedgeBook = action.type === 'idle' && action.reason === WAITING_HEDGE_BOOK_REASON;
+  const deferredOnMakerBook = action.type === 'idle' && action.reason === WAITING_MAKER_BOOK_REASON;
   if (!deferredOnHedgeBook || makerQuote?.bestA === null) makerQuote?.consumeMakerQuote?.();
-  if (!deferredOnMakerBook) {
-    consumeEntryQuote?.();
-    markEntryQuoteUsed?.();
-  }
+  if (!deferredOnMakerBook || entryPrices.entryQuoteB === null) consumeEntryQuote?.();
+  if (!deferredOnMakerBook) markEntryQuoteUsed?.();
   const entrySpread = recordEntrySpreadSnapshot(deps.store, pairForDecide, ctx, entryQuoteQty, now, action);
   // decide()'s second floor comparison: the resting Maker's own price, which is the one that fills.
   const resting = pair.mode === 'OPENING' && proj.makerOrder?.state === 'OPEN' ? proj.makerOrder.price : null;
+  const emitEntryFields = !deferredOnMakerBook || resting !== null;
 
   recordObservation(deps.evidence, 'decision', { action: action.type, reason: 'reason' in action ? action.reason : action.type,
     operation: proj.anyPending ? 'pending' : proj.anyQuarantined ? 'quarantine' : needRefB && ctx.refB === null
       ? 'hedge-price-unavailable' : boundB !== null ? 'hedge-min-notional-lower-bound'
       : fetchBest && (!ctx.makerQuotePending || ctx.bookOutageObservedAt !== null) && ctx.bestA === null ? 'maker-price-unavailable' : 'decide',
-    entryQuoteB: !deferredOnMakerBook || resting !== null ? ctx.entryQuoteB ?? undefined : undefined,
-    entryQuoteAgeMs: !deferredOnMakerBook || resting !== null ? entryQuoteAgeMs : undefined,
-    entrySpreadBp: entrySpread ?? undefined,
+    entryQuoteB: emitEntryFields ? ctx.entryQuoteB ?? undefined : undefined,
+    entryQuoteAgeMs: emitEntryFields ? entryQuoteAgeMs : undefined,
+    entrySpreadBp: emitEntryFields ? entrySpread ?? undefined : undefined,
     restingSpreadBp: entrySpreadBp(pair.a.side, resting, ctx.entryQuoteB) ?? undefined });
   // ---- ACT (≤ 1 wire mutation) ----
   try {

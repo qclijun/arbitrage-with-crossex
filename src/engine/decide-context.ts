@@ -1,5 +1,8 @@
 import type { EntryQuoteFailure } from './types';
 
+export const WAITING_MAKER_BOOK_REASON = 'waiting for maker book';
+export const WAITING_HEDGE_BOOK_REASON = 'waiting for hedge book';
+
 /** Read-only market inputs supplied by the loop to the pure decision boundary. */
 export interface DecideCtx {
   /** Fresh maker peg price on the maker contract — one bid–ask gap behind the

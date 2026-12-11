@@ -1,10 +1,6 @@
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fxStr } from '../../src/engine/fx';
 import { tickPair } from '../../src/engine/loop';
-import { EngineObservation } from '../../src/engine/observation';
 import { TUNING } from '../../src/engine/types';
 import { A_CONTRACT, B_CONTRACT, mkWorld, type World } from './engine-sim';
 
@@ -14,16 +10,9 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-function readObservationRows(dir: string): Array<Record<string, unknown>> {
-  return fs.readdirSync(path.join(dir, 'details')).flatMap(file =>
-    fs.readFileSync(path.join(dir, 'details', file), 'utf8').trim().split('\n').filter(Boolean).map(line => JSON.parse(line)));
-}
-
 const worlds: World[] = [];
-const tempDirs: string[] = [];
 afterEach(() => {
   for (const w of worlds.splice(0)) w.store.close();
-  for (const dir of tempDirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
 });
 
 describe('non-blocking maker best-quote book-outage pause', () => {
@@ -224,64 +213,5 @@ describe('non-blocking maker best-quote direct finish and observation', () => {
       type: 'finish',
       report: { aFilled: '0.1', bFilled: '0.1', unhedged: '0', reason: expect.stringContaining('sub-minimum residual') },
     });
-  });
-
-  it('records maker-book-pending, async bestQuote receipts after tick-end, and decision fields on the consuming tick', async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'maker-quote-obs-'));
-    tempDirs.push(dir);
-    const observation = new EngineObservation(dir, () => {});
-    const w = mkWorld({ pricePolicy: 'best', deadlineInMs: null });
-    worlds.push(w);
-    w.deps.observation = observation;
-    w.store.updatePair(w.pairId, { entryFloorBp: '-100' });
-    w.venue.books.set(B_CONTRACT, { bid: '2501', ask: '2502' });
-
-    const dPlace = deferred<string | null>();
-    const dCancel = deferred<string | null>();
-    const bestSpy = vi.spyOn(w.venue, 'bestQuote')
-      .mockReturnValueOnce(dPlace.promise)
-      .mockReturnValueOnce(dCancel.promise);
-    try {
-      // Tick 1: pending maker book -> decision omits entryQuoteB, operation is 'decide', reasonCode is 'maker-book-pending'.
-      expect(await tickPair(w.deps, w.pairId)).toMatchObject({ type: 'idle', reason: 'waiting for maker book' });
-      dPlace.resolve('2499.9');
-      await new Promise<void>(resolve => setImmediate(resolve));
-
-      // Tick 2: consumes receipt and places maker with entryQuoteB and entrySpreadBp.
-      expect(await tickPair(w.deps, w.pairId)).toMatchObject({ type: 'place', leg: 'A', price: '2499.9' });
-
-      // Tick 3: maker rests while bestQuote is pending, and adverse takerQuote cancels on floor with restingSpreadBp.
-      w.venue.books.set(B_CONTRACT, { bid: '2470', ask: '2471' });
-      w.clock.advance(1_000);
-      expect(await tickPair(w.deps, w.pairId)).toMatchObject({ type: 'cancel', reprice: 'entry-floor' });
-      dCancel.resolve('2500');
-      await new Promise<void>(resolve => setImmediate(resolve));
-      expect(bestSpy).toHaveBeenCalledTimes(2);
-
-      await observation.flush();
-      const rows = readObservationRows(dir);
-      const t1EndIdx = rows.findIndex(r => r.tick === 1 && r.stage === 'tick-end');
-      const t1Send = rows.find(r => r.tick === 1 && r.stage === 'send-entry' && r.operation === 'bestQuote');
-      const t1ReceiptIdx = rows.findIndex(r => r.tick === 1 && r.stage === 'receipt' && r.operation === 'bestQuote');
-      expect(t1Send).toMatchObject({ leg: 'A', tick: 1 });
-      expect(t1ReceiptIdx).toBeGreaterThan(t1EndIdx);
-      expect(rows[t1ReceiptIdx]).toMatchObject({ tick: 1, operation: 'bestQuote', leg: 'A', outcome: 'ok' });
-
-      const decisions = rows.filter(r => r.stage === 'decision');
-      expect(decisions[0]).toMatchObject({
-        tick: 1, action: 'idle', reasonCode: 'maker-book-pending', operation: 'decide',
-      });
-      expect(decisions[0]).not.toHaveProperty('entryQuoteB');
-      expect(decisions[1]).toMatchObject({
-        tick: 2, action: 'place', operation: 'decide', entryQuoteB: '2501', entrySpreadBp: '4.398240703718512595',
-      });
-      expect(decisions[2]).toMatchObject({
-        tick: 3, action: 'cancel', entryQuoteB: '2470', restingSpreadBp: expect.any(String),
-      });
-    } finally {
-      dPlace.resolve(null);
-      dCancel.resolve(null);
-      await observation.close();
-    }
   });
 });

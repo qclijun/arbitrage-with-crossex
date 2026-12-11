@@ -8,7 +8,7 @@ export interface QuotePollControl {
 
 export type PolledQuote<T> =
   | { pending: true; startedAt: number }
-  | { pending: false; value: T; startedAt: number; receiptAt: number; now: number; consume: () => void };
+  | { pending: false; value: T; startedAt: number; receiptAt: number; checkedAt: number; consume: () => void };
 
 type PollResult<T> = { value: T } | { error: unknown };
 type PollReceipt<T> = PollResult<T> & { at: number };
@@ -93,7 +93,7 @@ export function createOpeningQuotePoll<T>(priorAgeMs: (value: T) => number = () 
       value: receipt.value,
       startedAt: currentRead.startedAt,
       receiptAt: receipt.at,
-      now,
+      checkedAt: now,
       consume: () => {
         if (pairs.get(pairId) === currentRead) pairs.delete(pairId);
       },

@@ -39,6 +39,6 @@ export async function pollOpeningQuote(
   const quote = result.value;
   const aged = quote.entryQuoteAgeMs === undefined
     ? quote
-    : { ...quote, entryQuoteAgeMs: quote.entryQuoteAgeMs + result.now - result.receiptAt };
+    : { ...quote, entryQuoteAgeMs: quote.entryQuoteAgeMs + result.checkedAt - result.receiptAt };
   return { ...aged, consumeEntryQuote: result.consume };
 }

@@ -19,9 +19,14 @@ const makerPoll = createOpeningQuotePoll<string | null>();
 
 export const forgetOpeningMakerQuote = makerPoll.forget;
 
+export function needsBestMakerQuote(pair: Pick<PairRow, 'pricePolicy' | 'repegBehindBp'>): boolean {
+  return pair.pricePolicy === 'best' || (pair.pricePolicy === 'touch' && pair.repegBehindBp !== null);
+}
+
 export function makerQuoteKey(pair: PairRow, makerOrder: OrderRow | null): string {
   return [
     pair.pricePolicy,
+    String(pair.repegBehindBp ?? ''),
     pair.a.contract,
     pair.a.side,
     pair.a.tick,
@@ -41,9 +46,8 @@ export async function readOpeningMakerQuote(
       const current = deps.store.getPair(pair.id);
       return current?.mode === 'OPENING' &&
         current.pricePolicy === pair.pricePolicy &&
-        current.limitPrice === pair.limitPrice &&
         current.repegBehindBp === pair.repegBehindBp &&
-        (current.pricePolicy === 'best' || (current.pricePolicy === 'touch' && current.repegBehindBp !== null));
+        needsBestMakerQuote(current);
     } catch {
       return false;
     }
@@ -85,16 +89,12 @@ export function gradeMakerBookOutage(
     pair.bookOutageStartedAt > 0 && pair.bookOutageStartedAt >= pair.lastMakerPlacementAt
       ? pair.bookOutageStartedAt
       : 0;
-  if (makerQuote.makerQuotePending) {
-    const hangingStart = carriedStart > 0 ? carriedStart : makerQuote.makerQuoteStartedAt;
-    if (now - hangingStart >= TUNING.BOOK_OUTAGE_CANCEL_MS) {
-      return { nextOutageStart: hangingStart, outageObservedAt: ordersHealthy ? now : null };
-    }
-    return { nextOutageStart: pair.bookOutageStartedAt, outageObservedAt: null };
-  }
-  if (makerQuote.bestA !== null) {
+  if (!makerQuote.makerQuotePending && makerQuote.bestA !== null) {
     return { nextOutageStart: 0, outageObservedAt: null };
   }
   const outageStart = carriedStart > 0 ? carriedStart : makerQuote.makerQuoteStartedAt;
+  if (makerQuote.makerQuotePending && now - outageStart < TUNING.BOOK_OUTAGE_CANCEL_MS) {
+    return { nextOutageStart: carriedStart, outageObservedAt: null };
+  }
   return { nextOutageStart: outageStart, outageObservedAt: ordersHealthy ? now : null };
 }

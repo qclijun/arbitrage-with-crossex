@@ -5,7 +5,7 @@
  * submission protocol in loop.ts is the whole correctness review surface.
  */
 import { ENTRY_MAKER_PAUSE_REASON, ENTRY_TAKER_PAUSE_REASON, entrySpreadBelowFloor, makerIntentPrice, openingQuoteQty } from './entry-spread';
-import type { DecideCtx } from './decide-context';
+import { WAITING_HEDGE_BOOK_REASON, WAITING_MAKER_BOOK_REASON, type DecideCtx } from './decide-context';
 export type { DecideCtx } from './decide-context';
 import { classifyGateError } from '../core/errors';
 import { roundToStep, sigFigsDirectional, stripZeros } from '../core/numbers';
@@ -542,15 +542,12 @@ function decideCore(pair: PairRow, p: Projection, now: number, ctx: DecideCtx, d
         // Duration grading is deliberately blind to the reprice cycle: this
         // branch sits ahead of the reprice block, so an outage beginning inside
         // a reprice cycle behaves identically to one beginning between cycles.
+        // A cancel ALREADY initiated (an in-flight reprice cycle whose outcome is
+        // unknown, or a crash between commit and wire) is confirmed idempotently
+        // without consuming a second quota unit.
+        if (pair.pricePolicy === 'best' && m.cancelRequested) return { type: 'cancel', order: m };
         const outageAt = ctx.bookOutageObservedAt;
         if (pair.pricePolicy === 'best' && ctx.bestA === null && outageAt !== null) {
-          // A cancel ALREADY initiated (an in-flight reprice cycle whose outcome
-          // is unknown, or a crash between the commit and the wire call) is
-          // confirmed before anything else: the ticket's "outage after a cancel
-          // was requested" case — confirm the cancel, honour the hedges, and only
-          // then look for a valid quote. The retry is idempotent and consumes no
-          // second quota unit (performCancel keys that off `cancelRequested`).
-          if (m.cancelRequested) return { type: 'cancel', order: m };
           const startedAt = pair.bookOutageStartedAt > 0 ? pair.bookOutageStartedAt : outageAt;
           const outageMs = outageAt - startedAt;
           if (outageMs >= TUNING.BOOK_OUTAGE_CANCEL_MS) {
@@ -561,9 +558,8 @@ function decideCore(pair: PairRow, p: Projection, now: number, ctx: DecideCtx, d
             reason: `book unavailable — quoting paused (${Math.floor(outageMs / 1000)}s)`,
           };
         }
-        if (pair.pricePolicy === 'best' && m.cancelRequested) return { type: 'cancel', order: m };
-        if (ctx.makerQuotePending) return { type: 'idle', reason: 'waiting for maker book' };
-        if (ctx.entryQuotePending) return { type: 'idle', reason: 'waiting for hedge book' };
+        if (ctx.makerQuotePending) return { type: 'idle', reason: WAITING_MAKER_BOOK_REASON };
+        if (ctx.entryQuotePending) return { type: 'idle', reason: WAITING_HEDGE_BOOK_REASON };
         // 'best' auto-reprice: a resting quote that has fallen at least
         // REPRICE_LAG_TICKS behind the CURRENT same-side best is canceled and
         // replaced, throttled by (a) at least REPRICE_MIN_INTERVAL_MS since the
@@ -655,8 +651,8 @@ function decideCore(pair: PairRow, p: Projection, now: number, ctx: DecideCtx, d
         const why = `the entry spread fell below the ${pair.entryFloorBp} bp floor ${TUNING.MAX_ENTRY_FLOOR_REPRICE_CYCLES} times, canceling the maker each time — lower the floor and open again`;
         return { type: 'setMode', mode: 'STOPPING', reason: why, haltReason: why };
       }
-      if (ctx.makerQuotePending) return { type: 'idle', reason: 'waiting for maker book' };
-      if (ctx.entryQuotePending) return { type: 'idle', reason: 'waiting for hedge book' };
+      if (ctx.makerQuotePending) return { type: 'idle', reason: WAITING_MAKER_BOOK_REASON };
+      if (ctx.entryQuotePending) return { type: 'idle', reason: WAITING_HEDGE_BOOK_REASON };
       if (entryBlocked) return { type: 'idle', reason: ENTRY_MAKER_PAUSE_REASON };
       if (pair.entryFloorBp != null && pair.b && m?.cancelRequested && now - pair.lastMakerPlacementAt < TUNING.ENTRY_FLOOR_RECOVERY_MS) {
         return { type: 'idle', reason: 'entry spread recovery: reprice interval' };
