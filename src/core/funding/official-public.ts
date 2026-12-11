@@ -3,6 +3,10 @@ import axios from 'axios';
 import { backgroundBookRequestOptions } from '../estimate/books';
 import { HistoryQuotaWaitError, HistoryRateLimitError } from './history-collector';
 
+export const CROSSEX_FUNDING_RULES_URL = 'https://api.gateio.ws/api/v4/crossex/rule/symbols';
+// This reads the full CrossEx universe, including spot and unsupported coins.
+export const CROSSEX_FUNDING_RULES_TIMEOUT_MS = 30_000;
+
 export type PublicRead = (venue: string, url: string, signal: AbortSignal, body?: object, format?: 'binary') => Promise<unknown>;
 export interface PublicReadSample {
   venue: string; url: string; status: number; elapsedMs: number;
@@ -34,7 +38,11 @@ export function retryAfterMs(value: string | undefined, now: number): number | n
   return Number.isFinite(ms) && ms >= 0 ? ms : null;
 }
 
-export function createOfficialPublicReader(opts: { now?: () => number; sample?: (s: PublicReadSample) => void } = {}): PublicRead {
+export function createOfficialPublicReader(opts: {
+  now?: () => number;
+  sample?: (s: PublicReadSample) => void;
+  crossExRulesDirect?: boolean;
+} = {}): PublicRead {
   const now = opts.now ?? Date.now;
   const states = new Map<string, { until: number; used: number; blockedUntil: number; minuteLimit?: number }>();
   return async (venue, url, signal, body, format) => {
@@ -49,7 +57,12 @@ export function createOfficialPublicReader(opts: { now?: () => number; sample?: 
     if (state.used + weight > capacity) throw new HistoryQuotaWaitError(state.until - at);
     const reservationPeriod = state.until;
     state.used += weight;
-    const response = await axios.request({ ...backgroundBookRequestOptions(url), timeout: 10_000, method: body ? 'POST' : 'GET',
+    const crossExRules = venue === 'GATE' && url === CROSSEX_FUNDING_RULES_URL;
+    const route = crossExRules && opts.crossExRulesDirect
+      ? { proxy: false as const, maxRedirects: 0 }
+      : backgroundBookRequestOptions(url);
+    const timeout = crossExRules ? CROSSEX_FUNDING_RULES_TIMEOUT_MS : 10_000;
+    const response = await axios.request({ ...route, timeout, method: body ? 'POST' : 'GET',
       url, data: body, signal, validateStatus: () => true, maxContentLength: 16 * 1024 * 1024,
       ...(format === 'binary' ? { responseType: 'arraybuffer', maxRedirects: 0 } : {}) });
     const headers: Record<string, string> = {};

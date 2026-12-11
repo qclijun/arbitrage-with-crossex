@@ -1,12 +1,36 @@
+import axios from 'axios';
 import nock from 'nock';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createOfficialPublicReader, retryAfterMs, type PublicReadSample } from '../../src/core/funding/official-public';
 import { HistoryQuotaWaitError } from '../../src/core/funding/history-collector';
 
 const now = Date.UTC(2026, 9, 30);
 const signal = () => new AbortController().signal;
 beforeEach(() => nock.disableNetConnect());
-afterEach(() => { nock.cleanAll(); nock.enableNetConnect(); });
+afterEach(() => {
+  nock.cleanAll();
+  nock.enableNetConnect();
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+});
+
+it('can read the CrossEx funding catalog directly while other public reads keep their proxy', async () => {
+  const rules = 'https://api.gateio.ws/api/v4/crossex/rule/symbols';
+  const history = 'https://api.gateio.ws/api/v4/futures/usdt/funding_rate';
+  vi.stubEnv('PUBLIC_MARKET_DATA_DIRECT_HOSTS', 'api.gateio.ws');
+  vi.stubEnv('PUBLIC_MARKET_DATA_PROXY', 'http://127.0.0.1:7898');
+  const request = vi.spyOn(axios, 'request').mockResolvedValue({ data: [], status: 200, headers: {} });
+  const read = createOfficialPublicReader({ crossExRulesDirect: true });
+
+  await read('GATE', rules, signal());
+  await read('GATE', history, signal());
+  await createOfficialPublicReader()('GATE', rules, signal());
+
+  expect(request.mock.calls[0][0]).toMatchObject({ url: rules, proxy: false, timeout: 30_000 });
+  expect(request.mock.calls[0][0]).not.toHaveProperty('httpsAgent');
+  expect(request.mock.calls[1][0]).toMatchObject({ url: history, httpsAgent: expect.anything(), timeout: 10_000 });
+  expect(request.mock.calls[2][0]).toMatchObject({ url: rules, httpsAgent: expect.anything(), timeout: 30_000 });
+});
 
 it('parses seconds and HTTP-date Retry-After without interpreting missing headers as zero', () => {
   expect(retryAfterMs('1.5', now)).toBe(1500);

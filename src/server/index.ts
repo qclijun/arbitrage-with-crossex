@@ -23,7 +23,10 @@ import { buildApp } from './app';
 import { createOfficialFundingCatalog } from '../core/funding/official-catalog';
 import { parseRuleSymbols } from '../core/funding/contract-identity';
 import { createOfficialHistorySources } from '../core/funding/official-history';
-import { createOfficialPublicReader } from '../core/funding/official-public';
+import {
+  CROSSEX_FUNDING_RULES_TIMEOUT_MS, CROSSEX_FUNDING_RULES_URL, createOfficialPublicReader,
+} from '../core/funding/official-public';
+import { safeHistoryErrorDetail } from '../core/funding/history-collection';
 import { createFundingServices } from './funding/services';
 import { openFundingHistoryStore } from './funding/history-store';
 import { openBookSampling } from './funding/book-samples';
@@ -342,10 +345,19 @@ const webDist = path.join(repoRoot, 'web', 'dist');
 // history is also saved to its own rebuildable cache file beside the ledger (not
 // part of the ledger's version, migrations or backups), so a restart shows it at once.
 const fundingHistoryStore = openFundingHistoryStore(path.join(dataDir, 'funding-history.sqlite'));
-const fundingPublicRead = createOfficialPublicReader();
+const fundingPublicRead = createOfficialPublicReader({
+  crossExRulesDirect: process.env.FUNDING_CROSSEX_RULES_DIRECT === '1',
+});
 const fundingCatalog = createOfficialFundingCatalog({
-  rules: async () => parseRuleSymbols(await fundingPublicRead('GATE', 'https://api.gateio.ws/api/v4/crossex/rule/symbols',
-    AbortSignal.timeout(10_000))),
+  rules: async () => {
+    try {
+      const signal = AbortSignal.timeout(CROSSEX_FUNDING_RULES_TIMEOUT_MS);
+      return parseRuleSymbols(await fundingPublicRead('GATE', CROSSEX_FUNDING_RULES_URL, signal));
+    } catch (err) {
+      console.warn(`Funding Spreads CrossEx rule read failed (${safeHistoryErrorDetail(err)})`);
+      throw err;
+    }
+  },
   read: fundingPublicRead,
 });
 const fundingServices = createFundingServices({
