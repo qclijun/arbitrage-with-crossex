@@ -35,11 +35,16 @@ monotonic durations. `startedMonoMs` joins the entry and receipt of one operatio
 | `send-entry`, `receipt` | Local Venue/SDK/public-book call entry and completion |
 | `fill-confirmed` | Newly merged cumulative order quantity, after ledger commit |
 | `projection` | Confirmed ledger fills and reservations, separately for both legs |
-| `decision` | Selected action, bounded reason code, and hashed free-form reason; on ticks that read entry depth for the floor check also `entryQuoteB` (the hedge-leg depth VWAP), `entrySpreadBp` (the price a new placement would use against it: the Maker intent price in OPENING, the leg-A taker depth VWAP in CONVERTING) and `restingSpreadBp` (OPENING with a Maker resting: that order's own price against it). Hedge-first ticks read no entry depth and carry none of them |
+| `decision` | Selected action, bounded reason code, and hashed free-form reason. A decision with hedge depth records `entryQuoteB` (hedge-leg VWAP), `entrySpreadBp` (spread at the Maker intent price in OPENING or at the leg-A taker VWAP in CONVERTING), and `restingSpreadBp` when an OPENING Maker rests. Hedge-first ticks carry none of these fields |
 | `registered` | PENDING reservation has committed; no wire call required yet |
 | `cache` | Actual adapter key/hit, local cache-write/receive time and monotonic residence |
 | `order-linked` | An accepted SDK create disclosed an order identifier |
 | `tick-start`, `tick-end` | Tick boundaries; unsuccessful ticks end with `unknown` |
+
+An OPENING tick may return with `hedge-book-pending` while its depth request is
+in flight. The request's `send-entry` and `receipt` share the initiating tick
+ID, and the receipt can follow that tick's `tick-end`. The decision fields
+appear on the tick that consumes the quote.
 
 An outer `create` receipt includes the adapter's follow-up query. Its inner
 `sdk-create` and `sdk-confirm` spans separate venue acceptance from confirmation.

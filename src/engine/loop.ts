@@ -1,6 +1,6 @@
 import { entrySpreadBp, openingQuoteQty } from './entry-spread';
 import { recordEntrySpreadSnapshot } from './entry-spread-observation';
-import { readEntryPrices } from './entry-quotes';
+import { forgetEntryQuotes, readEntryPrices } from './entry-quotes';
 /**
  * the reconcile loop: OBSERVE (resolve in-doubt orders, re-read open ones) →
  * PROJECT (pure folds) → DECIDE (pure) → ACT (at most ONE wire mutation).
@@ -41,6 +41,8 @@ export interface LoopDeps {
   hedgeNotionalLowerBound?: boolean;
   /** engine-config.json backgroundEntryQuote (entry-quote-refresh.ts); default off. */
   backgroundEntryQuote?: boolean;
+  /** Request a pass after an OPENING tick has deferred on a depth read. */
+  wakeOnEntryQuote?: () => void;
   /** engine-config.json makerFastPoll (maker-fast-poll.ts; config default true); off when unset, e.g. in tests. */
   makerFastPoll?: boolean;
   /** Idle gap while a maker is OPEN (engine-config.json makerFastPollMs); FAST_TICK_MS when unset. */
@@ -702,6 +704,7 @@ function changedPriceIntent(deps: LoopDeps, pair: PairRow): Action | null {
       intent.entryFloorBp === pair.entryFloorBp && intent.haltKind === pair.haltKind &&
       intent.repegBehindBp === pair.repegBehindBp && intent.repegNotBefore === pair.repegNotBefore &&
       intent.hedgeNotBefore === pair.hedgeNotBefore) return null;
+  if (intent.mode !== pair.mode) forgetEntryQuotes(deps.venue, pair.id);
   recordObservation(deps.evidence, 'intent-changed', { mode: intent.mode, policy: intent.pricePolicy, price: intent.limitPrice });
   recordObservation(deps.evidence, 'decision', { action: 'idle', reason: 'intent changed mid-tick', operation: 'intent-changed' });
   return { type: 'idle', reason: 'intent changed mid-tick — deferring to a fresh tick' };
@@ -710,6 +713,7 @@ function changedPriceIntent(deps: LoopDeps, pair: PairRow): Action | null {
 async function tickPairCore(deps: LoopDeps, pairId: string): Promise<Action> {
   const pair0 = deps.store.getPair(pairId);
   if (!pair0 || pair0.mode === 'DONE') {
+    forgetEntryQuotes(deps.venue, pairId);
     forgetHedgeWait(deps.store, pairId);
     return { type: 'idle', reason: 'done' };
   }
@@ -842,7 +846,7 @@ async function tickPairCore(deps: LoopDeps, pairId: string): Promise<Action> {
   const touchA = fetchTouch ? await observeCall(deps.evidence, 'touch', { leg: 'A', contract: pair.a.contract }, () => deps.venue.touch(pair.a.contract, pair.a.side, pair.a.tick, deps.evidence)) : null;
   const bestA = fetchBest ? await observeCall(deps.evidence, 'bestQuote', { leg: 'A', contract: pair.a.contract }, () => deps.venue.bestQuote(pair.a.contract, pair.a.side, pair.a.tick, deps.evidence)) : null;
   const refB = needRefB ? (knownRefB === undefined ? await readRefB() : knownRefB) : '0';
-  const { entryQuoteQty, entryQuoteAgeMs, ...entryPrices } = await readEntryPrices(deps, pair, proj, {
+  const { entryQuoteQty, entryQuoteAgeMs, markEntryQuoteUsed, ...entryPrices } = await readEntryPrices(deps, pair, proj, {
     refB,
     maxClip: pair.maxClip ?? tuning(deps).MAX_CLIP,
   }, fetchRefA, needEntryQuote && !skipMaker);
@@ -905,6 +909,7 @@ async function tickPairCore(deps: LoopDeps, pairId: string): Promise<Action> {
   // and decide() must grade the pause from exactly that.
   const pairForDecide: PairRow = { ...pair, bookOutageStartedAt: nextOutageStart };
   const action = decide(pairForDecide, proj, deps.clock.now(), ctx);
+  markEntryQuoteUsed?.();
   const entrySpread = recordEntrySpreadSnapshot(deps.store, pairForDecide, ctx, entryQuoteQty, deps.clock.now(), action);
   // decide()'s second floor comparison: the resting Maker's own price, which is the one that fills.
   const resting = pair.mode === 'OPENING' && proj.makerOrder?.state === 'OPEN' ? proj.makerOrder.price : null;
@@ -916,7 +921,9 @@ async function tickPairCore(deps: LoopDeps, pairId: string): Promise<Action> {
     restingSpreadBp: entrySpreadBp(pair.a.side, resting, ctx.entryQuoteB) ?? undefined });
   // ---- ACT (≤ 1 wire mutation) ----
   await perform(deps, pair, action);
-  if (deps.store.getPair(pairId)?.mode === 'DONE') forgetHedgeWait(deps.store, pairId);
+  const mode = deps.store.getPair(pairId)?.mode;
+  if (mode !== pair.mode) forgetEntryQuotes(deps.venue, pairId);
+  if (mode === 'DONE') forgetHedgeWait(deps.store, pairId);
   return action;
 }
 
@@ -987,6 +994,16 @@ export function startLoop(deps: LoopDeps, opts?: { signal?: AbortSignal }): { wa
     timer = setTimeout(run, delay);
   };
 
+  const wake = (): void => {
+    if (opts?.signal?.aborted) return;
+    if (running) {
+      wakeQueued = true; // the in-flight pass reschedules immediately when it ends
+      return;
+    }
+    if (timer) clearTimeout(timer);
+    arm(0);
+  };
+
   const flagSleep = (): void => {
     const firedAt = deps.clock.now();
     const due = scheduledAt;
@@ -1009,7 +1026,7 @@ export function startLoop(deps: LoopDeps, opts?: { signal?: AbortSignal }): { wa
     try {
       for (const pair of deps.store.listPairs({ activeOnly: true })) {
         try {
-          const action = await tickPair(deps, pair.id);
+          const action = await tickPair({ ...deps, wakeOnEntryQuote: wake }, pair.id);
           if (action.type !== 'idle') acted = true;
           else if (makerFastPoll(deps.makerFastPoll, deps.store, pair.id)) makerOpen = true;
         } catch (err) {
@@ -1042,15 +1059,5 @@ export function startLoop(deps: LoopDeps, opts?: { signal?: AbortSignal }): { wa
     console.error('[engine] slice catch-up booking failed', err);
   }
   void run();
-  return {
-    wake: (): void => {
-      if (opts?.signal?.aborted) return;
-      if (running) {
-        wakeQueued = true; // the in-flight pass reschedules immediately when it ends
-        return;
-      }
-      if (timer) clearTimeout(timer);
-      arm(0);
-    },
-  };
+  return { wake };
 }

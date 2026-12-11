@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { fxStr } from '../../src/engine/fx';
-import { tickPair } from '../../src/engine/loop';
+import { startLoop, tickPair } from '../../src/engine/loop';
 import { EngineObservation } from '../../src/engine/observation';
 import { mkWorld, A_CONTRACT, B_CONTRACT } from './engine-sim';
 
@@ -13,8 +13,8 @@ function settled<T>(p: Promise<T>, ms = 100): Promise<boolean> {
     .finally(() => clearTimeout(timer));
 }
 
-function world() {
-  const w = mkWorld();
+function world(options?: Parameters<typeof mkWorld>[0]) {
+  const w = mkWorld(options);
   w.deps.backgroundEntryQuote = true;
   w.store.updatePair(w.pairId, { entryFloorBp: '0' });
   w.venue.books.set(B_CONTRACT, { bid: '2501', ask: '2502' });
@@ -204,6 +204,108 @@ describe('background entry quote', () => {
     } finally {
       release(null);
       w.store.close();
+    }
+  });
+
+  it.each([false, true])('wakes a new deal before the idle timer when depth arrives (busy pass=%s)', async busy => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    const { w, stall, release } = world({ deadlineInMs: null });
+    const abort = new AbortController();
+    const depth = stall();
+    let finishLaterBook!: (quote: string | null) => void;
+    const laterBook = new Promise<string | null>(resolve => { finishLaterBook = resolve; });
+    const best = vi.spyOn(w.venue, 'bestQuote').mockReturnValueOnce(laterBook).mockResolvedValue(null);
+    if (busy) {
+      const pair = w.store.getPair(w.pairId)!;
+      w.store.createPair({
+        ...pair, id: 'later', createdAt: pair.createdAt + 1, pricePolicy: 'best', limitPrice: null, entryFloorBp: null,
+      });
+    }
+    try {
+      startLoop({ ...w.deps, backgroundEntryQuote: false, clock: { now: Date.now } }, { signal: abort.signal });
+      await vi.advanceTimersByTimeAsync(50);
+      expect(depth).toHaveBeenCalledTimes(1);
+      expect(w.venue.liveOrder(A_CONTRACT)).toBeUndefined();
+      expect(best).toHaveBeenCalledTimes(busy ? 1 : 0);
+      release('2501');
+      if (busy) {
+        await vi.advanceTimersByTimeAsync(100); // the next deal is still in the current pass
+        expect(w.venue.liveOrder(A_CONTRACT)).toBeUndefined();
+        finishLaterBook(null);
+      }
+      await vi.advanceTimersByTimeAsync(10);
+      expect(w.venue.liveOrder(A_CONTRACT)).toBeDefined();
+      expect(depth).toHaveBeenCalledTimes(1);
+    } finally {
+      abort.abort();
+      finishLaterBook(null);
+      release(null);
+      await vi.advanceTimersByTimeAsync(2_000);
+      w.store.close();
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([false, true])('rechecks an expired failure without canceling the maker (prefetch=%s)', async prefetch => {
+    const { w, stall, release } = world();
+    w.deps.backgroundEntryQuote = prefetch;
+    try {
+      await tickPair(w.deps, w.pairId);
+      const maker = w.venue.liveOrder(A_CONTRACT)!;
+      w.clock.advance(1_000);
+      const depth = stall();
+      expect(await tickPair(w.deps, w.pairId)).toMatchObject({ type: 'idle', reason: 'waiting for hedge book' });
+      release(null);
+      await new Promise<void>(resolve => setImmediate(resolve));
+      w.clock.advance(1_000);
+      expect(await tickPair(w.deps, w.pairId)).toMatchObject({ type: 'idle', reason: 'waiting for hedge book' });
+      depth.mockResolvedValue('2501');
+      expect(await tickPair(w.deps, w.pairId)).toMatchObject({ type: 'idle', reason: 'maker resting' });
+      expect(depth).toHaveBeenCalledTimes(2);
+      expect(w.venue.liveOrder(A_CONTRACT)?.clientText).toBe(maker.clientText);
+      expect(w.store.getPair(w.pairId)?.entryFloorRepriceCount).toBe(0);
+    } finally {
+      release(null);
+      w.store.close();
+    }
+  });
+
+  it.each([false, true])('refreshes a cold receipt only after a tick uses it (consumed=%s)', async consumed => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    const { w, stall, release } = world();
+    vi.setSystemTime(w.clock.now());
+    w.deps.clock = { now: Date.now };
+    try {
+      const depth = stall();
+      expect(await tickPair(w.deps, w.pairId)).toMatchObject({ type: 'idle', reason: 'waiting for hedge book' });
+      release('2501');
+      await new Promise<void>(resolve => setImmediate(resolve));
+      if (consumed) expect(await tickPair(w.deps, w.pairId)).toMatchObject({ type: 'place', leg: 'A' });
+      await vi.advanceTimersByTimeAsync(500);
+      expect(depth).toHaveBeenCalledTimes(consumed ? 2 : 1);
+    } finally {
+      release(null);
+      w.store.close();
+      vi.useRealTimers();
+    }
+  });
+
+  it('drops a pending read when a sub-minimum opening finishes in the same tick', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { w, stall, release } = world({ target: '0.001', a: { minNotional: '10' } });
+    const wake = vi.fn();
+    try {
+      const depth = stall();
+      expect(await tickPair({ ...w.deps, wakeOnEntryQuote: wake }, w.pairId)).toMatchObject({ type: 'finish' });
+      expect(w.store.getPair(w.pairId)?.mode).toBe('DONE');
+      release('2501');
+      await vi.advanceTimersByTimeAsync(550);
+      expect(wake).not.toHaveBeenCalled();
+      expect(depth).toHaveBeenCalledTimes(1);
+    } finally {
+      release(null);
+      w.store.close();
+      vi.useRealTimers();
     }
   });
 

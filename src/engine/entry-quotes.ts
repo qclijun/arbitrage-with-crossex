@@ -1,7 +1,7 @@
 /** Quantity-matched entry-depth observations; no venue or ledger mutations. */
 import { cachedHedgeQuote, forgetHedgeQuote } from './entry-quote-refresh';
 import { convertingClipQty, decideBeforeMakerPrices, type DecideCtx } from './decide';
-import { forgetOpeningQuote, pollOpeningQuote, type HedgeQuote } from './opening-entry-quote';
+import { forgetOpeningQuote, pollOpeningQuote, type HedgeQuote, type OpeningQuote } from './opening-entry-quote';
 import { openingQuoteQty } from './entry-spread';
 import { fx, fxStr } from './fx';
 import { observeCall, type ObservationContext } from './observation';
@@ -13,12 +13,18 @@ interface EntryQuoteDeps {
   evidence?: ObservationContext;
   /** engine-config.json backgroundEntryQuote (entry-quote-refresh.ts); default off. */
   backgroundEntryQuote?: boolean;
+  wakeOnEntryQuote?: () => void;
+}
+
+export function forgetEntryQuotes(venue: VenuePort, pairId: string): void {
+  forgetOpeningQuote(venue, pairId);
+  forgetHedgeQuote(venue, pairId);
 }
 
 export async function readEntryPrices(
   deps: EntryQuoteDeps, pair: PairRow, p: Projection,
   sizing: Pick<DecideCtx, 'refB' | 'maxClip'>, fetchRefA: boolean, fetchEntry: boolean,
-): Promise<Pick<DecideCtx, 'refA' | 'entryQuoteA'> & HedgeQuote & { entryQuoteQty: string }> {
+): Promise<Pick<DecideCtx, 'refA' | 'entryQuoteA'> & OpeningQuote & { entryQuoteQty: string }> {
   // Entry-depth IO must never delay an existing hedge or a risk-reducing cancel.
   const skipEntry = fetchEntry && decideBeforeMakerPrices(pair, p, deps.clock.now(), {
     touchA: null, bestA: null, bookOutageObservedAt: null, refA: '0', ...sizing,
@@ -35,21 +41,26 @@ export async function readEntryPrices(
       () => deps.venue.takerQuote(spec.contract, spec.side, entryQuoteQty, deps.evidence, fresh));
   };
   const entryQuoteA = read && pair.mode === 'CONVERTING' ? await quote('A') : null;
-  const opening = read && pair.mode === 'OPENING';
-  if (!opening) forgetOpeningQuote(deps.venue, pair.id);
   if (!read) {
-    if (deps.backgroundEntryQuote) forgetHedgeQuote(deps.venue, pair.id);
+    forgetEntryQuotes(deps.venue, pair.id);
     return { refA, entryQuoteQty, entryQuoteA, entryQuoteB: null };
   }
+  const opening = pair.mode === 'OPENING';
+  if (!opening) forgetOpeningQuote(deps.venue, pair.id);
   const hedgeQuote = async (): Promise<HedgeQuote> => {
     const result = deps.backgroundEntryQuote
       ? await cachedHedgeQuote(deps.venue, deps.clock, pair, entryQuoteQty, () => quote('B', true))
-      : { quote: await quote('B'), ageMs: undefined };
-    return { entryQuoteB: result.quote, entryQuoteAgeMs: result.ageMs, entryQuoteBFailure: result.quote === null
-      ? deps.venue.entryQuoteFailure?.(pair.b!.contract, pair.b!.side, entryQuoteQty) ?? null : null };
+      : { quote: await quote('B'), ageMs: undefined, markUsed: undefined };
+    return {
+      entryQuoteB: result.quote, entryQuoteAgeMs: result.ageMs, markEntryQuoteUsed: result.markUsed,
+      entryQuoteBFailure: result.quote === null
+        ? deps.venue.entryQuoteFailure?.(pair.b!.contract, pair.b!.side, entryQuoteQty) ?? null : null,
+    };
   };
   const hedge = opening
-    ? await pollOpeningQuote(deps.venue, deps.clock, pair.id, p.makerOrder?.clientId ?? null, entryQuoteQty, hedgeQuote)
+    ? await pollOpeningQuote(
+      deps.venue, deps.clock, pair.id, p.makerOrder?.clientId ?? null, entryQuoteQty, hedgeQuote, deps.wakeOnEntryQuote,
+    )
     : await hedgeQuote();
   return { refA, entryQuoteQty, entryQuoteA, ...hedge };
 }
