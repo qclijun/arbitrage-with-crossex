@@ -18,7 +18,15 @@ import { startLoopScheduler, type SleepGap } from './loop-schedule';
 import { leverageAction, performSetLeverage } from './leverage';
 import { FX_ZERO, fx, fxStr, type Fx } from './fx';
 import { type EngineObservation, type ObservationContext, observeCall, recordObservation } from './observation';
-import { HEDGE_WALL_ALERT, POC_REASON, decide, decideBeforeMakerPrices, project, sizeFor } from './decide';
+import {
+  HEDGE_WALL_ALERT,
+  POC_REASON,
+  decide,
+  decideBeforeMakerPrices,
+  isOpeningTargetSettled,
+  project,
+  sizeFor,
+} from './decide';
 import { classifyGateError } from '../core/errors';
 import type { Store } from './db';
 import type { ClaimEvidence, ClaimInput } from './claim-types';
@@ -779,11 +787,7 @@ async function tickPairCore(deps: LoopDeps, pairId: string): Promise<Action> {
   // dragging Stop/Convert. While frozen (an order in doubt) decide() only ever
   // cancels — which needs no price — so skip all fetches then.
   const frozen = proj.anyPending || proj.anyQuarantined;
-  const openingComplete =
-    pair.mode === 'OPENING' &&
-    proj.allSettled &&
-    fx(proj.residualA) === FX_ZERO &&
-    (pair.b === null || fx(proj.unhedged) === FX_ZERO);
+  const openingComplete = isOpeningTargetSettled(pair, proj);
   const needTouch =
     !frozen &&
     !openingComplete &&

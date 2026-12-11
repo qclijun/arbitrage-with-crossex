@@ -9,6 +9,8 @@ import { gate, orderBody, TEST_KEY, TEST_SECRET } from './helpers/gate-nock';
 
 // D must not raise public book reads: the real adapter's 1s price cache bounds
 // them however short the loop interval gets. Signed order reads do rise.
+const realSetTimeout = globalThis.setTimeout;
+
 beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] }); });
 afterEach(() => { vi.useRealTimers(); nock.cleanAll(); });
 
@@ -34,17 +36,37 @@ async function readsOver5s(makerFastPoll: boolean, pool: boolean) {
     return [200, { data: [{ bids: [['2499', '10', '0', '1']], asks: [['2501', '10', '0', '1']] }] }];
   }).persist();
   const abort = new AbortController();
-  startLoop({ ...w.deps, venue: gateVenue(() => clients, fn => owner.use(fn)), clock: { now: () => Date.now() },
-    makerFastPoll }, { signal: abort.signal });
+  const rawVenue = gateVenue(() => clients, fn => owner.use(fn));
+  let inFlight = 0;
+  const track = <A extends unknown[], R>(fn: (...args: A) => Promise<R>) => (...args: A): Promise<R> => {
+    inFlight++;
+    return fn(...args).finally(() => { inFlight--; });
+  };
+  const venue = {
+    ...rawVenue,
+    create: track(rawVenue.create.bind(rawVenue)),
+    getOrder: track(rawVenue.getOrder.bind(rawVenue)),
+    ...(rawVenue.bestQuote ? { bestQuote: track(rawVenue.bestQuote.bind(rawVenue)) } : {}),
+  };
+  const drain = async () => {
+    for (let i = 0; i < 200; i++) {
+      await vi.advanceTimersByTimeAsync(0);
+      await new Promise<void>(r => setImmediate(r));
+      if (inFlight > 0) await new Promise<void>(r => realSetTimeout(r, 1));
+      else if (i >= 4) break;
+    }
+  };
+  startLoop({ ...w.deps, venue, clock: { now: () => Date.now() }, makerFastPoll }, { signal: abort.signal });
   try {
-    // Virtual time in 10ms steps; real event-loop turns let nock's HTTP replies land.
-    for (let t = 0; t < 5_000; t += 10) {
-      await vi.advanceTimersByTimeAsync(10);
-      for (let i = 0; i < 50; i++) { await vi.advanceTimersByTimeAsync(0); await new Promise(r => setImmediate(r)); }
+    // Wait for initial tick and each 50ms step's in-flight nock/HTTP I/O before advancing virtual time.
+    await drain();
+    for (let t = 0; t < 5_000; t += 50) {
+      await vi.advanceTimersByTimeAsync(50);
+      await drain();
     }
     expect(w.store.listOrders(w.pairId).find(o => o.kind === 'maker')?.state).toBe('OPEN');
     return reads;
-  } finally { abort.abort(); nock.cleanAll(); await owner.close(); w.store.close(); }
+  } finally { abort.abort(); await drain(); nock.cleanAll(); await owner.close(); w.store.close(); }
 }
 
 it.each([false, true])('fast poll keeps public book reads within the 1s cache (signed pool %s)', async (pool) => {

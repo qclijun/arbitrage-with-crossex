@@ -89,6 +89,7 @@ export function startLoopScheduler(
         if (action.type !== 'idle') acted = true;
         else if (makerFastPoll(deps.makerFastPoll, deps.store, pairId)) makerOpen = true;
       } catch (err) {
+        if (opts?.signal?.aborted) return;
         try {
           deps.store.alert('error', pairId, `Deal check failed and retries on its own: ${(err as Error).message}`, deps.clock.now());
         } catch {
@@ -117,6 +118,7 @@ export function startLoopScheduler(
       console.error('[engine] loop pass failed', err);
     } finally {
       running = false;
+      if (opts?.signal?.aborted) return;
       const fast = deps.tuning?.FAST_TICK_MS ?? TUNING.FAST_TICK_MS;
       if (wakeQueued) {
         wakeQueued = false;

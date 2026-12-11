@@ -271,6 +271,16 @@ function finishIfSettled(pair: PairRow, p: Projection, reason: string, hedgeSize
  *   3. per-mode convergence (place/cancel/finish)
  * Returns exactly ONE action; the loop performs at most one wire mutation per tick.
  */
+/** True when OPENING target quantity is filled, hedged (when paired), and all orders have settled. */
+export function isOpeningTargetSettled(pair: PairRow, p: Projection): boolean {
+  return (
+    pair.mode === 'OPENING' &&
+    p.allSettled &&
+    fx(p.residualA) <= FX_ZERO &&
+    (pair.b === null || fx(p.unhedged) === FX_ZERO)
+  );
+}
+
 /** Full decision: all required prices have been attempted. */
 export function decide(pair: PairRow, p: Projection, now: number, ctx: DecideCtx): Action {
   return decideCore(pair, p, now, ctx, false)!;
@@ -510,7 +520,7 @@ function decideCore(pair: PairRow, p: Projection, now: number, ctx: DecideCtx, d
         return { type: 'idle', reason: 'acquisition paused: hedge failed, waiting out its backoff' };
       }
       if (pair.entryFloorBp != null && m?.state === 'OPEN' && m.cancelRequested) return { type: 'cancel', order: m };
-      if (m?.state !== 'OPEN' && fx(p.residualA) <= FX_ZERO && (pair.b === null || fx(p.unhedged) === FX_ZERO)) {
+      if (isOpeningTargetSettled(pair, p)) {
         return finishIfSettled(pair, p, 'target reached', hedgeSized);
       }
       if (deferMaker) return null;
