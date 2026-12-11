@@ -82,7 +82,7 @@ const reasonCodes: ReadonlyArray<readonly [string, string]> = [
   ['A-leg failing repeatedly', 'acquire-wall'], ['convert paused', 'hedge-first'], ['clip backoff', 'clip-backoff'],
   ['clip deferred', 'clip-price-unavailable'], ['acquisition paused: hedge owed', 'hedge-price-unavailable'],
   ['acquisition paused: hedge failed', 'hedge-backoff'], ['book unavailable', 'maker-book-unavailable'],
-  ['maker resting', 'maker-resting'], ['post-only quote rejected', 'post-only-budget'],
+  ['waiting for hedge book', 'hedge-book-pending'], ['maker resting', 'maker-resting'], ['post-only quote rejected', 'post-only-budget'],
   ['the limit price kept crossing', 'maker-reject-budget'], ['maker backoff', 'maker-backoff'],
   ['no price available', 'price-unavailable'], ['intent changed mid-tick', 'intent-changed'], ['done', 'done'],
 ];

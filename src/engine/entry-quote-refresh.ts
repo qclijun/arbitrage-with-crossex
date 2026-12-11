@@ -1,14 +1,9 @@
-/**
- * engine-config.json backgroundEntryQuote: the entry floor's hedge-leg depth
- * quote is refreshed off the tick, so a slow public book read never sits
- * between a Maker fill and the order read that discovers it. Read-only IO; the
- * cache is a process-local memo like the venue's, never recovery state — after
- * a restart the first tick reads synchronously.
- */
+/** Optional prefetch of the hedge leg's entry depth. An OPENING tick polls the result
+ * through pollOpeningQuote, including on a cold start or when this cache expires. */
 import type { Clock, PairRow, VenuePort } from './types';
 
 /** The venue price memo's 1 s (venueGate PRICE_TTL_MS), aged from the quote's receipt rather than the read's start. */
-const MAX_AGE_MS = 1_000;
+export const MAX_AGE_MS = 1_000;
 // shortcut: re-read 500 ms after receipt so a ≤500 ms book read lands before expiry; retune from live read latency (ticket 02).
 const REFRESH_AFTER_MS = MAX_AGE_MS / 2;
 

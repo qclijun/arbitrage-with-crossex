@@ -82,9 +82,13 @@ window 的 safety/resources/queue/noNewErrors/confoundsCleared 审计仍全部�
 `hedgeNotionalLowerBound` 与 `skipUnrelatedMakerWait`（均默认 `false`）分别开启
 [对冲最小名义下界](../src/engine/hedge-lower-bound.ts)与[对冲依赖等待优化](HEDGE-DEPENDENCY.md)；
 回退为改回 `false` 并重启。两项与签名连接池同受上述门禁约束，入口存在不代表可以启用。
-`backgroundEntryQuote`（默认 `false`）把开仓下限的对冲腿深度报价改为[后台刷新](../src/engine/entry-quote-refresh.ts)：
-报价自收到起 500 ms 由定时器在后台重读（跳过 1 秒价格缓存；仅当期间有 tick 读过才续期），满 1 秒即不再使用、本轮同步等待；
-决策观测的 `entryQuoteAgeMs` 记录所用报价的年龄。回退为改回 `false` 并重启。
+开仓使用价差下限时，对冲腿深度读取可以跨 tick 完成。请求在途时，挂单继续查成交并对冲；
+新挂单和依赖价差的自动改价等到报价返回。盘口明确不可用时，沿用原有的下限规则。
+观测中的 `hedge-book-pending` 表示本轮正等待深度报价。[读取逻辑](../src/engine/opening-entry-quote.ts)
+
+`backgroundEntryQuote`（默认 `false`）额外启用预刷新。收到报价 500 ms 后，若期间有 tick 使用过报价，
+定时器重新取数；报价满 1 秒即过期。`entryQuoteAgeMs` 记录所用预刷新报价的年龄。
+改回 `false` 并重启可关闭预刷新。[预刷新逻辑](../src/engine/entry-quote-refresh.ts)
 
 ## 独立回退
 

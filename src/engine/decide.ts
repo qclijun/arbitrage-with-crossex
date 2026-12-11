@@ -497,11 +497,7 @@ function decideCore(pair: PairRow, p: Projection, now: number, ctx: DecideCtx, d
     }
 
     case 'OPENING': {
-      // Hedge-first gating, same rule CONVERTING already applies: never widen an
-      // unhedged gap we cannot currently close. This is reached only when the
-      // hedge is owed but unsubmittable — refB is null, so sizeFor returned null
-      // ("cannot size safely"), so no B order is ever created, so bumpHedgeWall
-      // never fires and hedgeRejectStreak never reaches HEDGE_REJECT_HALT.
+      // An owed hedge with a missing reference cannot be sized.
       // Without this the maker kept re-placing for the full residual and leg A
       // filled to target while nothing hedged it. loop.ts counts the stall so
       // HALTED stays reachable.
@@ -518,7 +514,7 @@ function decideCore(pair: PairRow, p: Projection, now: number, ctx: DecideCtx, d
       const makerPrice = makerIntentPrice(pair, ctx, now);
       const entryBlocked = pair.entryFloorBp != null && pair.b && fx(openingQuoteQty(pair, p)) > FX_ZERO &&
         entrySpreadBelowFloor(pair.a.side, makerPrice, ctx.entryQuoteB, pair.entryFloorBp);
-      const restingEntryBlocked = pair.entryFloorBp != null && pair.b && m?.state === 'OPEN' &&
+      const restingEntryBlocked = !ctx.entryQuotePending && pair.entryFloorBp != null && pair.b && m?.state === 'OPEN' &&
         entrySpreadBelowFloor(pair.a.side, m.price, ctx.entryQuoteB, pair.entryFloorBp);
       if (restingEntryBlocked && m?.state === 'OPEN') return { type: 'cancel', order: m, reprice: 'entry-floor' };
       if (m && m.state === 'OPEN') {
@@ -562,6 +558,7 @@ function decideCore(pair: PairRow, p: Projection, now: number, ctx: DecideCtx, d
             reason: `book unavailable — quoting paused (${Math.floor(outageMs / 1000)}s)`,
           };
         }
+        if (ctx.entryQuotePending) return { type: 'idle', reason: 'waiting for hedge book' };
         // 'best' auto-reprice: a resting quote that has fallen at least
         // REPRICE_LAG_TICKS behind the CURRENT same-side best is canceled and
         // replaced, throttled by (a) at least REPRICE_MIN_INTERVAL_MS since the
@@ -663,6 +660,7 @@ function decideCore(pair: PairRow, p: Projection, now: number, ctx: DecideCtx, d
         const why = `the entry spread fell below the ${pair.entryFloorBp} bp floor ${TUNING.MAX_ENTRY_FLOOR_REPRICE_CYCLES} times, canceling the maker each time — lower the floor and open again`;
         return { type: 'setMode', mode: 'STOPPING', reason: why, haltReason: why };
       }
+      if (ctx.entryQuotePending) return { type: 'idle', reason: 'waiting for hedge book' };
       if (entryBlocked) return { type: 'idle', reason: ENTRY_MAKER_PAUSE_REASON };
       if (pair.entryFloorBp != null && pair.b && m?.cancelRequested && now - pair.lastMakerPlacementAt < TUNING.ENTRY_FLOOR_RECOVERY_MS) {
         return { type: 'idle', reason: 'entry spread recovery: reprice interval' };

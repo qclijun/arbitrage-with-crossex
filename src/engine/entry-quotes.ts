@@ -1,6 +1,7 @@
 /** Quantity-matched entry-depth observations; no venue or ledger mutations. */
 import { cachedHedgeQuote, forgetHedgeQuote } from './entry-quote-refresh';
 import { convertingClipQty, decideBeforeMakerPrices, type DecideCtx } from './decide';
+import { forgetOpeningQuote, pollOpeningQuote, type HedgeQuote } from './opening-entry-quote';
 import { openingQuoteQty } from './entry-spread';
 import { fx, fxStr } from './fx';
 import { observeCall, type ObservationContext } from './observation';
@@ -17,7 +18,7 @@ interface EntryQuoteDeps {
 export async function readEntryPrices(
   deps: EntryQuoteDeps, pair: PairRow, p: Projection,
   sizing: Pick<DecideCtx, 'refB' | 'maxClip'>, fetchRefA: boolean, fetchEntry: boolean,
-): Promise<Pick<DecideCtx, 'refA' | 'entryQuoteA' | 'entryQuoteB' | 'entryQuoteBFailure'> & { entryQuoteQty: string; entryQuoteAgeMs?: number }> {
+): Promise<Pick<DecideCtx, 'refA' | 'entryQuoteA'> & HedgeQuote & { entryQuoteQty: string }> {
   // Entry-depth IO must never delay an existing hedge or a risk-reducing cancel.
   const skipEntry = fetchEntry && decideBeforeMakerPrices(pair, p, deps.clock.now(), {
     touchA: null, bestA: null, bookOutageObservedAt: null, refA: '0', ...sizing,
@@ -34,17 +35,21 @@ export async function readEntryPrices(
       () => deps.venue.takerQuote(spec.contract, spec.side, entryQuoteQty, deps.evidence, fresh));
   };
   const entryQuoteA = read && pair.mode === 'CONVERTING' ? await quote('A') : null;
-  const quoteFailure = () => deps.venue.entryQuoteFailure?.(pair.b!.contract, pair.b!.side, entryQuoteQty) ?? null;
-  if (!deps.backgroundEntryQuote) {
-    const entryQuoteB = read ? await quote('B') : null;
-    return { refA, entryQuoteQty, entryQuoteA, entryQuoteB, entryQuoteBFailure: entryQuoteB === null && read ? quoteFailure() : null };
-  }
+  const opening = read && pair.mode === 'OPENING';
+  if (!opening) forgetOpeningQuote(deps.venue, pair.id);
   if (!read) {
-    forgetHedgeQuote(deps.venue, pair.id);
+    if (deps.backgroundEntryQuote) forgetHedgeQuote(deps.venue, pair.id);
     return { refA, entryQuoteQty, entryQuoteA, entryQuoteB: null };
   }
-  // A timer-fired refresh is observed under the last tick that read the quote.
-  const { quote: entryQuoteB, ageMs } = await cachedHedgeQuote(deps.venue, deps.clock, pair, entryQuoteQty, () => quote('B', true));
-  return { refA, entryQuoteQty, entryQuoteA, entryQuoteB, entryQuoteAgeMs: ageMs,
-    entryQuoteBFailure: entryQuoteB === null ? quoteFailure() : null };
+  const hedgeQuote = async (): Promise<HedgeQuote> => {
+    const result = deps.backgroundEntryQuote
+      ? await cachedHedgeQuote(deps.venue, deps.clock, pair, entryQuoteQty, () => quote('B', true))
+      : { quote: await quote('B'), ageMs: undefined };
+    return { entryQuoteB: result.quote, entryQuoteAgeMs: result.ageMs, entryQuoteBFailure: result.quote === null
+      ? deps.venue.entryQuoteFailure?.(pair.b!.contract, pair.b!.side, entryQuoteQty) ?? null : null };
+  };
+  const hedge = opening
+    ? await pollOpeningQuote(deps.venue, deps.clock, pair.id, p.makerOrder?.clientId ?? null, entryQuoteQty, hedgeQuote)
+    : await hedgeQuote();
+  return { refA, entryQuoteQty, entryQuoteA, ...hedge };
 }

@@ -28,7 +28,7 @@ describe('background entry quote', () => {
     const { w, stall, release } = world();
     let tick: Promise<unknown> | undefined;
     try {
-      await tickPair(w.deps, w.pairId); // first read is synchronous; maker placed
+      await tickPair(w.deps, w.pairId); // immediately available quote; maker placed
       expect(w.venue.liveOrder(A_CONTRACT)).toBeDefined();
       w.clock.advance(600);
       const quote = stall();
@@ -43,7 +43,7 @@ describe('background entry quote', () => {
     }
   });
 
-  it('falls back to a synchronous read once the cached quote is 1 s old, and a missing book still cancels', async () => {
+  it('keeps polling when the quote expires and cancels once the missing book is confirmed', async () => {
     const { w, stall, release } = world();
     try {
       await tickPair(w.deps, w.pairId);
@@ -51,9 +51,10 @@ describe('background entry quote', () => {
       w.clock.advance(1000);
       const quote = stall();
       const tick = tickPair(w.deps, w.pairId);
-      expect(await settled(tick)).toBe(false);
+      expect(await settled(tick)).toBe(true);
+      expect(await tick).toMatchObject({ type: 'idle' });
       release(null);
-      expect(await tick).toMatchObject({ type: 'cancel', order: { clientId: maker.clientText } });
+      expect(await tickPair(w.deps, w.pairId)).toMatchObject({ type: 'cancel', order: { clientId: maker.clientText } });
       expect(quote).toHaveBeenCalledTimes(1);
     } finally { w.store.close(); }
   });
@@ -76,9 +77,10 @@ describe('background entry quote', () => {
       const readsBeforeRetry = quote.mock.calls.length;
       const retry = stall();
       const tick = tickPair(w.deps, w.pairId);
-      expect(await settled(tick)).toBe(false);
+      expect(await settled(tick)).toBe(true);
+      expect(await tick).toMatchObject({ type: 'idle' });
       release(null);
-      expect(await tick).toMatchObject({ type: 'cancel', order: { clientId: maker.clientText } });
+      expect(await tickPair(w.deps, w.pairId)).toMatchObject({ type: 'cancel', order: { clientId: maker.clientText } });
       expect(retry).toHaveBeenCalledTimes(readsBeforeRetry + 1);
     } finally { w.store.close(); }
   });
@@ -90,7 +92,7 @@ describe('background entry quote', () => {
       await tickPair(w.deps, w.pairId); // leaves a 500 ms refresh timer pending
       w.clock.advance(1000); // expire the quote without advancing that timer
       const quote = stall();
-      const tick = tickPair(w.deps, w.pairId); // overlaps the old timer with a synchronous read
+      const tick = tickPair(w.deps, w.pairId); // overlaps the old timer with a tick-triggered read
       release(null);
       await tick;
       expect(quote).toHaveBeenCalledTimes(1);
@@ -146,6 +148,78 @@ describe('background entry quote', () => {
       expect(await settled(tickPair(w.deps, w.pairId))).toBe(true);
       expect(quote).not.toHaveBeenCalled();
       expect([...w.venue.orders.values()].filter(o => o.contract === B_CONTRACT).map(o => fxStr(o.cum))).toEqual(['0.05']);
+    } finally {
+      release(null);
+      w.store.close();
+    }
+  });
+
+  it.each([false, true])('hedges fills arriving during a stalled depth read (prefetch=%s)', async prefetch => {
+    const { w, stall, release } = world();
+    w.deps.backgroundEntryQuote = prefetch;
+    try {
+      await tickPair(w.deps, w.pairId);
+      const maker = w.venue.liveOrder(A_CONTRACT)!;
+      w.clock.advance(1_000);
+      const quote = stall();
+      const pending = tickPair(w.deps, w.pairId);
+      expect(await settled(pending)).toBe(true);
+      expect(await pending).toMatchObject({ type: 'idle', reason: 'waiting for hedge book' });
+      w.clock.advance(1779); // observed Lighter request duration; the stub stays pending
+      expect(await tickPair(w.deps, w.pairId)).toMatchObject({ type: 'idle' });
+      expect(quote).toHaveBeenCalledTimes(1);
+      w.venue.fill(maker.clientText, '0.05');
+      expect(await tickPair(w.deps, w.pairId)).toMatchObject({ type: 'place', leg: 'B', qty: '0.05' });
+      expect(quote).toHaveBeenCalledTimes(1);
+      expect(w.venue.liveOrder(A_CONTRACT)?.clientText).toBe(maker.clientText);
+      w.venue.fill(maker.clientText, '0.02');
+      expect(await tickPair(w.deps, w.pairId)).toMatchObject({ type: 'place', leg: 'B', qty: '0.02' });
+      release('1'); // the adverse quote for the old full quantity arrives after both hedges
+      quote.mockResolvedValue('2501');
+      expect((await tickPair(w.deps, w.pairId)).type).toBe('idle');
+      expect(w.venue.liveOrder(A_CONTRACT)?.clientText).toBe(maker.clientText);
+      expect([...w.venue.orders.values()].filter(o => o.contract === B_CONTRACT).map(o => fxStr(o.cum))).toEqual(['0.05', '0.02']);
+    } finally {
+      release(null);
+      w.store.close();
+    }
+  });
+
+  it('defers a new maker until its own quote is ready and discards an expired receipt', async () => {
+    const { w, stall, release } = world();
+    w.deps.backgroundEntryQuote = false;
+    try {
+      const quote = stall();
+      expect(await tickPair(w.deps, w.pairId)).toMatchObject({ type: 'idle', reason: 'waiting for hedge book' });
+      expect(w.venue.liveOrder(A_CONTRACT)).toBeUndefined();
+      release('2501');
+      await new Promise<void>(resolve => setImmediate(resolve));
+      w.clock.advance(1_000);
+      expect((await tickPair(w.deps, w.pairId)).type).toBe('idle');
+      quote.mockResolvedValue('1');
+      expect((await tickPair(w.deps, w.pairId)).type).toBe('idle');
+      expect(w.venue.liveOrder(A_CONTRACT)).toBeUndefined();
+      quote.mockResolvedValue('2501');
+      expect(await tickPair(w.deps, w.pairId)).toMatchObject({ type: 'place', leg: 'A' });
+    } finally {
+      release(null);
+      w.store.close();
+    }
+  });
+
+  it('processes a stop with depth still in flight and ignores the late result', async () => {
+    const { w, stall, release } = world();
+    try {
+      await tickPair(w.deps, w.pairId);
+      w.clock.advance(1_000);
+      stall();
+      expect(await tickPair(w.deps, w.pairId)).toMatchObject({ type: 'idle', reason: 'waiting for hedge book' });
+      w.store.updatePair(w.pairId, { mode: 'STOPPING' });
+      expect((await tickPair(w.deps, w.pairId)).type).toBe('cancel');
+      release('2501');
+      await tickPair(w.deps, w.pairId);
+      expect(w.store.getPair(w.pairId)?.mode).toBe('DONE');
+      expect(w.venue.liveOrder(A_CONTRACT)).toBeUndefined();
     } finally {
       release(null);
       w.store.close();

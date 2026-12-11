@@ -24,5 +24,7 @@ export interface DecideCtx {
   maxClip: string;
   entryQuoteA?: string | null;
   entryQuoteB?: string | null;
+  /** Opening depth read in flight; no new floor observation yet. */
+  entryQuotePending?: boolean;
   entryQuoteBFailure?: EntryQuoteFailure | null;
 }
