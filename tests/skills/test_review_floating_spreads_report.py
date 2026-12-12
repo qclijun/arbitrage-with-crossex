@@ -53,7 +53,7 @@ def run_report(slices, positions=None, boros_legs=None, rates_calls=None,
     def fake_current(http, venue, base, quote):
         if current_calls is not None:
             current_calls.append((venue, base, quote))
-        if venue == 'BINANCE' and current_value is not None:
+        if venue in ('BINANCE', 'GATE') and current_value is not None:
             return current_value
         raise spreads.Gap(f'{venue} current rate: held contract {base}{quote} is not read directly')
 
@@ -172,6 +172,24 @@ class OwnershipReportTest(unittest.TestCase):
                                current_calls=calls, current_value=0.02)
         self.assertAlmostEqual(report['floating'][0]['now'], 8.0)
         self.assertEqual(calls, [('BINANCE', 'BTC', 'USDC')])
+        self.assertFalse(any('current rate' in g for g in report['gaps']))
+
+    def test_now_reads_the_held_gate_contract_direct_when_the_page_has_no_leg_for_it(self):
+        # The page row exists but carries no GATE leg (its bulk feed failed
+        # that round): the held BTC_USDT contract is still read direct.
+        slices = [{'id': 'fs-gate', 'kind': 'funding-two-leg', 'legs': [
+            {'contract': 'HYPERLIQUID_FUTURE_BTC_USDC', 'side': 'short', 'qty': '0.1224'},
+            {'contract': 'GATE_FUTURE_BTC_USDT', 'side': 'long', 'qty': '0.1224'},
+        ]}]
+        positions = [position('HYPERLIQUID_FUTURE_BTC_USDC', -0.1224),
+                     position('GATE_FUTURE_BTC_USDT', 0.1224)]
+        page_rows = [{'underlying': 'BTC', 'venues': [
+            {'venue': 'HYPERLIQUID', 'symbol': 'HYPERLIQUID_FUTURE_BTC_USDC', 'apr': 0.10}]}]
+        calls = []
+        _, report = run_report(slices, positions, [], page_rows=page_rows,
+                               current_calls=calls, current_value=0.02)
+        self.assertAlmostEqual(report['floating'][0]['now'], 8.0)
+        self.assertEqual(calls, [('GATE', 'BTC', 'USDT')])
         self.assertFalse(any('current rate' in g for g in report['gaps']))
 
     def test_now_stays_unknown_when_both_quotes_are_held_at_one_venue(self):

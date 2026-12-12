@@ -123,6 +123,42 @@ def rates_public(http, venue, coin, since, now, quote=None):
     return [(int(t), float(r), None) for t, r in rows]
 
 
+def _finite_rate(raw, venue, symbol):
+    try:
+        rate = float(raw)
+    except (TypeError, ValueError) as exc:
+        raise Gap(f'{venue} current rate: no rate for {symbol}') from exc
+    if isinstance(raw, bool) or not math.isfinite(rate):
+        raise Gap(f'{venue} current rate: no rate for {symbol}')
+    return rate
+
+
+def _gate_current_apr(http, coin, quote):
+    """Gate USDT perp's own current rate: the single-contract reply carries
+    `funding_rate` per `funding_interval` seconds (the same fields the server
+    bulk feed parses). Only the USDT contract is read — Gate lists no other
+    quote in this book, so a USDC hold is a Gap, never the USDT stand-in."""
+    if quote.upper() != 'USDT':
+        raise Gap(f'GATE current rate: held contract {coin}{quote} is not read directly')
+    contract = f'{coin.upper()}_USDT'
+    host = funding_venues.VENUES['GATE'].host
+    try:
+        row = http('GATE', f'{host}/futures/usdt/contracts/{contract}')
+    except Exception as exc:  # noqa: BLE001 - any venue breakage is a coverage gap
+        raise Gap(f'GATE current rate: {exc}') from exc
+    if not isinstance(row, dict) or row.get('name') != contract or row.get('in_delisting') is True:
+        raise Gap(f'GATE current rate: reply is not for {contract}')
+    rate = _finite_rate(row.get('funding_rate'), 'GATE', contract)
+    raw_interval = row.get('funding_interval')
+    try:
+        seconds = float(raw_interval)
+    except (TypeError, ValueError) as exc:
+        raise Gap(f'GATE current rate: bad interval for {contract}') from exc
+    if isinstance(raw_interval, bool) or not math.isfinite(seconds) or seconds <= 0:
+        raise Gap(f'GATE current rate: bad interval for {contract}')
+    return rate * HOURS_IN_YEAR / (seconds / 3600)
+
+
 def current_apr(http, venue, coin, quote):
     """Annualised current funding (fraction) of the exact contract we hold.
 
@@ -130,8 +166,12 @@ def current_apr(http, venue, coin, quote):
     Binance USDC leg has no page rate. Read that contract direct instead of
     borrowing the USDT quote: premiumIndex for the rate, fundingInfo for its
     settlement interval (8 h default when the symbol is absent there, as the
-    server feed does). Anything else — another venue, no quote, a mismatched
-    or malformed reply — is a Gap, never the USDT stand-in."""
+    server feed does). A Gate leg the page is missing (its bulk feed failed
+    that round) reads its single USDT contract the same way. Anything else —
+    another venue, no quote, a mismatched or malformed reply — is a Gap,
+    never the USDT stand-in."""
+    if venue.upper() == 'GATE' and quote:
+        return _gate_current_apr(http, coin, quote)
     if not quote or venue.upper() != 'BINANCE':
         raise Gap(f'{venue} current rate: held contract {coin}{quote or ""} is not read directly')
     symbol = f'{coin.upper()}{quote.upper()}'
@@ -143,13 +183,7 @@ def current_apr(http, venue, coin, quote):
         raise Gap(f'{venue} current rate: {exc}') from exc
     if not isinstance(premium, dict) or premium.get('symbol') != symbol:
         raise Gap(f'{venue} current rate: reply is not for {symbol}')
-    raw_rate = premium.get('lastFundingRate')
-    try:
-        rate = float(raw_rate)
-    except (TypeError, ValueError) as exc:
-        raise Gap(f'{venue} current rate: no rate for {symbol}') from exc
-    if isinstance(raw_rate, bool) or not math.isfinite(rate):
-        raise Gap(f'{venue} current rate: no rate for {symbol}')
+    rate = _finite_rate(premium.get('lastFundingRate'), 'BINANCE', symbol)
     if not isinstance(info, list):
         raise Gap(f'{venue} current rate: fundingInfo is not a list')
     hours = 8

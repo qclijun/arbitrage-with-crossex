@@ -33,6 +33,13 @@ def fake_premium_http(premium, info):
     return call
 
 
+def fake_gate_http(row):
+    """Venue http stub: the single-contract read -> `row`."""
+    def call(venue, url, body=None):
+        return row
+    return call
+
+
 class LighterRateTest(unittest.TestCase):
     def test_percent_per_hour_becomes_a_fraction(self):
         # 0.0004 percent per hour is 4e-6, not 4e-4: the tool's first version
@@ -267,6 +274,35 @@ class LocalFundingDbTest(unittest.TestCase):
         absent = fake_premium_http({'symbol': 'BTCUSDC', 'lastFundingRate': '0.0001'}, [])
         self.assertAlmostEqual(funding_sources.current_apr(absent, 'BINANCE', 'BTC', 'USDC'),
                                0.0001 * 8760 / 8)
+
+    def test_current_apr_reads_the_held_gate_contract(self):
+        import funding_sources
+
+        # The page's GATE bulk feed failed that round, so the leg is read off
+        # its single USDT contract: rate per funding_interval seconds.
+        gate = fake_gate_http({'name': 'BTC_USDT', 'funding_rate': '0.0003',
+                               'funding_interval': 28800, 'in_delisting': False})
+        self.assertAlmostEqual(funding_sources.current_apr(gate, 'GATE', 'BTC', 'USDT'),
+                               0.0003 * 8760 / 8)
+        four_hour = fake_gate_http({'name': 'ETH_USDT', 'funding_rate': '0.0002',
+                                    'funding_interval': 14400, 'in_delisting': False})
+        self.assertAlmostEqual(funding_sources.current_apr(four_hour, 'GATE', 'ETH', 'USDT'),
+                               0.0002 * 8760 / 4)
+
+    def test_current_apr_fails_closed_off_the_held_gate_contract(self):
+        import funding_sources
+
+        good = {'name': 'BTC_USDT', 'funding_rate': '0.0001', 'funding_interval': 28800}
+        for row in ({**good, 'name': 'ETH_USDT'}, {**good, 'in_delisting': True},
+                    {**good, 'funding_rate': 'nan'}, {**good, 'funding_rate': True},
+                    {**good, 'funding_interval': 0}, {**good, 'funding_interval': None}):
+            with self.assertRaises(funding_sources.Gap):
+                funding_sources.current_apr(fake_gate_http(row), 'GATE', 'BTC', 'USDT')
+        # A non-USDT Gate hold is never priced off the USDT contract.
+        with self.assertRaises(funding_sources.Gap):
+            funding_sources.current_apr(fake_gate_http(good), 'GATE', 'BTC', 'USDC')
+        with self.assertRaises(funding_sources.Gap):
+            funding_sources.current_apr(fake_gate_http(good), 'GATE', 'BTC', None)
 
     def test_current_apr_fails_closed_off_the_held_contract(self):
         import funding_sources
