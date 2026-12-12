@@ -149,37 +149,6 @@ class UnbookedTest(unittest.TestCase):
         self.assertEqual(gaps, [])
 
 
-class PageSpreadTest(unittest.TestCase):
-    ROW = {'underlying': 'ETH', 'venues': [
-        {'venue': 'LIGHTER', 'symbol': 'LIGHTER_FUTURE_ETH_USDC', 'apr': 0.0788},
-        {'venue': 'OKX', 'symbol': 'OKX_FUTURE_ETH_USDT', 'apr': 0.0205}]}
-
-    def test_short_minus_long_in_percent(self):
-        apr, why = book.page_spread(self.ROW, 'LIGHTER', 'OKX',
-                                      {'LIGHTER': {'USDC'}, 'OKX': {'USDT'}})
-        self.assertAlmostEqual(apr, 5.83, places=6)
-        self.assertIsNone(why)
-
-    def test_an_unquoted_venue_is_a_gap(self):
-        apr, why = book.page_spread(self.ROW, 'LIGHTER', 'DERIBIT', {})
-        self.assertIsNone(apr)
-        self.assertIn('DERIBIT', why)
-
-    def test_the_other_contract_is_a_gap_not_a_guess(self):
-        # BINANCE lists both USDT and USDC; the page keeps whichever it saw first.
-        row = {'underlying': 'ETH', 'venues': [
-            {'venue': 'BINANCE', 'symbol': 'BINANCE_FUTURE_ETH_USDC', 'apr': 0.04},
-            {'venue': 'OKX', 'symbol': 'OKX_FUTURE_ETH_USDT', 'apr': 0.02}]}
-        apr, why = book.page_spread(row, 'BINANCE', 'OKX', {'BINANCE': {'USDT'}})
-        self.assertIsNone(apr)
-        self.assertIn('USDC', why)
-
-    def test_no_row_is_a_gap(self):
-        apr, why = book.page_spread(None, 'LIGHTER', 'OKX', {})
-        self.assertIsNone(apr)
-        self.assertIn('no row', why)
-
-
 class WindowTest(unittest.TestCase):
     def test_an_hourly_series_annualises_over_the_window(self):
         # 24 settlements of +1e-5 against 0 is 2.4e-4 over one day = 8.76 % a year.

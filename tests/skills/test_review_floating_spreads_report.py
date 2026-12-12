@@ -23,7 +23,8 @@ def position(symbol, qty):
     return {'symbol': symbol, 'positionQty': str(qty), 'positionValue': str(abs(qty) * 80_000)}
 
 
-def run_report(slices, positions=None, boros_legs=None, rates_calls=None):
+def run_report(slices, positions=None, boros_legs=None, rates_calls=None,
+               page_rows=None, current_calls=None, current_value=None):
     boros_leg = {'marketId': 243, 'venue': 'HYPERLIQUID', 'side': 'SHORT', 'sizeToken': 0.1224,
                  'entryApr': 0.03, 'settleFeeApr': 0.001, 'spreadVenues': ['HYPERLIQUID', 'GATE'],
                  'maturity': MATURITY, 'notionalUsd': 10_000}
@@ -41,7 +42,7 @@ def run_report(slices, positions=None, boros_legs=None, rates_calls=None):
         if path == f'/api/asset-view/{ADDRESS}':
             return {'assets': [{'base': 'BTC', 'borosOpen': boros_legs}]}
         if path == '/api/funding-spreads':
-            return {'rows': []}
+            return {'rows': page_rows or []}
         raise AssertionError(path)
 
     def fake_rates(http, venue, base, since, now, quote=None):
@@ -49,9 +50,17 @@ def run_report(slices, positions=None, boros_legs=None, rates_calls=None):
             rates_calls.append((venue, base, quote))
         return []
 
+    def fake_current(http, venue, base, quote):
+        if current_calls is not None:
+            current_calls.append((venue, base, quote))
+        if venue == 'BINANCE' and current_value is not None:
+            return current_value
+        raise spreads.Gap(f'{venue} current rate: held contract {base}{quote} is not read directly')
+
     with mock.patch.object(spreads, 'api', side_effect=fake_api), \
             mock.patch.object(spreads, 'risk_root', return_value=ADDRESS), \
             mock.patch.object(spreads, 'rates', side_effect=fake_rates), \
+            mock.patch.object(spreads, 'current_apr', side_effect=fake_current), \
             mock.patch.object(spreads.time, 'time', return_value=NOW_MS / 1000), \
             mock.patch('sys.argv', ['spreads.py', '--json']), \
             mock.patch('sys.stdout', new_callable=io.StringIO) as out:
@@ -127,6 +136,50 @@ class OwnershipReportTest(unittest.TestCase):
         self.assertTrue(all(v is None for v in report['floating'][0]['windows'].values()))
         self.assertFalse(any(v == 'BINANCE' for v, _, _ in calls))
         self.assertTrue(any('multiple held quotes' in g and 'BINANCE' in g for g in report['gaps']))
+
+    def test_now_reads_the_held_quote_direct_when_the_page_quotes_the_other(self):
+        # The page keeps one contract per venue (USDT first), so a held Binance
+        # USDC leg has no page rate: read BTCUSDC direct, never borrow BTCUSDT.
+        slices = [{'id': 'fs-usdc', 'kind': 'funding-two-leg', 'legs': [
+            {'contract': 'HYPERLIQUID_FUTURE_BTC_USDC', 'side': 'short', 'qty': '0.1224'},
+            {'contract': 'BINANCE_FUTURE_BTC_USDC', 'side': 'long', 'qty': '0.1224'},
+        ]}]
+        positions = [position('HYPERLIQUID_FUTURE_BTC_USDC', -0.1224),
+                     position('BINANCE_FUTURE_BTC_USDC', 0.1224)]
+        page_rows = [{'underlying': 'BTC', 'venues': [
+            {'venue': 'HYPERLIQUID', 'symbol': 'HYPERLIQUID_FUTURE_BTC_USDC', 'apr': 0.10},
+            {'venue': 'BINANCE', 'symbol': 'BINANCE_FUTURE_BTC_USDT', 'apr': 0.05}]}]
+        calls = []
+        _, report = run_report(slices, positions, [], page_rows=page_rows,
+                               current_calls=calls, current_value=0.02)
+        self.assertAlmostEqual(report['floating'][0]['now'], 8.0)
+        self.assertEqual(calls, [('BINANCE', 'BTC', 'USDC')])
+        self.assertFalse(any('spread page quotes BINANCE' in g for g in report['gaps']))
+
+    def test_now_stays_unknown_when_both_quotes_are_held_at_one_venue(self):
+        # Both quotes held: the page leg prices only part of the book, so `now`
+        # is ambiguous like the settled windows — no direct read guessed either.
+        slices = [
+            {'id': 'fs-t', 'kind': 'funding-two-leg', 'legs': [
+                {'contract': 'HYPERLIQUID_FUTURE_BTC_USDC', 'side': 'short', 'qty': '0.1224'},
+                {'contract': 'BINANCE_FUTURE_BTC_USDT', 'side': 'long', 'qty': '0.1224'}]},
+            {'id': 'fs-c', 'kind': 'funding-two-leg', 'legs': [
+                {'contract': 'HYPERLIQUID_FUTURE_BTC_USDC', 'side': 'short', 'qty': '0.1224'},
+                {'contract': 'BINANCE_FUTURE_BTC_USDC', 'side': 'long', 'qty': '0.1224'}]},
+        ]
+        positions = [position('HYPERLIQUID_FUTURE_BTC_USDC', -0.2448),
+                     position('BINANCE_FUTURE_BTC_USDT', 0.1224),
+                     position('BINANCE_FUTURE_BTC_USDC', 0.1224)]
+        page_rows = [{'underlying': 'BTC', 'venues': [
+            {'venue': 'HYPERLIQUID', 'symbol': 'HYPERLIQUID_FUTURE_BTC_USDC', 'apr': 0.10},
+            {'venue': 'BINANCE', 'symbol': 'BINANCE_FUTURE_BTC_USDT', 'apr': 0.05}]}]
+        calls = []
+        _, report = run_report(slices, positions, [], page_rows=page_rows,
+                               current_calls=calls, current_value=0.02)
+        self.assertIsNone(report['floating'][0]['now'])
+        self.assertFalse(any(v == 'BINANCE' for v, _, _ in calls))
+        self.assertTrue(any('current rate' in g and 'multiple held quotes' in g and 'BINANCE' in g
+                            for g in report['gaps']))
 
     def test_partial_window_coverage_is_explicit_in_the_totals(self):
         slices = [{'id': 'fs-one', 'kind': 'funding-two-leg', 'legs': [

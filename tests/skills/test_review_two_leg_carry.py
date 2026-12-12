@@ -250,6 +250,45 @@ class LocalFundingDbTest(unittest.TestCase):
             funding_sources.rates_public(None, 'BINANCE', 'BTC', OPEN, OPEN + HOUR)
             self.assertIsNone(hist.call_args.kwargs['symbol'])
 
+    def test_current_apr_reads_the_held_binance_contract(self):
+        import funding_sources
+
+        def fake_http(premium, info):
+            def call(venue, url, body=None):
+                return premium if 'premiumIndex' in url else info
+            return call
+
+        four_hour = fake_http({'symbol': 'BTCUSDC', 'lastFundingRate': '0.0002'},
+                              [{'symbol': 'BTCUSDC', 'fundingIntervalHours': 4}])
+        self.assertAlmostEqual(funding_sources.current_apr(four_hour, 'BINANCE', 'BTC', 'USDC'),
+                               0.0002 * 8760 / 4)
+        absent = fake_http({'symbol': 'BTCUSDC', 'lastFundingRate': '0.0001'}, [])
+        self.assertAlmostEqual(funding_sources.current_apr(absent, 'BINANCE', 'BTC', 'USDC'),
+                               0.0001 * 8760 / 8)
+
+    def test_current_apr_fails_closed_off_the_held_contract(self):
+        import funding_sources
+
+        def fake_http(premium, info):
+            def call(venue, url, body=None):
+                return premium if 'premiumIndex' in url else info
+            return call
+
+        wrong_symbol = fake_http({'symbol': 'BTCUSDT', 'lastFundingRate': '0.0001'}, [])
+        with self.assertRaises(funding_sources.Gap):
+            funding_sources.current_apr(wrong_symbol, 'BINANCE', 'BTC', 'USDC')
+        with self.assertRaises(funding_sources.Gap):
+            funding_sources.current_apr(wrong_symbol, 'HYPERLIQUID', 'BTC', 'USDC')
+        with self.assertRaises(funding_sources.Gap):
+            funding_sources.current_apr(wrong_symbol, 'BINANCE', 'BTC', None)
+        bad_interval = fake_http({'symbol': 'BTCUSDC', 'lastFundingRate': '0.0001'},
+                                 [{'symbol': 'BTCUSDC', 'fundingIntervalHours': 0}])
+        with self.assertRaises(funding_sources.Gap):
+            funding_sources.current_apr(bad_interval, 'BINANCE', 'BTC', 'USDC')
+        nan_rate = fake_http({'symbol': 'BTCUSDC', 'lastFundingRate': 'nan'}, [])
+        with self.assertRaises(funding_sources.Gap):
+            funding_sources.current_apr(nan_rate, 'BINANCE', 'BTC', 'USDC')
+
     def test_rates_prefers_fresh_gap_free_local_sqlite(self):
         import funding_sources
         with tempfile.TemporaryDirectory() as tmp:

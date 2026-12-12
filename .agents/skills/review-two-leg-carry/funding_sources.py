@@ -12,6 +12,7 @@ and at what price", and raises Gap when it cannot.
 """
 
 import json
+import math
 import os
 import sqlite3
 import sys
@@ -30,6 +31,7 @@ HOUR_MS = 3_600_000
 DAY_MS = 86_400_000
 FUNDING_DB = ROOT / 'data/funding-history.sqlite'
 EIGHT_HOUR_VENUES = {'BINANCE', 'BYBIT', 'OKX', 'GATE', 'ASTER'}
+HOURS_IN_YEAR = 365 * 24
 
 
 class Gap(Exception):
@@ -119,6 +121,49 @@ def rates_public(http, venue, coin, since, now, quote=None):
     if not rows:
         raise Gap(f'{venue} history: empty for {coin}')
     return [(int(t), float(r), None) for t, r in rows]
+
+
+def current_apr(http, venue, coin, quote):
+    """Annualised current funding (fraction) of the exact contract we hold.
+
+    The spread page keeps one contract per venue and prefers USDT, so a held
+    Binance USDC leg has no page rate. Read that contract direct instead of
+    borrowing the USDT quote: premiumIndex for the rate, fundingInfo for its
+    settlement interval (8 h default when the symbol is absent there, as the
+    server feed does). Anything else — another venue, no quote, a mismatched
+    or malformed reply — is a Gap, never the USDT stand-in."""
+    if not quote or venue.upper() != 'BINANCE':
+        raise Gap(f'{venue} current rate: held contract {coin}{quote or ""} is not read directly')
+    symbol = f'{coin.upper()}{quote.upper()}'
+    host = funding_venues.VENUES['BINANCE'].host
+    try:
+        premium = http('BINANCE', f'{host}/fapi/v1/premiumIndex?symbol={symbol}')
+        info = http('BINANCE', f'{host}/fapi/v1/fundingInfo')
+    except Exception as exc:  # noqa: BLE001 - any venue breakage is a coverage gap
+        raise Gap(f'{venue} current rate: {exc}') from exc
+    if not isinstance(premium, dict) or premium.get('symbol') != symbol:
+        raise Gap(f'{venue} current rate: reply is not for {symbol}')
+    try:
+        rate = float(premium['lastFundingRate'])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise Gap(f'{venue} current rate: no rate for {symbol}') from exc
+    if not math.isfinite(rate):
+        raise Gap(f'{venue} current rate: no rate for {symbol}')
+    if not isinstance(info, list):
+        raise Gap(f'{venue} current rate: fundingInfo is not a list')
+    hours = 8
+    for row in info:
+        if isinstance(row, dict) and row.get('symbol') == symbol:
+            raw = row.get('fundingIntervalHours')
+            try:
+                parsed = float(raw)
+            except (TypeError, ValueError) as exc:
+                raise Gap(f'{venue} current rate: bad interval for {symbol}') from exc
+            if isinstance(raw, bool) or not math.isfinite(parsed) or parsed <= 0 or parsed != int(parsed):
+                raise Gap(f'{venue} current rate: bad interval for {symbol}')
+            hours = int(parsed)
+            break
+    return rate * HOURS_IN_YEAR / hours
 
 
 _LIGHTER = {}

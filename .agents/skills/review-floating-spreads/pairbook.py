@@ -140,22 +140,39 @@ def ownership_note(key, ownership):
             '数值已计入并按 Boros 覆盖分段，未归属不等于未对冲或需要认领')
 
 
-def page_spread(row, short, long, accepted):
-    """Our pair's own two legs off the spread page, short minus long, in percent per year.
-    `accepted` maps each venue to the quotes we actually hold there; a page quoting the
-    other one (USDT vs USDC) is a gap, not a guess."""
+def page_leg(row, venue, accepted):
+    """One leg's page APR (fraction) when the page prices a contract we hold.
+
+    `accepted` is the set of quotes actually held at `venue`. A page quoting
+    another one (USDT vs USDC) is a gap, not a guess; holding several quotes
+    there is ambiguous even when the page quotes one of them, because the leg
+    aggregates both series. Returns (apr, why); exactly one is set, and an
+    apr of 0.0 is a real quote (Deribit's damper), not a missing leg."""
     if row is None:
         return None, 'the spread page has no row for this coin'
-    by_venue = {v['venue']: v for v in row['venues']}
-    for venue in (short, long):
-        quote = by_venue.get(venue)
-        if quote is None:
-            return None, f'{venue} has no current rate on the spread page'
-        have = parts(quote['symbol'])[2]
-        want = accepted.get(venue) or set()
-        if want and have not in want:
-            return None, f'the spread page quotes {venue} {have}, the position is {venue} {" or ".join(sorted(want))}'
-    return (by_venue[short]['apr'] - by_venue[long]['apr']) * 100, None
+    quoted = next((v for v in row['venues'] if v['venue'] == venue), None)
+    if quoted is None:
+        return None, f'{venue} has no current rate on the spread page'
+    have = parts(quoted['symbol'])[2]
+    want = accepted or set()
+    if len(want) > 1:
+        base = parts(quoted['symbol'])[1]
+        return None, (f'{venue} current rate: multiple held quotes '
+                      f'{" or ".join(sorted(want))} for {base}; current rate is ambiguous')
+    if want and have not in want:
+        return None, f'the spread page quotes {venue} {have}, the position is {venue} {" or ".join(sorted(want))}'
+    return quoted['apr'], None
+
+
+def page_spread(row, short, long_, accepted):
+    """Our pair's own two legs off the spread page, short minus long, in percent per year."""
+    legs = {}
+    for venue in (short, long_):
+        apr, why = page_leg(row, venue, accepted.get(venue) if accepted else None)
+        if why is not None:
+            return None, why
+        legs[venue] = apr
+    return (legs[short] - legs[long_]) * 100, None
 
 
 def boros_pair(leg):

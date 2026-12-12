@@ -37,7 +37,7 @@ sys.path.insert(0, str(CARRY))
 
 import pairbook  # noqa: E402
 import funding_windows  # noqa: E402
-from funding_sources import HOUR_MS, PROXY, Gap, api, rates  # noqa: E402
+from funding_sources import HOUR_MS, PROXY, Gap, api, current_apr, rates  # noqa: E402
 import funding_venues  # noqa: E402
 
 DEFAULT_HOURS = (24, 168, 720)
@@ -171,6 +171,7 @@ def main():
         page_ok = False
         gaps.append(f'spread page unreadable ({exc}): "now" is blank, the settled windows still stand')
 
+    http = funding_venues.Http(proxy=PROXY)
     series = {}
 
     def history(venue, base, quote):
@@ -181,11 +182,24 @@ def main():
         key = (venue, base, quote)
         if key not in series:
             try:
-                series[key] = rates(funding_venues.Http(proxy=PROXY), venue, base,
+                series[key] = rates(http, venue, base,
                                     now - max(hours) * HOUR_MS, now, quote=quote)
             except Gap as exc:
                 series[key] = exc
         return series[key]
+
+    currents = {}
+
+    def current_leg(venue, base, quote):
+        # The held contract's own current rate for a leg the page prices in
+        # another quote (or not at all); cached per (venue, coin, quote).
+        key = (venue, base, quote)
+        if key not in currents:
+            try:
+                currents[key] = current_apr(http, venue, base, quote)
+            except Gap as exc:
+                currents[key] = exc
+        return currents[key]
 
     locked, floating = [], []
     for key, ownership in sorted(pairs.items()):
@@ -211,9 +225,28 @@ def main():
             continue
         row = page.get(base)
         accepted = {venue: quotes.get((base, venue), set()) for venue in (short, long_)}
-        current, why = pairbook.page_spread(row, short, long_, accepted) if page_ok else (None, None)
-        if why:
-            gaps.append(f'{base} {short}/{long_}: {why}')
+        legs, current = {}, None
+        if page_ok:
+            # Page first; a leg the page prices in another quote (or not at all)
+            # is read direct on the held contract — never by borrowing that
+            # quote. Several held quotes stay ambiguous, exactly like the
+            # settled windows below.
+            whys = []
+            for venue in (short, long_):
+                apr, why = pairbook.page_leg(row, venue, accepted[venue])
+                if apr is not None:
+                    legs[venue] = apr
+                elif len(accepted[venue]) == 1:
+                    got = current_leg(venue, base, next(iter(accepted[venue])))
+                    if isinstance(got, Gap):
+                        whys.append(f'{why}; direct read failed: {got}')
+                    else:
+                        legs[venue] = got
+                else:
+                    whys.append(why)
+            if len(legs) == 2:
+                current = (legs[short] - legs[long_]) * 100
+            gaps += [f'{base} {short}/{long_}: {w}' for w in dict.fromkeys(whys)]
         notes = current_notes(row, short, long_) if current is not None else []
         row_out = {'base': base, 'short': short, 'long': long_, 'qty': rest, 'price': price,
                    'notional': rest * price if price else None, 'now': current,
