@@ -239,6 +239,21 @@ def print_human(d):
     print(f"Execution: total={_f(obs_t.get('totalSec'))}s setup={_f(obs_t.get('setupSec'))}s discovery={_f(obs_t.get('fillDiscoverySec'),'.3f')}s "
           f"exposure={_f(obs_t.get('oneLegExposureSec'),'.3f')}s cancel422={obs_t.get('cancel422Count')} cacheHits={obs_t.get('entryQuoteCacheHits')} "
           f"evidence={d['observation'].get('evidence')}")
+    if (
+        obs_t.get('makerBookPendingCount') or obs_t.get('hedgeBookPendingCount')
+        or obs_t.get('asyncBookReceiptCount') or obs_t.get('interleavedMakerOrderPolls')
+        or obs_t.get('concurrentBookWindows')
+    ):
+        print(
+            f"  asyncBook: makerPending={obs_t.get('makerBookPendingCount', 0)} "
+            f"hedgePending={obs_t.get('hedgeBookPendingCount', 0)} "
+            f"asyncReceipts={obs_t.get('asyncBookReceiptCount', 0)}"
+            f"(A={obs_t.get('asyncMakerBookReceiptCount', 0)},B={obs_t.get('asyncHedgeBookReceiptCount', 0)}) "
+            f"concurrent={obs_t.get('concurrentBookWindows', 0)} "
+            f"interleavedPolls={obs_t.get('interleavedMakerOrderPolls', 0)} "
+            f"maxSyncTick={_f(obs_t.get('maxSyncTickWallMs'), '.0f')}ms "
+            f"maxAsyncBook={_f(obs_t.get('maxAsyncBookDurMs'), '.0f')}ms"
+        )
     fill_waves = obs_t.get('fillWaves') or []
     if len(fill_waves) > 1:
         for idx, w in enumerate(fill_waves, 1):
@@ -247,8 +262,15 @@ def print_human(d):
     for t in d['observation'].get('ticks') or []:
         ops = ', '.join(f"{o['op']}:{o.get('venue') or ''}={_f(o.get('durMs'),'.0f')}ms"
                         + (f"[{o['httpStatus']}]" if 'httpStatus' in o else '') for o in t['ops'])
-        print(f"  tk {t['tick']} ({t['tStartSec']:.2f}-{t['tEndSec']:.2f}s) act={t['action']}/{t['reasonCode']} "
-              f"sp={t['restingSpreadBp'] or t['entrySpreadBp'] or '-'} | {ops}")
+        async_ops = ', '.join(
+            f"{o['op']}:{o.get('leg') or ''}/{o.get('venue') or ''}={_f(o.get('durMs'),'.0f')}ms@{o['tReceiptSec']:.3f}s"
+            + (f"[{o['httpStatus']}]" if 'httpStatus' in o else '')
+            for o in (t.get('asyncOps') or [])
+        )
+        wall = f", wall={t['wallMs']:.0f}ms" if t.get('wallMs') is not None else ''
+        async_part = f" | async: {async_ops}" if async_ops else ''
+        print(f"  tk {t['tick']} ({t['tStartSec']:.2f}-{t['tEndSec']:.2f}s{wall}) act={t['action']}/{t['reasonCode']} "
+              f"sp={t['restingSpreadBp'] or t['entrySpreadBp'] or '-'} | {ops}{async_part}")
     print(f"Cost ({c['feeSource']}): openFee={c['openFeeTotal']:.4f} (A={c['openFeeA']:.4f} B={c['openFeeB']:.4f}) | "
           f"previewSp={_f(c['previewSpreadBp'],'+.2f')}bp floor={_f(c['entryFloorBp'],'+.2f')}bp actualSp={_f(c['actualSpreadBp'],'+.2f')}bp "
           f"(${_f(c['actualSpreadUsd'],'+.3f')})")
