@@ -156,6 +156,24 @@ class OwnershipReportTest(unittest.TestCase):
         self.assertEqual(calls, [('BINANCE', 'BTC', 'USDC')])
         self.assertFalse(any('spread page quotes BINANCE' in g for g in report['gaps']))
 
+    def test_now_reads_the_held_quote_direct_when_the_page_has_no_leg_for_it(self):
+        # The page row exists but carries no BINANCE leg at all: the held
+        # BTCUSDC contract is still read direct, like the quote-mismatch case.
+        slices = [{'id': 'fs-usdc', 'kind': 'funding-two-leg', 'legs': [
+            {'contract': 'HYPERLIQUID_FUTURE_BTC_USDC', 'side': 'short', 'qty': '0.1224'},
+            {'contract': 'BINANCE_FUTURE_BTC_USDC', 'side': 'long', 'qty': '0.1224'},
+        ]}]
+        positions = [position('HYPERLIQUID_FUTURE_BTC_USDC', -0.1224),
+                     position('BINANCE_FUTURE_BTC_USDC', 0.1224)]
+        page_rows = [{'underlying': 'BTC', 'venues': [
+            {'venue': 'HYPERLIQUID', 'symbol': 'HYPERLIQUID_FUTURE_BTC_USDC', 'apr': 0.10}]}]
+        calls = []
+        _, report = run_report(slices, positions, [], page_rows=page_rows,
+                               current_calls=calls, current_value=0.02)
+        self.assertAlmostEqual(report['floating'][0]['now'], 8.0)
+        self.assertEqual(calls, [('BINANCE', 'BTC', 'USDC')])
+        self.assertFalse(any('current rate' in g for g in report['gaps']))
+
     def test_now_stays_unknown_when_both_quotes_are_held_at_one_venue(self):
         # Both quotes held: the page leg prices only part of the book, so `now`
         # is ambiguous like the settled windows — no direct read guessed either.

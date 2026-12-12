@@ -31,9 +31,11 @@ class PageSpreadTest(unittest.TestCase):
         self.assertIsNone(why)
 
     def test_an_unquoted_venue_is_a_gap(self):
-        apr, why = book.page_spread(self.ROW, 'LIGHTER', 'DERIBIT', {})
+        apr, why = book.page_spread(self.ROW, 'LIGHTER', 'DERIBIT',
+                                      {'LIGHTER': {'USDC'}, 'DERIBIT': {'USDC'}})
         self.assertIsNone(apr)
         self.assertIn('DERIBIT', why)
+        self.assertIn('no current rate', why)
 
     def test_the_other_contract_is_a_gap_not_a_guess(self):
         # BINANCE lists both USDT and USDC; the page keeps whichever it saw first.
@@ -62,9 +64,30 @@ class PageSpreadTest(unittest.TestCase):
         self.assertIn('OKX USDT', why)
 
     def test_no_row_is_a_gap(self):
-        apr, why = book.page_spread(None, 'LIGHTER', 'OKX', {})
+        apr, why = book.page_spread(None, 'LIGHTER', 'OKX',
+                                      {'LIGHTER': {'USDC'}, 'OKX': {'USDT'}})
         self.assertIsNone(apr)
         self.assertIn('no row', why)
+
+    def test_multiple_held_quotes_are_named_even_without_a_page_leg(self):
+        # The ambiguity is the reason `now` is blank, whether or not the page
+        # has a row or a leg for the venue — not the page's absence.
+        apr, why = book.page_leg(self.ROW, 'DERIBIT', {'USDT', 'USDC'})
+        self.assertIsNone(apr)
+        self.assertIn('multiple held quotes', why)
+        apr, why = book.page_leg(None, 'BINANCE', {'USDT', 'USDC'})
+        self.assertIsNone(apr)
+        self.assertIn('multiple held quotes', why)
+
+    def test_no_held_quote_recorded_is_a_gap_not_the_pages_pick(self):
+        # No recorded held quote: the page's contract proves nothing about
+        # the contract we hold, so it cannot price the leg.
+        apr, why = book.page_leg(self.ROW, 'LIGHTER', set())
+        self.assertIsNone(apr)
+        self.assertIn('no held quote', why)
+        apr, why = book.page_leg(self.ROW, 'LIGHTER', None)
+        self.assertIsNone(apr)
+        self.assertIn('no held quote', why)
 
 
 if __name__ == '__main__':

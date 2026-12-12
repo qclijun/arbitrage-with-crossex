@@ -172,34 +172,33 @@ def main():
         gaps.append(f'spread page unreadable ({exc}): "now" is blank, the settled windows still stand')
 
     http = funding_venues.Http(proxy=PROXY)
-    series = {}
+
+    def cached(cache, key, load):
+        # One read per key for the whole run; a Gap is cached too, so a broken
+        # source is named once per leg instead of being re-asked per pair.
+        if key not in cache:
+            try:
+                cache[key] = load()
+            except Gap as exc:
+                cache[key] = exc
+        return cache[key]
+
+    series, currents = {}, {}
 
     def history(venue, base, quote):
         # Settled windows must price the contract we actually hold: a Binance
         # USDC leg measures BTCUSDC settlements, not the USDT contract the
         # venue mapping defaults to. `quote` is in the cache key for the same
         # reason — two held quotes at one venue are two different series.
-        key = (venue, base, quote)
-        if key not in series:
-            try:
-                series[key] = rates(http, venue, base,
-                                    now - max(hours) * HOUR_MS, now, quote=quote)
-            except Gap as exc:
-                series[key] = exc
-        return series[key]
-
-    currents = {}
+        return cached(series, (venue, base, quote),
+                      lambda: rates(http, venue, base,
+                                    now - max(hours) * HOUR_MS, now, quote=quote))
 
     def current_leg(venue, base, quote):
         # The held contract's own current rate for a leg the page prices in
-        # another quote (or not at all); cached per (venue, coin, quote).
-        key = (venue, base, quote)
-        if key not in currents:
-            try:
-                currents[key] = current_apr(http, venue, base, quote)
-            except Gap as exc:
-                currents[key] = exc
-        return currents[key]
+        # another quote (or not at all).
+        return cached(currents, (venue, base, quote),
+                      lambda: current_apr(http, venue, base, quote))
 
     locked, floating = [], []
     for key, ownership in sorted(pairs.items()):

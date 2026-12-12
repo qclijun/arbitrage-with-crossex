@@ -143,11 +143,12 @@ def current_apr(http, venue, coin, quote):
         raise Gap(f'{venue} current rate: {exc}') from exc
     if not isinstance(premium, dict) or premium.get('symbol') != symbol:
         raise Gap(f'{venue} current rate: reply is not for {symbol}')
+    raw_rate = premium.get('lastFundingRate')
     try:
-        rate = float(premium['lastFundingRate'])
-    except (KeyError, TypeError, ValueError) as exc:
+        rate = float(raw_rate)
+    except (TypeError, ValueError) as exc:
         raise Gap(f'{venue} current rate: no rate for {symbol}') from exc
-    if not math.isfinite(rate):
+    if isinstance(raw_rate, bool) or not math.isfinite(rate):
         raise Gap(f'{venue} current rate: no rate for {symbol}')
     if not isinstance(info, list):
         raise Gap(f'{venue} current rate: fundingInfo is not a list')
