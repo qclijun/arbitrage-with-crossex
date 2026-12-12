@@ -5,7 +5,7 @@
 import WebSocket from 'ws';
 import { FUNDING_ASSETS } from '../../../core/coins';
 import { backgroundBookRequestOptions, fetchVenueBookWithDiagnostics, venueSizeMultiplier, type NormalizedBook } from '../../../core/estimate/books';
-import { primaryQuote } from '../../../core/funding/primary-quote';
+import { FUNDING_QUOTES } from '../../../core/funding/feeds';
 import { gateFeed, hyperliquidFeed } from './feeds';
 import { createBookSampler, type BookPoll } from './sampler';
 import { openBookSampleStore, type BookSampleStore } from './store';
@@ -23,19 +23,26 @@ export interface BookSampling { store: BookSampleStore; start(): void; stop(): v
  * sampled book, so a missing entry here means no samples, never a USDT default. */
 const SAMPLED_VENUES = ['OKX', 'HYPERLIQUID', 'BINANCE', 'BYBIT', 'GATE', 'KRAKEN', 'LIGHTER', 'DERIBIT'] as const;
 
-/** Quote each venue's book-samples.sqlite rows belong to (one contract per venue/base). */
-export const SAMPLED_BOOK_QUOTE: Readonly<Record<string, string>> = Object.fromEntries(
-  SAMPLED_VENUES.map((venue) => [venue, primaryQuote(venue)]),
+/** Quotes whose contracts each venue's book-samples.sqlite rows cover: every quote the funding
+ * feeds price there, so a BINANCE USDC leg has its own samples rather than none. */
+export const SAMPLED_BOOK_QUOTES: Readonly<Record<string, readonly string[]>> = Object.fromEntries(
+  SAMPLED_VENUES.map((venue) => [venue, FUNDING_QUOTES[venue] ?? []]),
 );
+
+/** True when the contract `venue`/`quote` is sampled each minute. */
+export function isSampledBook(venue: string, quote: string): boolean {
+  return Object.hasOwn(SAMPLED_BOOK_QUOTES, venue) && SAMPLED_BOOK_QUOTES[venue]!.includes(quote);
+}
 
 const REST_POLL_VENUES = ['OKX', 'BINANCE', 'BYBIT', 'KRAKEN', 'LIGHTER', 'DERIBIT'] as const;
 
-/** Minute REST polls for venues without a websocket snapshot channel. */
+/** Minute REST polls, one per contract quote, for venues without a websocket snapshot channel. */
 export function restBookPolls(): BookPoll[] {
-  return REST_POLL_VENUES.map((venue) => ({
+  return REST_POLL_VENUES.flatMap((venue) => SAMPLED_BOOK_QUOTES[venue]!.map((quote) => ({
     venue,
-    read: (base: string) => readBook(venue, base, SAMPLED_BOOK_QUOTE[venue]!),
-  }));
+    quote,
+    read: (base: string) => readBook(venue, base, quote),
+  })));
 }
 
 /** Null when the file cannot be opened: the server runs on without a median. */

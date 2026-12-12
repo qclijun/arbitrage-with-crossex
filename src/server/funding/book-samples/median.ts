@@ -113,10 +113,14 @@ export type EntryMedian = MedianResult | { status: 'none'; reason: 'unavailable'
 export const NO_MEDIAN: EntryMedian = { status: 'none', reason: 'unavailable' };
 
 export function readSpreadHistory(store: Pick<BookSampleStore, 'read'>,
-  q: { base: string; makerVenue: string; hedgeVenue: string; nowMs: number }): SpreadHistory {
+  q: { base: string; makerVenue: string; makerQuote: string; hedgeVenue: string; hedgeQuote: string; nowMs: number }): SpreadHistory {
   const nowMinute = Math.floor(q.nowMs / 60_000);
   const since = nowMinute - WINDOW_MINUTES;
-  return { maker: store.read(q.makerVenue, q.base, since), hedge: store.read(q.hedgeVenue, q.base, since), nowMinute };
+  return {
+    maker: store.read(q.makerVenue, q.base, q.makerQuote, since),
+    hedge: store.read(q.hedgeVenue, q.base, q.hedgeQuote, since),
+    nowMinute,
+  };
 }
 
 /** The median for one preview; a size it cannot price is no median, never a failed preview. */

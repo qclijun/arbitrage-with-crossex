@@ -9,6 +9,8 @@ import { parseGateBook, parseHlBook, type NormalizedBook } from '../../../core/e
 
 export interface BookFeed {
   venue: string;
+  /** The quote of the one contract per coin this feed books. */
+  quote: string;
   url: string;
   /** Frames to send once the socket opens. */
   subscribe(bases: readonly string[]): string[];
@@ -49,6 +51,7 @@ function contractSizes(venue: string, sizeOf: SizeOf) {
 export function hyperliquidFeed(): BookFeed {
   return {
     venue: 'HYPERLIQUID',
+    quote: 'USDC',
     url: 'wss://api.hyperliquid.xyz/ws',
     subscribe: (bases) => bases.map((coin) => JSON.stringify({ method: 'subscribe', subscription: { type: 'l2Book', coin } })),
     ping: JSON.stringify({ method: 'ping' }),
@@ -67,6 +70,7 @@ export function gateFeed(sizeOf: SizeOf): BookFeed {
   const quanto = contractSizes('GATE', sizeOf);
   return {
     venue: 'GATE',
+    quote: 'USDT',
     url: 'wss://fx-ws.gateio.ws/v4/ws/usdt',
     subscribe: (bases) => bases.map((b) => JSON.stringify({
       time: Math.floor(Date.now() / 1000), channel: 'futures.order_book', event: 'subscribe', payload: [`${b}_USDT`, '5', '0'] })),

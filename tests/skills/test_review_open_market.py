@@ -85,6 +85,30 @@ class MarketAndCostTest(unittest.TestCase):
             # Long-maker close: sell DR ask 0.05889 vs buy LT ask 0.05890 -> -1.698 bp
             self.assertAlmostEqual(res['closeSpreadBp']['longMaker']['med'], (0.05889 - 0.05890) / 0.05890 * 1e4, places=2)
 
+    def test_analyze_book_samples_reads_the_legs_own_quote(self):
+        t0 = 1_796_138_049_568
+        t0_min = t0 // 60_000
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / 'bs.sqlite'
+            con = sqlite3.connect(db)
+            con.execute('CREATE TABLE samples (venue TEXT, base TEXT, quote TEXT, minute INTEGER, bids TEXT, asks TEXT, '
+                        'PRIMARY KEY (venue, base, quote, minute)) WITHOUT ROWID')
+            for m in range(t0_min - 5, t0_min + 2):
+                con.execute("INSERT INTO samples VALUES ('HYPERLIQUID','BTC','USDC',?,?,?)",
+                            (m, json.dumps([[100.0, 5]]), json.dumps([[100.2, 5]])))
+                con.execute("INSERT INTO samples VALUES ('BINANCE','BTC','USDT',?,?,?)",
+                            (m, json.dumps([[90.0, 5]]), json.dumps([[90.2, 5]])))
+                con.execute("INSERT INTO samples VALUES ('BINANCE','BTC','USDC',?,?,?)",
+                            (m, json.dumps([[99.9, 5]]), json.dumps([[100.1, 5]])))
+            con.commit()
+            con.close()
+            res = open_sources.analyze_book_samples(db, 'HYPERLIQUID', 'BINANCE', 'BTC', 1, t0,
+                                                    short_quote='USDC', long_quote='USDC')
+            self.assertEqual(res['status'], 'ok')
+            self.assertAlmostEqual(res['midBasisBp']['med'], (100.1 - 100.0) / 100.0 * 1e4, places=2)
+            usdt = open_sources.analyze_book_samples(db, 'HYPERLIQUID', 'BINANCE', 'BTC', 1, t0)
+            self.assertAlmostEqual(usdt['midBasisBp']['med'], (100.1 - 90.1) / 90.1 * 1e4, places=2)
+
     def test_portfolio_concentration_and_cost_payback(self):
         pos_data = {
             'exposure': [

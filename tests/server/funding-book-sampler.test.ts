@@ -15,7 +15,7 @@ class FakeSocket extends EventEmitter {
 
 // Pushes are {coin, bid, ask}; anything else (a pong) is not a book.
 const feed = (venue: string): BookFeed => ({
-  venue, url: `wss://${venue}`, ping: 'ping', prepare: vi.fn(async () => {}),
+  venue, quote: venue === 'HYPERLIQUID' ? 'USDC' : 'USDT', url: `wss://${venue}`, ping: 'ping', prepare: vi.fn(async () => {}),
   subscribe: (bases) => bases.map((b) => `sub:${b}`),
   parse: (frame) => {
     if (frame === 'resync') return 'resync';
@@ -65,8 +65,8 @@ describe('book sampler', () => {
     sockets[1]!.push({ coin: 'BTC', bid: 5, ask: 6 });
     vi.advanceTimersByTime(30_000);
     expect(records).toEqual([{ minute: 1_001, rows: [
-      { venue: 'OKX', base: 'ETH', bids: [['10', '2']], asks: [['11', '3']] },
-      { venue: 'HYPERLIQUID', base: 'BTC', bids: [['5', '2']], asks: [['6', '3']] },
+      { venue: 'OKX', base: 'ETH', quote: 'USDT', bids: [['10', '2']], asks: [['11', '3']] },
+      { venue: 'HYPERLIQUID', base: 'BTC', quote: 'USDC', bids: [['5', '2']], asks: [['6', '3']] },
     ] }]);
     expect(prunes).toEqual([1_001 - RETAIN_MINUTES]);
     vi.advanceTimersByTime(MINUTE);
@@ -176,7 +176,7 @@ describe('book sampler REST polls', () => {
     const s = createBookSampler({
       feeds: [], bases: ['ETH', 'BTC'], log: () => {}, connect: () => { throw new Error('no sockets'); },
       store: { record: (minute, r) => { rows.push({ minute, rows: r }); }, prune: () => {} },
-      polls: [{ venue: 'KRAKEN', read: async (base) => {
+      polls: [{ venue: 'KRAKEN', quote: 'USD', read: async (base) => {
         reads.push(base);
         if (base === 'BTC') throw new Error('timeout');
         await new Promise<void>((resolve) => { release = resolve; });
@@ -189,7 +189,7 @@ describe('book sampler REST polls', () => {
     release();
     await vi.advanceTimersByTimeAsync(0);
     expect(reads).toEqual(['ETH', 'BTC']);
-    expect(rows.filter((r) => r.rows.length)).toEqual([{ minute: 1_001, rows: [{ venue: 'KRAKEN', base: 'ETH', bids: [['10', '1']], asks: [['11', '2']] }] }]);
+    expect(rows.filter((r) => r.rows.length)).toEqual([{ minute: 1_001, rows: [{ venue: 'KRAKEN', base: 'ETH', quote: 'USD', bids: [['10', '1']], asks: [['11', '2']] }] }]);
     await vi.advanceTimersByTimeAsync(MINUTE);
     s.stop();
     s.start(); // a late read from before the stop still must not write

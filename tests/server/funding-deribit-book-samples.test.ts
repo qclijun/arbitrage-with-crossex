@@ -10,7 +10,7 @@ import axios, { AxiosError } from 'axios';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FUNDING_ASSETS } from '../../src/core/coins';
 import type { Level } from '../../src/core/funding/scenario';
-import { restBookPolls, SAMPLED_BOOK_QUOTE } from '../../src/server/funding/book-samples';
+import { restBookPolls, SAMPLED_BOOK_QUOTES } from '../../src/server/funding/book-samples';
 import { MIN_MINUTES } from '../../src/server/funding/book-samples/median';
 import { createBookSampler } from '../../src/server/funding/book-samples/sampler';
 import { openBookSampleStore, type BookSampleStore } from '../../src/server/funding/book-samples/store';
@@ -60,9 +60,9 @@ describe('Deribit minute book sampler', () => {
     vi.setSystemTime(1_000 * MINUTE + 30_000);
     vi.stubEnv('GATE_PROXY', '');
 
-    expect(SAMPLED_BOOK_QUOTE.DERIBIT).toBe('USDC');
+    expect(SAMPLED_BOOK_QUOTES.DERIBIT).toEqual(['USDC']);
     // ASTER has a funding feed but no sampled book: no samples, not a USDT default.
-    expect(SAMPLED_BOOK_QUOTE.ASTER).toBeUndefined();
+    expect(SAMPLED_BOOK_QUOTES.ASTER).toBeUndefined();
     const polls = restBookPolls();
     expect(polls.map((p) => p.venue)).toEqual(expect.arrayContaining(['KRAKEN', 'LIGHTER', 'DERIBIT']));
 
@@ -113,14 +113,14 @@ describe('Deribit minute book sampler', () => {
       ),
     );
     for (const coin of FUNDING_ASSETS) {
-      expect(store.read('DERIBIT', coin, 0)).toHaveLength(1);
+      expect(store.read('DERIBIT', coin, 'USDC', 0)).toHaveLength(1);
     }
-    expect(store.read('DERIBIT', 'BTC', 0)[0]).toEqual({
+    expect(store.read('DERIBIT', 'BTC', 'USDC', 0)[0]).toEqual({
       minute: 1_001,
       bids: [['62965.6', '2.1588'], ['62965.5', '0.1501']],
       asks: [['62965.7', '3.6246'], ['62966', '0.1501']],
     });
-    expect(store.read('DERIBIT', 'DOGE', 0)[0]).toEqual({
+    expect(store.read('DERIBIT', 'DOGE', 'USDC', 0)[0]).toEqual({
       minute: 1_001,
       bids: [['0.05884', '6171'], ['0.05883', '50000']],
       asks: [['0.05889', '280183'], ['0.0589', '100000']],
@@ -182,19 +182,19 @@ describe('Deribit minute book sampler', () => {
 
     round = 1;
     await vi.advanceTimersByTimeAsync(30_000);
-    expect(store.read('DERIBIT', 'BTC', 0)).toEqual([]);
-    expect(store.read('DERIBIT', 'DOGE', 0).map((s) => s.minute)).toEqual([1_001]);
-    expect(store.read('KRAKEN', 'BTC', 0).map((s) => s.minute)).toEqual([1_001]);
-    expect(store.read('KRAKEN', 'DOGE', 0).map((s) => s.minute)).toEqual([1_001]);
-    expect(store.read('LIGHTER', 'BTC', 0).map((s) => s.minute)).toEqual([1_001]);
-    expect(store.read('LIGHTER', 'DOGE', 0).map((s) => s.minute)).toEqual([1_001]);
+    expect(store.read('DERIBIT', 'BTC', 'USDC', 0)).toEqual([]);
+    expect(store.read('DERIBIT', 'DOGE', 'USDC', 0).map((s) => s.minute)).toEqual([1_001]);
+    expect(store.read('KRAKEN', 'BTC', 'USD', 0).map((s) => s.minute)).toEqual([1_001]);
+    expect(store.read('KRAKEN', 'DOGE', 'USD', 0).map((s) => s.minute)).toEqual([1_001]);
+    expect(store.read('LIGHTER', 'BTC', 'USDC', 0).map((s) => s.minute)).toEqual([1_001]);
+    expect(store.read('LIGHTER', 'DOGE', 'USDC', 0).map((s) => s.minute)).toEqual([1_001]);
 
     round = 2;
     await vi.advanceTimersByTimeAsync(MINUTE);
-    expect(store.read('DERIBIT', 'BTC', 0)).toEqual([]);
-    expect(store.read('DERIBIT', 'DOGE', 0).map((s) => s.minute)).toEqual([1_001]);
-    expect(store.read('KRAKEN', 'BTC', 0).map((s) => s.minute)).toEqual([1_001, 1_002]);
-    expect(store.read('LIGHTER', 'DOGE', 0).map((s) => s.minute)).toEqual([1_001, 1_002]);
+    expect(store.read('DERIBIT', 'BTC', 'USDC', 0)).toEqual([]);
+    expect(store.read('DERIBIT', 'DOGE', 'USDC', 0).map((s) => s.minute)).toEqual([1_001]);
+    expect(store.read('KRAKEN', 'BTC', 'USD', 0).map((s) => s.minute)).toEqual([1_001, 1_002]);
+    expect(store.read('LIGHTER', 'DOGE', 'USDC', 0).map((s) => s.minute)).toEqual([1_001, 1_002]);
 
     expect(logs.some((m) => m.includes('DERIBIT') && m.includes('http at book (HTTP 503)'))).toBe(true);
     expect(logs.join('\n')).not.toContain('private-deribit-secret');
@@ -234,8 +234,8 @@ function seedMinutes(
 ): void {
   for (let i = 0; i < minutes; i++) {
     store.record(nowMinute - i, [
-      { venue: 'DERIBIT', base: 'BTC', ...deribitBook },
-      { venue: 'BINANCE', base: 'BTC', ...binanceBook },
+      { venue: 'DERIBIT', base: 'BTC', quote: 'USDC', ...deribitBook },
+      { venue: 'BINANCE', base: 'BTC', quote: 'USDT', ...binanceBook },
     ]);
   }
 }

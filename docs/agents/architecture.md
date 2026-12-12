@@ -88,7 +88,8 @@ code allowed to mutate state or call venue-mutating endpoints.
   version, migrations and backups. A restart shows it at once as `restored` reads,
   which keep their original times, are never fresh, and cannot rank or open.
   Book samples for entry/exit spread statistics live in `data/book-samples.sqlite`
-  (`samples(venue, base, minute, bids, asks)`). Per-tick engine traces live in
+  (`samples(venue, base, quote, minute, bids, asks)`, one row per contract and minute,
+  every quote in `FUNDING_QUOTES`, so BINANCE keeps USDT and USDC apart). Per-tick engine traces live in
   `data/engine-observation/details/obs-*.jsonl`, where `deal`/`client`/`order`
   use a per-run salted SHA-256 `base64url` tag (`engine/observation.ts`), so
   offline lookup matches by `utcMs` window, `market`, and `registered` quantity

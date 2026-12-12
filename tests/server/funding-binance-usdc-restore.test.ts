@@ -54,14 +54,20 @@ it('blocks same-venue Binance USDT/USDC pairs during preview with same-venue-pai
   expect(res.body.data.blockers.map((b: { code: string }) => b.code)).toContain('same-venue-pair');
 });
 
-it('does not borrow BINANCE USDT book samples when previewing a BINANCE USDC leg', async () => {
+it('prices a BINANCE USDC leg from its own book samples, never the USDT contract\'s', async () => {
+  // The USDC maker bid sits 20 bp under the OKX hedge bid of 2500; the USDT contract's sits 10 bp under.
   const books: Record<string, { bids: Level[]; asks: Level[] }> = {
-    BINANCE: { bids: [['2497.5', '10']], asks: [['2600', '10']] },
-    OKX: { bids: [['2500', '10']], asks: [['2600', '10']] },
+    'BINANCE:USDT': { bids: [['2497.5', '10']], asks: [['2600', '10']] },
+    'BINANCE:USDC': { bids: [['2495', '10']], asks: [['2600', '10']] },
+    'OKX:USDT': { bids: [['2500', '10']], asks: [['2600', '10']] },
   };
+  const reads: string[] = [];
   const bookSamples = {
-    read: (venue: string, base: string, since: number): BookSample[] => (base !== 'ETH' || !books[venue] ? []
-      : Array.from({ length: WINDOW_MINUTES }, (_, i) => ({ minute: since + 1 + i, ...books[venue]! }))),
+    read: (venue: string, base: string, quote: string, since: number): BookSample[] => {
+      reads.push(`${venue}:${quote}`);
+      const book = base === 'ETH' ? books[`${venue}:${quote}`] : undefined;
+      return book ? Array.from({ length: WINDOW_MINUTES }, (_, i) => ({ minute: since + 1 + i, ...book })) : [];
+    },
   };
   const world = fundingWorld({ bookSamples });
   w = world;
@@ -72,10 +78,11 @@ it('does not borrow BINANCE USDT book samples when previewing a BINANCE USDC leg
   });
   expect(res.status).toBe(200);
   expect(res.body.data.blockers).toEqual([]);
+  expect(reads.sort()).toEqual(['BINANCE:USDC', 'OKX:USDT']);
   expect(res.body.data.content).toMatchObject({
     currency: 'USDT',
     fx: 'parity:USDC=USDT',
-    entryMedian: { status: 'none', reason: 'unavailable' },
+    entryMedian: { status: 'known', medianBp: '20', minutes: WINDOW_MINUTES },
   });
 });
 

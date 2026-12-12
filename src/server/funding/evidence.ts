@@ -13,7 +13,7 @@ import { stableParityRates } from '../../core/funding/pair-valuation';
 import type { FxRate, Side } from '../../core/funding/scenario';
 import { parseSymbol } from '../../core/numbers';
 import { signedPositions } from '../livePositions';
-import { SAMPLED_BOOK_QUOTE } from './book-samples';
+import { isSampledBook } from './book-samples';
 import { readSpreadHistory, type SpreadHistory } from './book-samples/median';
 import type { BookSampleStore } from './book-samples/store';
 import type { FundingReads } from './reads';
@@ -85,15 +85,17 @@ function spreadHistoryOf(store: FundingPorts['bookSamples'], req: PreviewRequest
   if (!store) return null;
   const maker = parseSymbol(req[req.makerLeg].symbol);
   const hedge = parseSymbol(req[req.makerLeg === 'short' ? 'long' : 'short'].symbol);
-  if (SAMPLED_BOOK_QUOTE[maker.exchange] !== maker.quote || SAMPLED_BOOK_QUOTE[hedge.exchange] !== hedge.quote) return null;
+  if (!isSampledBook(maker.exchange, maker.quote) || !isSampledBook(hedge.exchange, hedge.quote)) return null;
   const minute = Math.floor(readAt / 60_000);
   let cached = historyCache.get(store);
   if (cached?.minute !== minute) historyCache.set(store, cached = { minute, pairs: new Map() });
-  const key = `${maker.base}|${maker.exchange}|${hedge.exchange}`;
+  const key = `${maker.base}|${maker.exchange}|${maker.quote}|${hedge.exchange}|${hedge.quote}`;
   const hit = cached.pairs.get(key);
   if (hit) return hit;
   try {
-    const history = readSpreadHistory(store, { base: maker.base, makerVenue: maker.exchange, hedgeVenue: hedge.exchange, nowMs: readAt });
+    const history = readSpreadHistory(store, {
+      base: maker.base, makerVenue: maker.exchange, makerQuote: maker.quote, hedgeVenue: hedge.exchange, hedgeQuote: hedge.quote, nowMs: readAt,
+    });
     cached.pairs.set(key, history);
     return history;
   } catch {

@@ -217,7 +217,28 @@ def analyze_funding_history(db_path, short_venue, short_cid, long_venue, long_ci
     }
 
 
-def analyze_book_samples(db_path, short_venue, long_venue, coin, qty, t0_ms, lookback_days=7):
+# Mirrors src/core/funding/primary-quote.ts: the quote a leg's contract is assumed at when none is named.
+PRIMARY_QUOTE = {'BINANCE': 'USDT', 'ASTER': 'USDT', 'OKX': 'USDT', 'BYBIT': 'USDT', 'GATE': 'USDT',
+                 'HYPERLIQUID': 'USDC', 'LIGHTER': 'USDC', 'KRAKEN': 'USD', 'DERIBIT': 'USDC'}
+
+
+def _sample_rows(cur, venue, quote, base, start, end):
+    """One contract's minutes; files from before the quote column hold only each venue's primary quote."""
+    cols = {r[1] for r in cur.execute('PRAGMA table_info(samples)')}
+    quote = (quote or PRIMARY_QUOTE.get(venue, 'USDT')).upper()
+    if 'quote' in cols:
+        return dict(cur.execute(
+            'SELECT minute, bids || "|" || asks FROM samples WHERE venue=? AND base=? AND quote=? AND minute BETWEEN ? AND ?',
+            (venue, base, quote, start, end)))
+    if quote != PRIMARY_QUOTE.get(venue, 'USDT'):
+        return {}
+    return dict(cur.execute(
+        'SELECT minute, bids || "|" || asks FROM samples WHERE venue=? AND base=? AND minute BETWEEN ? AND ?',
+        (venue, base, start, end)))
+
+
+def analyze_book_samples(db_path, short_venue, long_venue, coin, qty, t0_ms, lookback_days=7,
+                         short_quote=None, long_quote=None):
     """Compute around-open book touch, 7d open/close spread quantiles, and cross-venue mid basis."""
     path = Path(db_path)
     if not path.exists():
@@ -227,14 +248,8 @@ def analyze_book_samples(db_path, short_venue, long_venue, coin, qty, t0_ms, loo
     min_start = t0_min - lookback_days * 1440
     with closing(sqlite3.connect(f'file:{path}?mode=ro', uri=True)) as con:
         cur = con.cursor()
-        s_rows = dict(cur.execute(
-            'SELECT minute, bids || "|" || asks FROM samples WHERE venue=? AND base=? AND minute BETWEEN ? AND ?',
-            (sv, base, min_start, t0_min + 2),
-        ))
-        l_rows = dict(cur.execute(
-            'SELECT minute, bids || "|" || asks FROM samples WHERE venue=? AND base=? AND minute BETWEEN ? AND ?',
-            (lv, base, min_start, t0_min + 2),
-        ))
+        s_rows = _sample_rows(cur, sv, short_quote, base, min_start, t0_min + 2)
+        l_rows = _sample_rows(cur, lv, long_quote, base, min_start, t0_min + 2)
     common = sorted(m for m in (set(s_rows) & set(l_rows)) if m <= t0_min)
     if not common:
         return {'status': 'missing', 'reason': 'no matched book samples'}

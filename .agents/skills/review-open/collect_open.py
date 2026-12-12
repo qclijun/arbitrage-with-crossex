@@ -36,6 +36,10 @@ def _venue(contract):
     return contract.split('_')[0]
 
 
+def _quote(contract):
+    return contract.split('_')[3] if contract.count('_') >= 3 else None
+
+
 def _pick_deal(deals, deal_id, coin):
     two_leg = [d for d in deals if d.get('pair', {}).get('purpose') == 'funding-two-leg']
     if deal_id:
@@ -143,6 +147,8 @@ def collect_report(deal_id=None, coin=None, with_risk=True):
     va, vb = _venue(pair['a']['contract']), _venue(pair['b']['contract'])
     short_v = va if pair['a']['side'] == 'SELL' else vb
     long_v = vb if pair['a']['side'] == 'SELL' else va
+    qa, qb = _quote(pair['a']['contract']), _quote(pair['b']['contract'])
+    short_q, long_q = (qa, qb) if pair['a']['side'] == 'SELL' else (qb, qa)
     legs_meta = (intent_content or {}).get('legs') or {}
     short_cid = (legs_meta.get('short') or {}).get('contractId') or local_contract_id(short_v, base)
     long_cid = (legs_meta.get('long') or {}).get('contractId') or local_contract_id(long_v, base)
@@ -177,7 +183,8 @@ def collect_report(deal_id=None, coin=None, with_risk=True):
         gaps.append(f"funding-history: {fhist.get('reason')}")
 
     qty = float(report.get('aFilled') or pair.get('targetQty') or 0)
-    books = analyze_book_samples(ROOT / 'data/book-samples.sqlite', short_v, long_v, base, qty, int(pair['createdAt']))
+    books = analyze_book_samples(ROOT / 'data/book-samples.sqlite', short_v, long_v, base, qty, int(pair['createdAt']),
+                                 short_quote=short_q, long_quote=long_q)
     if books.get('status') != 'ok':
         gaps.append(f"book-samples: {books.get('reason')}")
 

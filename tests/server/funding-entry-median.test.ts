@@ -14,12 +14,14 @@ const PREVIEW_BP = '7.993924617290858947';
 function samples(bp: number) {
   const makerBid = String(2500 - (2500 * bp) / 10_000);
   const books: Record<string, { bids: Level[]; asks: Level[] }> = {
-    BINANCE: { bids: [[makerBid, '10']], asks: [['2600', '10']] },
-    OKX: { bids: [['2500', '10']], asks: [['2600', '10']] },
+    'BINANCE:USDT': { bids: [[makerBid, '10']], asks: [['2600', '10']] },
+    'OKX:USDT': { bids: [['2500', '10']], asks: [['2600', '10']] },
   };
   return {
-    read: (venue: string, base: string, since: number): BookSample[] => (base !== 'ETH' || !books[venue] ? []
-      : Array.from({ length: WINDOW_MINUTES }, (_, i) => ({ minute: since + 1 + i, ...books[venue]! }))),
+    read: (venue: string, base: string, quote: string, since: number): BookSample[] => {
+      const book = base === 'ETH' ? books[`${venue}:${quote}`] : undefined;
+      return book ? Array.from({ length: WINDOW_MINUTES }, (_, i) => ({ minute: since + 1 + i, ...book })) : [];
+    },
   };
 }
 

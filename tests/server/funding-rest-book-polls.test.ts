@@ -29,3 +29,16 @@ it('samples OKX, Binance and Bybit over REST at 5 levels, not their 100 ms socke
   expect(books).toHaveLength(3);
   expect(books.filter((u) => /[?&](limit|sz)=5$/.test(u))).toHaveLength(3);
 });
+
+it('polls each Binance contract quote, so a USDC leg keeps its own samples', async () => {
+  vi.stubEnv('GATE_PROXY', '');
+  const urls: string[] = [];
+  axios.defaults.adapter = async (config) => {
+    urls.push(config.url!);
+    return axiosReply(config, { bids: [['1947.71', '115']], asks: [['1947.72', '3.5']] });
+  };
+  const binance = restBookPolls().filter((p) => p.venue === 'BINANCE');
+  expect(binance.map((p) => p.quote)).toEqual(['USDT', 'USDC']);
+  for (const poll of binance) await poll.read('ETH');
+  expect(urls.map((u) => /symbol=(\w+)/.exec(u)?.[1])).toEqual(['ETHUSDT', 'ETHUSDC']);
+});

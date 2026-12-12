@@ -40,11 +40,11 @@ export interface SamplerDeps {
   polls?: BookPoll[];
 }
 
-export interface BookPoll { venue: string; read(base: string): Promise<NormalizedBook | null> }
+export interface BookPoll { venue: string; quote: string; read(base: string): Promise<NormalizedBook | null> }
 
-function rowOf(venue: string, base: string, book: NormalizedBook): SampleRow | null {
+function rowOf(venue: string, quote: string, base: string, book: NormalizedBook): SampleRow | null {
   const ev = bookEvidence({ book, failure: null }, venue, 0);
-  return ev.status === 'known' ? { venue, base, bids: ev.bids, asks: ev.asks } : null;
+  return ev.status === 'known' ? { venue, base, quote, bids: ev.bids, asks: ev.asks } : null;
 }
 
 interface Link { feed: BookFeed; socket: SocketLike | null; open: boolean; books: Map<string, { book: NormalizedBook; at: number }>; lastAt: number; attempt: number }
@@ -119,14 +119,14 @@ export function createBookSampler(deps: SamplerDeps): { start(): void; stop(): v
     for (const base of deps.bases) {
       try {
         const book = await poll.read(base);
-        const row = book && rowOf(poll.venue, base, book);
+        const row = book && rowOf(poll.venue, poll.quote, base, book);
         if (row) rows.push(row);
       } catch (err) {
-        deps.log(`book sampler ${poll.venue} ${base}: ${(err as Error).message}`);
+        deps.log(`book sampler ${poll.venue} ${base}/${poll.quote}: ${(err as Error).message}`);
       }
       if (gen !== generation) return;
     }
-    guard(`${poll.venue} record`, () => deps.store.record(minute, rows));
+    guard(`${poll.venue} ${poll.quote} record`, () => deps.store.record(minute, rows));
   }
 
   function sample(): void {
@@ -139,13 +139,13 @@ export function createBookSampler(deps: SamplerDeps): { start(): void; stop(): v
       if (!link.open) continue;
       for (const [base, { book, at }] of link.books) {
         if (Date.now() - at > STALE_MS) continue;
-        const row = rowOf(link.feed.venue, base, book);
+        const row = rowOf(link.feed.venue, link.feed.quote, base, book);
         if (row) rows.push(row);
       }
     }
     guard('record', () => deps.store.record(minute, rows));
     for (const poll of deps.polls ?? []) {
-      readPoll(poll, minute, generation).catch((err: Error) => deps.log(`book sampler ${poll.venue}: ${err.message}`));
+      readPoll(poll, minute, generation).catch((err: Error) => deps.log(`book sampler ${poll.venue} ${poll.quote}: ${err.message}`));
     }
     guard('prune', () => deps.store.prune(minute - RETAIN_MINUTES));
     later(sample, MINUTE_MS - (Date.now() % MINUTE_MS));
