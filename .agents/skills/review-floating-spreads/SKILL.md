@@ -58,7 +58,7 @@ Boros 覆盖从 `/api/asset-view/<address>` 读；地址默认取 `data/risk-mon
 - **已到期的 Boros 腿不覆盖永续**；对应数量回到浮动段。
 - **Boros spread**：X-Y 的 SHORT spread 对冲「空 X / 多 Y」，LONG 反过来。
 - **部分覆盖**：只锁定实际覆盖量，剩余数量照浮动算。
-- **浮动窗口** = 两腿已结算资金费在窗口内加总、按窗口年化，与 `collect.spread_apr` 同函数；`now` 取本 pair 两条腿的 Funding 页当期费率，不取页面 headline 的最佳 pair。
+- **浮动窗口** = 两腿已结算资金费在窗口内加总、按窗口年化，与 `collect.spread_apr` 同函数；`now` 取本 pair 两条腿的 Funding 页当期费率，不取页面 headline 的最佳 pair。已结算序列按持仓合约的报价取数（如 Binance USDC 腿读 `BTCUSDC` 而非默认 `BTCUSDT`）；同币同场所同时持有多报价时该腿窗口报 UNKNOWN 缺口，不猜。
 - 场所口径只写在 `.agents/skills/review-two-leg-carry/funding_sources.py`；改口径改那里，两个技能同时生效。已结算历史优先读取本地已核验且无缺口的 `data/funding-history.sqlite`，不可用时回退实时接口（若外网异常再降级读取更早的本地快照并标 `stale`）。
 
 ## 陷阱

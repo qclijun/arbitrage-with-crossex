@@ -241,9 +241,11 @@ def _adapter(venue):
     return VENUES[venue]
 
 
-def history(http, venue, base, since, now):
-    """[(unix ms, rate per settlement)] in (since, now], ascending."""
-    out = _adapter(venue).history(http, venue, native(venue, base), since, now)
+def history(http, venue, base, since, now, symbol=None):
+    """[(unix ms, rate per settlement)] in (since, now], ascending.
+    `symbol` overrides the venue's native contract when the held contract is
+    quoted in another currency (e.g. Binance BTCUSDC vs the default BTCUSDT)."""
+    out = _adapter(venue).history(http, venue, symbol or native(venue, base), since, now)
     return sorted({t: r for t, r in out if since <= t <= now}.items())
 
 

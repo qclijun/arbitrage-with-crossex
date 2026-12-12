@@ -239,6 +239,17 @@ class LocalFundingDbTest(unittest.TestCase):
             self.assertEqual(collect.local_contract_id(v, c, q), cid)
         self.assertIsNone(collect.local_contract_id('UNKNOWN_VENUE', 'DOGE'))
 
+    def test_public_fallback_reads_the_held_binance_quote_contract(self):
+        # A held BTCUSDC leg must not silently fall back to BTCUSDT history
+        # when the local series is unusable; no quote keeps the USDT default.
+        import funding_sources
+        with mock.patch.object(funding_sources.funding_venues, 'history',
+                               return_value=[(OPEN + HOUR, 0.0001)]) as hist:
+            funding_sources.rates_public(None, 'BINANCE', 'BTC', OPEN, OPEN + HOUR, quote='USDC')
+            self.assertEqual(hist.call_args.kwargs['symbol'], 'BTCUSDC')
+            funding_sources.rates_public(None, 'BINANCE', 'BTC', OPEN, OPEN + HOUR)
+            self.assertIsNone(hist.call_args.kwargs['symbol'])
+
     def test_rates_prefers_fresh_gap_free_local_sqlite(self):
         import funding_sources
         with tempfile.TemporaryDirectory() as tmp:

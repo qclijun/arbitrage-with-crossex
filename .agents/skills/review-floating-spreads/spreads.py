@@ -173,11 +173,16 @@ def main():
 
     series = {}
 
-    def history(venue, base):
-        key = (venue, base)
+    def history(venue, base, quote):
+        # Settled windows must price the contract we actually hold: a Binance
+        # USDC leg measures BTCUSDC settlements, not the USDT contract the
+        # venue mapping defaults to. `quote` is in the cache key for the same
+        # reason — two held quotes at one venue are two different series.
+        key = (venue, base, quote)
         if key not in series:
             try:
-                series[key] = rates(funding_venues.Http(proxy=PROXY), venue, base, now - max(hours) * HOUR_MS, now)
+                series[key] = rates(funding_venues.Http(proxy=PROXY), venue, base,
+                                    now - max(hours) * HOUR_MS, now, quote=quote)
             except Gap as exc:
                 series[key] = exc
         return series[key]
@@ -215,7 +220,15 @@ def main():
                    'windows': {}, 'gaps': [], 'notes': notes, 'pairOwnership': ownership}
         rows = {}
         for venue in (short, long_):
-            got = history(venue, base)
+            held = quotes.get((base, venue), set())
+            if len(held) > 1:
+                # Both quotes held at one venue: the pair aggregates them by
+                # venue, but their settled series differ — never guess one.
+                row_out['gaps'].append(
+                    f'{venue} history: multiple held quotes {" or ".join(sorted(held))} for {base}; '
+                    'settled series is ambiguous')
+                continue
+            got = history(venue, base, next(iter(held), None))
             if isinstance(got, Gap):
                 row_out['gaps'].append(f'{venue} history: {got}')
             else:

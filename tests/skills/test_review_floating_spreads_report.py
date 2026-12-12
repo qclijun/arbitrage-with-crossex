@@ -23,7 +23,7 @@ def position(symbol, qty):
     return {'symbol': symbol, 'positionQty': str(qty), 'positionValue': str(abs(qty) * 80_000)}
 
 
-def run_report(slices, positions=None, boros_legs=None):
+def run_report(slices, positions=None, boros_legs=None, rates_calls=None):
     boros_leg = {'marketId': 243, 'venue': 'HYPERLIQUID', 'side': 'SHORT', 'sizeToken': 0.1224,
                  'entryApr': 0.03, 'settleFeeApr': 0.001, 'spreadVenues': ['HYPERLIQUID', 'GATE'],
                  'maturity': MATURITY, 'notionalUsd': 10_000}
@@ -44,9 +44,14 @@ def run_report(slices, positions=None, boros_legs=None):
             return {'rows': []}
         raise AssertionError(path)
 
+    def fake_rates(http, venue, base, since, now, quote=None):
+        if rates_calls is not None:
+            rates_calls.append((venue, base, quote))
+        return []
+
     with mock.patch.object(spreads, 'api', side_effect=fake_api), \
             mock.patch.object(spreads, 'risk_root', return_value=ADDRESS), \
-            mock.patch.object(spreads, 'rates', return_value=[]), \
+            mock.patch.object(spreads, 'rates', side_effect=fake_rates), \
             mock.patch.object(spreads.time, 'time', return_value=NOW_MS / 1000), \
             mock.patch('sys.argv', ['spreads.py', '--json']), \
             mock.patch('sys.stdout', new_callable=io.StringIO) as out:
@@ -86,6 +91,42 @@ class OwnershipReportTest(unittest.TestCase):
         self.assertEqual(report['locked'], [])
         self.assertEqual(report['floating'], [])
         self.assertIn('ambiguous unattributed BTC residuals', report['gaps'][0])
+
+    def test_settled_windows_measure_the_held_quote_contract(self):
+        # A Binance USDC leg must read BTCUSDC settlements, not the BTCUSDT
+        # default the venue mapping falls back to.
+        slices = [{'id': 'fs-usdc', 'kind': 'funding-two-leg', 'legs': [
+            {'contract': 'HYPERLIQUID_FUTURE_BTC_USDC', 'side': 'short', 'qty': '0.1224'},
+            {'contract': 'BINANCE_FUTURE_BTC_USDC', 'side': 'long', 'qty': '0.1224'},
+        ]}]
+        positions = [position('HYPERLIQUID_FUTURE_BTC_USDC', -0.1224),
+                     position('BINANCE_FUTURE_BTC_USDC', 0.1224)]
+        calls = []
+        run_report(slices, positions, [], rates_calls=calls)
+        self.assertIn(('BINANCE', 'BTC', 'USDC'), calls)
+        self.assertIn(('HYPERLIQUID', 'BTC', 'USDC'), calls)
+
+    def test_two_held_quotes_at_one_venue_leave_the_windows_unknown(self):
+        # The pair book aggregates by venue, but USDT and USDC settle on
+        # different series — guessing either one prices the wrong contract.
+        slices = [
+            {'id': 'fs-t', 'kind': 'funding-two-leg', 'legs': [
+                {'contract': 'HYPERLIQUID_FUTURE_BTC_USDC', 'side': 'short', 'qty': '0.1224'},
+                {'contract': 'BINANCE_FUTURE_BTC_USDT', 'side': 'long', 'qty': '0.1224'}]},
+            {'id': 'fs-c', 'kind': 'funding-two-leg', 'legs': [
+                {'contract': 'HYPERLIQUID_FUTURE_BTC_USDC', 'side': 'short', 'qty': '0.1224'},
+                {'contract': 'BINANCE_FUTURE_BTC_USDC', 'side': 'long', 'qty': '0.1224'}]},
+        ]
+        positions = [position('HYPERLIQUID_FUTURE_BTC_USDC', -0.2448),
+                     position('BINANCE_FUTURE_BTC_USDT', 0.1224),
+                     position('BINANCE_FUTURE_BTC_USDC', 0.1224)]
+        calls = []
+        rc, report = run_report(slices, positions, [], rates_calls=calls)
+        self.assertEqual(rc, 2)
+        self.assertEqual(len(report['floating']), 1)
+        self.assertTrue(all(v is None for v in report['floating'][0]['windows'].values()))
+        self.assertFalse(any(v == 'BINANCE' for v, _, _ in calls))
+        self.assertTrue(any('multiple held quotes' in g and 'BINANCE' in g for g in report['gaps']))
 
     def test_partial_window_coverage_is_explicit_in_the_totals(self):
         slices = [{'id': 'fs-one', 'kind': 'funding-two-leg', 'legs': [

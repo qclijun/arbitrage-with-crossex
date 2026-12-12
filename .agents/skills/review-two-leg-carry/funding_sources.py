@@ -108,9 +108,12 @@ def price_at(series, ts):
     raise Gap(f'no price within 4h of {utc(ts)}')
 
 
-def rates_public(http, venue, coin, since, now):
+def rates_public(http, venue, coin, since, now, quote=None):
+    # Only Binance varies its contract by quote in this book's mapping (see
+    # local_contract_id); ask for that exact contract instead of the USDT default.
+    symbol = f'{coin.upper()}{quote.upper()}' if venue.upper() == 'BINANCE' and quote else None
     try:
-        rows = funding_venues.history(http, venue, coin, since, now)
+        rows = funding_venues.history(http, venue, coin, since, now, symbol=symbol)
     except Exception as exc:  # noqa: BLE001 - any venue breakage is a coverage gap
         raise Gap(f'{venue} history: {exc}') from exc
     if not rows:
@@ -267,7 +270,7 @@ def rates(http, venue, coin, since, now, *, db_path=None, contract_id=None, quot
             return rates_lighter(coin, since, now)
         if venue == 'DERIBIT':
             return rates_deribit(coin, since, now)
-        return rates_public(http, venue, coin, since, now)
+        return rates_public(http, venue, coin, since, now, quote=quote)
     except Exception as exc:  # noqa: BLE001 - 503, maintenance, schema drift, SSL EOF
         fallback = rates_local(venue, coin, since, now, db_path=db_path, contract_id=contract_id,
                                quote=quote, max_stale_ms=None)
