@@ -383,25 +383,13 @@
       ],
       "conditions": [
         [
-          "gate.loss_equity_ratio",
-          "gt",
-          0.1,
-          "WARNING"
-        ],
-        [
-          "gate.loss_equity_ratio",
-          "gt",
-          0.2,
-          "CRITICAL"
-        ],
-        [
           "gate.equity_positive",
           "eq",
           false,
           "CRITICAL"
         ]
       ],
-      "action": "检查账户当前浮亏和保证金；不与 Boros 盈亏抵消"
+      "action": "检查账户权益（已含已实现现金与全部未实现盈亏）；不与 Boros 盈亏抵消。单腿兑现并重开后总额未实现盈亏会跳变、浮亏/权益比率不再代表经济亏损，故只作展示不单独报警，清算与方向敞口看第 2、5 项"
     }
   },
   {

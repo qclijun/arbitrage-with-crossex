@@ -240,7 +240,7 @@ describe('read-only shared Risk report', () => {
     expect(metric(r, 'hedge.quantity_verified').value).toBe(false);
   });
   expiredResidualTests(fixture, readReport, metric, now);
-  it('uses the same account loss thresholds when history or recovery margin changes', async () => {
+  it('does not alarm on the Gate loss ratio when history or recovery margin changes', async () => {
     const f = await fixture();
     f.snapshots.positions.positions[0].upnl = '-30';
     f.snapshots.account.assets[0].upnl = '-30';
@@ -251,7 +251,7 @@ describe('read-only shared Risk report', () => {
     const criticalHistory = await readReport(f, { scope: f.scope, state: {
       [ruleId]: { status: 'CRITICAL', criticalMetrics: ['gate.loss_equity_ratio'] },
     } });
-    expect(status(clean)).toBe('WARNING');
+    expect(status(clean)).toBe('OK');
     expect(status(criticalHistory)).toBe(status(clean));
 
     f.snapshots.positions.positions[0].upnl = '-24';
@@ -259,7 +259,7 @@ describe('read-only shared Risk report', () => {
     const warningHistory = await readReport(f, { scope: f.scope, state: {
       [ruleId]: { status: 'WARNING', criticalMetrics: [] },
     } });
-    expect(status(warningHistory)).toBe('WARNING');
+    expect(status(warningHistory)).toBe('OK');
   });
   it('keeps account PnL unknown when the account aggregate is unavailable', async () => {
     const f = await fixture();
@@ -271,7 +271,7 @@ describe('read-only shared Risk report', () => {
     expect(metric(r, 'gate.loss_equity_ratio').value).toBeNull();
     expect(r.complete).toBe(false);
   });
-  it('applies strict account loss thresholds at exactly 10% and 20%', async () => {
+  it('keeps the account loss ratio display-only at 10%, 20% and the after-Realize 86%', async () => {
     const f = await fixture(), status = (r: any) => r.checks.find((c: any) => c.id === 'basis.mark_spread_usd_per_eth').status;
     f.snapshots.positions.positions[0].upnl = '-20';
     f.snapshots.account.assets[0].upnl = '-20';
@@ -280,7 +280,22 @@ describe('read-only shared Risk report', () => {
     f.snapshots.positions.positions[0].upnl = '-40';
     f.snapshots.account.assets[0].upnl = '-40';
     expect(metric(await readReport(f), 'gate.loss_equity_ratio').value).toBe(.2);
-    expect(status(await readReport(f))).toBe('WARNING');
+    expect(status(await readReport(f))).toBe('OK');
+    // Live 2026-12-12 shape: one leg realised into cash and reopened, the other
+    // leg still carries its pre-move entry, so total uPnL is -172 on 200 equity
+    // while account equity (already incl. the realised cash) stays positive.
+    f.snapshots.account.assets[0].upnl = '-172';
+    const r = await readReport(f);
+    expect(metric(r, 'gate.upnl_usd').value).toBe(-172);
+    expect(metric(r, 'gate.loss_equity_ratio').value).toBe(.86);
+    expect(metric(r, 'gate.equity_positive').value).toBe(true);
+    expect(r.checks.find((c: any) => c.id === 'basis.mark_spread_usd_per_eth').status).toBe('OK');
+    // A retained prior CRITICAL naming the ratio clears on this complete evidence
+    // instead of being stuck as unverifiable (the metric stays in the rule).
+    const cleared = await readReport(f, { scope: f.scope, state: {
+      'basis.mark_spread_usd_per_eth': { status: 'CRITICAL', criticalMetrics: ['gate.loss_equity_ratio'] },
+    } });
+    expect(cleared.checks.find((c: any) => c.id === 'basis.mark_spread_usd_per_eth').status).toBe('OK');
   });
   it.each(['0', '-1'])('never treats non-positive Gate equity %s as healthy', async equity => {
     const f = await fixture();
@@ -464,7 +479,8 @@ describe('read-only shared Risk report', () => {
     const r = await readReport(f);
     expect(metric(r, 'gate.loss_equity_ratio').value).toBe(.15);
     expect(metric(r, 'boros.mtm_loss_equity_ratio').value).toBe(0);
-    expect(r.checks.find((c: any) => c.id === 'basis.mark_spread_usd_per_eth').status).toBe('WARNING');
+    // The ratio is display-only now; Boros profit neither offsets it nor is needed to clear the check.
+    expect(r.checks.find((c: any) => c.id === 'basis.mark_spread_usd_per_eth').status).toBe('OK');
   });
   it('preserves threshold units and known legacy critical during account migration', async () => {
     const f = await fixture();
@@ -473,7 +489,8 @@ describe('read-only shared Risk report', () => {
     } });
     const c = r.checks.find((c: any) => c.id === 'basis.mark_spread_usd_per_eth');
     expect(c.status).toBe('CRITICAL'); expect(c.reason).toContain('basis.loss_profit_ratio');
-    expect(c.thresholds).toContainEqual(['gate.loss_equity_ratio', 'gt', .2, 'CRITICAL']);
+    expect(c.thresholds).toContainEqual(['gate.equity_positive', 'eq', false, 'CRITICAL']);
+    expect(c.thresholds).not.toContainEqual(['gate.loss_equity_ratio', 'gt', .2, 'CRITICAL']);
   });
   it('fails closed for unsupported holdings, missing units, stale ledger and foreign pools', async () => {
     for (const change of [
