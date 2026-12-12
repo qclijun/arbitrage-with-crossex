@@ -14,8 +14,7 @@ const tones: Record<RiskStatus, string> = { CRITICAL: 'text-guava', WARNING: 'te
 const featured = ['gate.equity_usd', 'gate.upnl_usd', 'gate.loss_equity_ratio', 'boros.equity_usd', 'boros.rate_mtm_usd',
   'boros.mtm_loss_equity_ratio', 'hedge.perp_net_eth', 'hedge.perp_net_btc', 'hedge.residual_equity_ratio',
   'hedge.funding_gap_ratio', 'hedge.funding_gap_usd', 'boros.settlement_net_24h_usd', 'boros.buffer_runway_days', 'rollover.days_to_maturity',
-  'rollover.next_net_apr', 'rollover.depth_coverage_ratio', 'rollover.full_batch_ready', 'rollover.atomic_batch_ready',
-  'rollover.roll_path', 'rollover.execution_admission', 'rollover.batch_size_usd', 'rollover.remaining_usd', 'rollover.rolled_usd', 'rollover.atomic_available_after_usd'];
+  'rollover.next_net_apr', 'rollover.depth_coverage_ratio'];
 const dots: Record<RiskStatus, string> = { CRITICAL: 'bg-guava', WARNING: 'bg-warning', UNKNOWN: 'bg-ink-400', OK: 'bg-grass', PAUSED: 'bg-ink-600' };
 const ops: Record<string, string> = { lt: '<', gt: '>', eq: '=', ne: '≠' };
 const keyFigures: [string, string][] = [['gate.upnl_usd', 'Gate unrealised PnL'], ['hedge.residual_equity_ratio', 'Hedge residual / equity']];
@@ -98,8 +97,9 @@ export function RiskPanel() {
   const report = evaluateRisk(scope, adapted.metrics, now, local.current.state, adapted.pauseRollover, settings);
   local.current.state = report.state;
   // Category 8 is temporarily omitted from the Risk page; its contracts remain documented.
-  // Historical identity and quantity-change checks are temporarily hidden, including summary counts.
-  // Keep their calculations and rules for later restoration; do not auto-accept a baseline.
+  // Historical identity, quantity-change and atomic-rollover-precheck checks are
+  // temporarily hidden, including summary counts. Keep their calculations and
+  // rules for later restoration; do not auto-accept a baseline.
   const checks = visibleRiskChecks(report.checks);
   const counts = (['CRITICAL', 'WARNING', 'UNKNOWN', 'OK', 'PAUSED'] as const).map(status => ({ status,
     count: checks.filter(c => c.status === status).length }));
@@ -167,7 +167,7 @@ export function RiskPanel() {
       </div>
     </div>
     <div className="divide-y divide-ink-800 overflow-hidden rounded-xl border border-ink-700 bg-ink-900" aria-label="All enabled risk checks">
-      {checks.map(check => <details key={check.id} className="group" open={check.status === 'CRITICAL' || check.id === 'rollover.next_net_apr' || check.id === 'rollover.incremental_margin_usd'}>
+      {checks.map(check => <details key={check.id} className="group" open={check.status === 'CRITICAL' || check.id === 'rollover.next_net_apr'}>
         <summary className="flex min-h-11 cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-1 px-5 py-2 text-sm text-ink-200 transition-colors hover:bg-wash/5 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-info [&::-webkit-details-marker]:hidden">
           <ChevronRight size={16} strokeWidth={1.5} className="shrink-0 text-ink-500 transition-transform group-open:rotate-90" aria-hidden />
           <span className={`h-2 w-2 shrink-0 rounded-full ${dots[check.status]}`} aria-hidden />

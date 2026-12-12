@@ -155,10 +155,10 @@ describe('risk report supplement reuses report asset snapshot', () => {
     const report = reportRes.json().data;
     expect(getCounts().assetViewCalls).toBe(1);
     expect(getCounts().simulateCalls).toBe(1);
-    const atomicCheck = report.checks.find((c: any) => c.id === 'rollover.incremental_margin_usd');
-    expect(atomicCheck.status).toBe('WARNING');
-    expect(atomicCheck.metrics['rollover.atomic_batch_ready'].value).toBe(true);
-    expect(atomicCheck.metrics['rollover.next_net_apr'] ?? report.checks.find((c: any) => c.id === 'rollover.next_net_apr').metrics['rollover.next_net_apr'].value).toBeCloseTo(0.024);
+    // The atomic-rollover precheck is hidden from the visible report (page +
+    // notifier share visibleRiskChecks); its evidence is still measured.
+    expect(report.checks.find((c: any) => c.id === 'rollover.incremental_margin_usd')).toBeUndefined();
+    expect(report.checks.find((c: any) => c.id === 'rollover.next_net_apr').metrics['rollover.next_net_apr'].value).toBeCloseTo(0.024);
 
     // Standalone /risk/evidence still fetches /asset-view once on its own
     const standalone = (await server.inject({ url: `/api/risk/evidence?address=${WATCH_ADDRESS}`, headers: HEADERS })).json().data;
@@ -174,10 +174,10 @@ describe('risk report supplement reuses report asset snapshot', () => {
     const report = (await server.inject({ url: `/api/risk/report?address=${WATCH_ADDRESS}&fresh=1`, headers: HEADERS })).json().data;
     expect(getCounts().assetViewCalls).toBe(1);
     expect(getCounts().simulateCalls).toBe(0);
-    const check = report.checks.find((c: any) => c.id === 'rollover.incremental_margin_usd');
-    expect(check.status).toBe('OK');
-    expect(check.metrics['rollover.atomic_batch_ready']).toMatchObject({ value: null, applicability: 'NA', complete: true });
-    expect(check.metrics['rollover.roll_path'].value).toBe('DONE');
+    expect(report.checks.find((c: any) => c.id === 'rollover.incremental_margin_usd')).toBeUndefined();
+    const dust = (await server.inject({ url: `/api/risk/evidence?address=${WATCH_ADDRESS}`, headers: HEADERS })).json().data;
+    expect(dust.metrics['rollover.atomic_batch_ready']).toMatchObject({ value: null, applicability: 'NA', complete: true });
+    expect(dust.metrics['rollover.roll_path'].value).toBe('DONE');
   });
 
   it('keeps UNKNOWN when the shared snapshot exceeds 120s age or has incomplete positions', async () => {
@@ -187,8 +187,11 @@ describe('risk report supplement reuses report asset snapshot', () => {
       const report = (await server.inject({ url: `/api/risk/report?address=${WATCH_ADDRESS}&fresh=1`, headers: HEADERS })).json().data;
       expect(getCounts().assetViewCalls).toBe(1);
       expect(getCounts().simulateCalls).toBe(0);
-      const check = report.checks.find((c: any) => c.id === 'rollover.incremental_margin_usd');
-      expect(check.status).toBe('UNKNOWN');
+      // Hidden check: no visible status to report, stale/incomplete evidence
+      // stays fail-closed in the retained evidence metrics.
+      expect(report.checks.find((c: any) => c.id === 'rollover.incremental_margin_usd')).toBeUndefined();
+      const evidence = (await server.inject({ url: `/api/risk/evidence?address=${WATCH_ADDRESS}`, headers: HEADERS })).json().data;
+      expect(evidence.metrics['rollover.atomic_batch_ready']).toMatchObject({ value: null, complete: false });
       await server.close();
     }
   });
@@ -204,7 +207,7 @@ describe('risk report supplement reuses report asset snapshot', () => {
       const report = (await server.inject({ url: `/api/risk/report?address=${WATCH_ADDRESS}&fresh=1`, headers: HEADERS })).json().data;
       expect(getCounts().assetViewCalls).toBe(1);
       expect(getCounts().simulateCalls).toBe(0);
-      expect(report.checks.find((c: any) => c.id === 'rollover.incremental_margin_usd').status).toBe('UNKNOWN');
+      expect(report.checks.find((c: any) => c.id === 'rollover.incremental_margin_usd')).toBeUndefined();
       await server.close();
     }
     // Also verify direct rolloverEvidence fails closed if a foreign sharedAsset scope is passed

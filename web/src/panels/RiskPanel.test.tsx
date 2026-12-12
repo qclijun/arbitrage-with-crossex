@@ -11,7 +11,7 @@ import { useBookId } from './bookId';
 const address = '0x' + '1'.repeat(40), second = '0x' + '2'.repeat(40);
 const scope: RiskScope = { address, credentialId: 'account-a', accountId: 0, pool: 'account' };
 const pool = address + '000002ffffff';
-const hiddenHistory = ['hedge.market_identity_match', 'positions.unexpected_change_eth'];
+const hiddenHistory = ['hedge.market_identity_match', 'positions.unexpected_change_eth', 'rollover.incremental_margin_usd'];
 let accountFails = false, margin = '100';
 let external: Record<string, MetricEvidence> = {};
 let baseline: RiskBaseline | null = null;
@@ -68,41 +68,21 @@ beforeEach(() => {
 });
 afterEach(() => { for (const c of clients.splice(0)) c.clear(); });
 describe('rendered Risk / shared API evidence', () => {
-  it('distinguishes a blocked full roll from an available A′ batch and displays remaining progress', async () => {
+  it('omits the atomic rollover precheck from the page even with complete evidence', async () => {
     const now = Date.now() / 1000;
     const values: Record<string, unknown> = { 'rollover.full_batch_ready': false, 'rollover.atomic_batch_ready': true,
       'rollover.batch_size_usd': 3750, 'rollover.remaining_usd': 14944.16, 'rollover.rolled_usd': 2500,
       'rollover.roll_path': 'A_PRIME', 'rollover.execution_admission': 'UNKNOWN', 'rollover.atomic_margin_need_usd': 40,
       'rollover.atomic_available_after_usd': 200, 'rollover.atomic_margin_shortfall_usd': 0 };
     for (const [id, value] of Object.entries(values)) external[id] = { value, unit: contracts[id].unit,
-      source: 'Separate full and selected-batch simulations', evidence: 'read-only fixture', observedAt: now, ttlSeconds: 120, scope, complete: true };
+      source: 'Separate full and selected-batch simulations', evidence: 'read-only fixture', observedAt: now, ttlSeconds: 120, scope, complete: true,
+      details: [{ label: 'Blockers', value: 'venue-refused: 198 has only 2.1374 ETH inside tolerance', unit: '' }] };
     mount();
-    await waitFor(() => expect(check('rollover.incremental_margin_usd').querySelector('summary')).toHaveTextContent('WARNING'));
-    const panel = check('rollover.incremental_margin_usd');
-    expect(panel).toHaveTextContent('A_PRIME');
-    expect(panel).toHaveTextContent(/3,?750(\.0+)? USD/);
-    expect(panel).toHaveTextContent(/14,?944\.16\d* USD/);
-    expect(panel).toHaveTextContent('Complete applicable evidence');
-    expect(panel).toHaveTextContent('全量失败但小批预检通过时保留A′候选');
-  });
-  it('renders four-leg preview blockers and keeps missing post-batch margin UNKNOWN', async () => {
-    const now = Date.now() / 1000;
-    for (const id of ['rollover.atomic_batch_ready', 'rollover.atomic_margin_need_usd', 'rollover.atomic_available_after_usd', 'rollover.atomic_margin_shortfall_usd']) {
-      external[id] = { value: id === 'rollover.atomic_batch_ready' ? false : id === 'rollover.atomic_margin_need_usd' ? 95 : null,
-        unit: contracts[id].unit, source: 'Read-only four-leg batch preview', evidence: 'POST /api/boros/roll/simulate', observedAt: now,
-        ttlSeconds: 120, scope, complete: !id.includes('available_after') && !id.includes('shortfall'),
-        details: [{ label: 'Blockers', value: 'venue-refused: 198 has only 2.1374 ETH inside tolerance', unit: '' },
-          { label: 'Execution receipt', value: 'UNKNOWN — preview only', unit: '' }] };
-    }
-    mount();
-    await waitFor(() => expect(check('rollover.incremental_margin_usd').querySelector('summary')).toHaveTextContent('WARNING'));
-    const panel = check('rollover.incremental_margin_usd');
-    expect(panel).toHaveTextContent('原子展期预检与保证金');
-    expect(panel).toHaveTextContent('2.1374 ETH');
-    expect(panel).toHaveTextContent('UNKNOWN — preview only');
-    expect(panel).toHaveTextContent('Incomplete / unknown evidence');
-    expect(panel).not.toHaveTextContent('rollover.post_roll_coverage');
-    expect(panel).toHaveAttribute('open');
+    await waitFor(() => expect(check('gate.im_coverage').querySelector('summary')).toHaveTextContent('CRITICAL'));
+    expect(document.body).not.toHaveTextContent('rollover.incremental_margin_usd');
+    expect(document.body).not.toHaveTextContent('原子展期预检与保证金');
+    for (const id of Object.keys(values)) expect(document.body).not.toHaveTextContent(id);
+    expect(document.body).not.toHaveTextContent('2.1374 ETH');
   });
   it('shows current hedge checks as OK and omits historical checks without a baseline', async () => {
     server.use(http.get('/api/positions', () => response({

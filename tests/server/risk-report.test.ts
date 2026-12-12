@@ -537,8 +537,9 @@ describe('read-only shared Risk report', () => {
     const expected = visibleRiskChecks(evaluateRisk(f.scope, adapted.metrics, now, {}, adapted.pauseRollover).checks);
     expect(report.checks).toEqual(expected);
     expect(report.checks.find((c: any) => c.id === 'hedge.hl_size_gap_eth').status).toBe('OK');
-    expect(report.checks.some((c: any) => c.risk === 8 || c.id === 'hedge.market_identity_match')).toBe(false);
-    expect(report.counts.PAUSED).toBe(3);
+    expect(report.checks.some((c: any) => c.risk === 8 || c.id === 'hedge.market_identity_match'
+      || c.id === 'rollover.incremental_margin_usd')).toBe(false);
+    expect(report.counts.PAUSED).toBe(2);
     expect(report.complete).toBe(true);
     expect(f.reads[0]).toBe('account');
     expect(f.reads.at(-1)).toBe('supplement');
