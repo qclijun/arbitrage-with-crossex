@@ -45,6 +45,8 @@ suite on every edit:
    yarn vitest run --project unit -t "never over-hedges"
    ```
    Run `yarn --cwd web typecheck && yarn test:web -- <file>` (or `-t "<pattern>"`) only when `web/` or shared API types consumed by `web/` change.
+
+   **Budget first for large edits:** if you touched a file near 5,000 tokens, run `node scripts/check-file-size.mjs --all` right after the edit, before the test suite — splitting a file is cheap while the edit is in hand, and a rework loop after green tests is not.
 2. **Tier 2 — Subsystem pre-commit (~10 s):** run `yarn verify:fast` plus the subsystem's test glob (e.g. `yarn vitest run tests/unit/funding* tests/server/funding*`). For Python tools under `scripts/` and `.agents/skills/*/`, run the relevant unittest suite:
    ```bash
    python3 -m unittest discover -s tests/monitor -v      # risk monitor
