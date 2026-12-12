@@ -67,3 +67,11 @@ __pycache__/
 
 # Local trade reviews (live account data), not tracked
 docs/review/
+
+# pi context-tax: local shadow stubs hide global skills in this repo only;
+# .pi/settings.json holds machine-local absolute paths. Never commit either.
+.pi/
+/.agents/skills/archify/
+/.agents/skills/unslop/
+/.agents/skills/wizard/
+/.agents/skills/douyin-open-cli/
