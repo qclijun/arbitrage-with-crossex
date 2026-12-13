@@ -94,7 +94,7 @@ def _read_risk(trade_im, gaps):
     eq = flat.get('gate.equity_usd')
     cur_im = (eq / im_cov) if (eq and im_cov) else None
     pre_cov = (eq / (cur_im - trade_im)) if (cur_im and trade_im and cur_im > trade_im) else None
-    buf_120 = (eq - 1.20 * cur_im) if (eq and cur_im) else None
+    buf_115 = (eq - 1.15 * cur_im) if (eq and cur_im) else None
     return {
         'status': rj.get('status'),
         'counts': rj.get('counts'),
@@ -107,7 +107,7 @@ def _read_risk(trade_im, gaps):
         'dailyInterestUsd': flat.get('gate.interest_daily_usd'),
         'tradeImUsd': trade_im,
         'preTradeImCoverageEst': pre_cov,
-        'bufferToWarn120Usd': buf_120,
+        'bufferToWarn115Usd': buf_115,
     }
 
 
@@ -301,7 +301,7 @@ def print_human(d):
               f"shortMakerOpen={_f(bs['openSpreadBp']['shortMaker']['med'],'+.2f')}bp")
     if d.get('risk'):
         rk = d['risk']
-        print(f"Risk ({rk['status']}): IMcov={_f(rk['imCoverage'],'.3f')}x (preEst={_f(rk['preTradeImCoverageEst'],'.3f')}x, buf1.20=${_f(rk['bufferToWarn120Usd'],'+.1f')}) | "
+        print(f"Risk ({rk['status']}): IMcov={_f(rk['imCoverage'],'.3f')}x (preEst={_f(rk['preTradeImCoverageEst'],'.3f')}x, buf1.15=${_f(rk['bufferToWarn115Usd'],'+.1f')}) | "
               f"equity=${_f(rk['equityUsd'],',.1f')} liabUSDT={_f(rk['liabUsdt'])} liabUSDC={_f(rk['liabUsdc'])}")
     if d.get('portfolio'):
         pf = d['portfolio']

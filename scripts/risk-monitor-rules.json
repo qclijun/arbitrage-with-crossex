@@ -222,7 +222,7 @@
       [
         "gate.im_coverage",
         "lt",
-        1.2,
+        1.15,
         "WARNING"
       ],
       [

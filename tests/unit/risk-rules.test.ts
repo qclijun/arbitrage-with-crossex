@@ -17,6 +17,11 @@ describe('Risk catalog evaluation', () => {
     expect(report.checks.some(c => c.id === 'data.age_seconds')).toBe(true);
   });
   it('keeps strict boundaries and reapplies them after prior critical status', () => {
+    // Gate IM is a management buffer, not a liquidation basis (MM health and
+    // liquidation distance own that): WARNING only below 1.15, CRITICAL below 1.10.
+    expect(run(1.19).checks.find(c => c.id === 'gate.im_coverage')?.status).toBe('OK');
+    expect(run(1.15).checks.find(c => c.id === 'gate.im_coverage')?.status).toBe('OK');
+    expect(run(1.14).checks.find(c => c.id === 'gate.im_coverage')?.status).toBe('WARNING');
     expect(run(1.1).checks.find(c => c.id === 'gate.im_coverage')?.status).toBe('WARNING');
     const critical = run(1.09);
     expect(critical.checks.find(c => c.id === 'gate.im_coverage')?.status).toBe('CRITICAL');

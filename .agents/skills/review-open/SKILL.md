@@ -52,4 +52,4 @@ yarn -s attribute:carry --hours 24,168 ; echo EXIT=$?
 - **预览 `normalOneTime` 口径**（`src/core/funding/scenario.ts`）：各腿滑点相对**本所 mid** 计算（Maker 挂在 mid 内侧记 `0`），不含两所常态 mid 基差；高基差 pair 若入场未吃到基差且双 Taker 平仓，实际往返成本会高于预览，平仓应优先走 Maker。
 - **entry floor 默认公式**（`src/server/funding/entry-floor.ts`）：`max(当前价差, 历史中位数) - max(2 bp, 3 × 对冲腿最小跳动)`；它只能在成交前撤单，挡不住挂单瞬间被扫穿的逆向选择。
 - **观测日志哈希**（`src/engine/observation.ts`）：`obs-*.jsonl` 的 `deal`/`client`/`order` 使用单次进程随机盐 SHA-256（`base64url`），不能用明文 `fi-…` 直接 grep；`collect_open.py` 已按时间窗 + `market` + `registered` 数量自动定位。
-- **保证金缓冲线**（`scripts/risk-monitor-rules.json`）：`gate.im_coverage < 1.20` 触发 WARNING、`< 1.10` 触发 CRITICAL；`risk_report.py` 退出码 `2` 表示存在 WARNING/缺口，stdout 仍是有效报告。
+- **保证金缓冲线**（`scripts/risk-monitor-rules.json`）：`gate.im_coverage < 1.15` 触发 WARNING、`< 1.10` 触发 CRITICAL；`risk_report.py` 退出码 `2` 表示存在 WARNING/缺口，stdout 仍是有效报告。

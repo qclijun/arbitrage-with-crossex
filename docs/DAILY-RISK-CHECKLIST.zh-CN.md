@@ -72,7 +72,7 @@
 | 1 | 1. Boros 可用余额：`boros.available_eth` | boros.available_eth lt 0.005 → WARNING；boros.available_eth lt 0 → CRITICAL；boros.available_eth eq 0 → CRITICAL | 核对占用、挂单与结算，补充缓冲 |
 | 1 | 1. 利率估值损失：`boros.adverse_spread_pp`、`boros.rate_mtm_usd`、`boros.mtm_loss_equity_ratio` | boros.adverse_spread_pp gt 1 → WARNING；boros.adverse_spread_pp gt 2 → CRITICAL；boros.mtm_loss_equity_ratio gt 0.1 → WARNING；boros.mtm_loss_equity_ratio gt 0.2 → CRITICAL | 检查HL上涨/Binance下跌的利差变化和实际健康度 |
 | 1 | 1. 持续结算消耗：`boros.settlement_net_24h_eth`、`boros.buffer_runway_days` | boros.buffer_runway_days lt 7 → WARNING；boros.buffer_runway_days lt 2 → CRITICAL | 预备抵押品；检查资金是否迁移到Gate |
-| 2 | 2. Gate 初始保证金缓冲：`gate.im_coverage` | gate.im_coverage lt 1.2 → WARNING；gate.im_coverage lt 1.1 → CRITICAL | 限制新暴露，补资金或协调缩仓 |
+| 2 | 2. Gate 初始保证金缓冲：`gate.im_coverage` | gate.im_coverage lt 1.15 → WARNING；gate.im_coverage lt 1.1 → CRITICAL | 限制新暴露，补资金或协调缩仓 |
 | 2 | 2. Gate 清算健康度：`gate.mm_health_ratio` | gate.mm_health_ratio lt 2 → WARNING；gate.mm_health_ratio lt 1.5 → CRITICAL | 优先保证账户持续偿付能力 |
 | 2 | 2. 钱包借款：`gate.liability_usdt`、`gate.liability_usdc`、`gate.interest_daily_usd` | gate.liability_usdt gt 0 → WARNING；gate.liability_usdc gt 0 → WARNING | 核对负权益和计息规则，检查Rebalance或补资金 |
 | 2 | 2. 清算距离：`gate.liquidation_distance_pct` | gate.liquidation_distance_pct lt 0.3 → WARNING；gate.liquidation_distance_pct lt 0.15 → CRITICAL | 结合MM、借款与价差决定补缓冲或缩仓 |

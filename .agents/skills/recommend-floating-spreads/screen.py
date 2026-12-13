@@ -134,7 +134,7 @@ def _default_risk_reader():
         'imCoverage': round(im_cov, 3) if im_cov is not None else None,
         'mmHealthRatio': round(flat['gate.mm_health_ratio'], 3) if flat.get('gate.mm_health_ratio') is not None else None,
         'equityUsd': round(eq, 2) if eq is not None else None,
-        'bufferToWarn120Usd': round(eq - 1.20 * cur_im, 2) if (eq and cur_im) else None,
+        'bufferToWarn115Usd': round(eq - 1.15 * cur_im, 2) if (eq and cur_im) else None,
         'nonOkChecks': non_ok,
     }
     unk = int((summary['counts'] or {}).get('UNKNOWN') or 0)
@@ -382,7 +382,7 @@ def format_report(data):
     rk_s = f"risk={rk['status']}({rk.get('counts')})" if rk else 'risk=SKIPPED'
     lines.append(
         f"Account: eq=${ac['marginBalance']} im=${ac['initialMargin']} avail=${ac['availableMargin']} "
-        f"IMcov={ac['imCoverage']}x (buf1.20=${ac['bufferToWarn120Usd']}) MM={ac['mmHealthRatio']}x | {rk_s}"
+        f"IMcov={ac['imCoverage']}x (buf1.15=${ac['bufferToWarn115Usd']}) MM={ac['mmHealthRatio']}x | {rk_s}"
     )
     if ac.get('interestRatesAvailable') is False:
         lines.append(f"Borrow: UNKNOWN ({ac.get('interestRatesError')})")

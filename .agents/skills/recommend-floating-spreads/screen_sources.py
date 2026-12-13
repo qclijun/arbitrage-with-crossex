@@ -228,7 +228,7 @@ def summarize_account_context(interest_data, positions_data, risk_summary, slice
     mm = float(acct['maintenanceMargin']) if acct.get('maintenanceMargin') is not None else None
     im_cov = float(acct['initialMarginRate']) if acct.get('initialMarginRate') else (risk_summary or {}).get('imCoverage')
     mm_ratio = float(acct['maintenanceMarginRate']) if acct.get('maintenanceMarginRate') else (risk_summary or {}).get('mmHealthRatio')
-    buf_120 = (mb - 1.20 * im) if (mb is not None and im is not None) else (risk_summary or {}).get('bufferToWarn120Usd')
+    buf_115 = (mb - 1.15 * im) if (mb is not None and im is not None) else (risk_summary or {}).get('bufferToWarn115Usd')
 
     conc = summarize_portfolio_concentration(positions_data) if positions_data else {
         'totalSingleSideNotional': 0.0, 'totalIM': 0.0, 'totalMM': 0.0, 'byCoin': [], 'byVenue': [],
@@ -240,7 +240,7 @@ def summarize_account_context(interest_data, positions_data, risk_summary, slice
         'maintenanceMargin': round(mm, 2) if mm is not None else None,
         'imCoverage': round(im_cov, 3) if im_cov is not None else None,
         'mmHealthRatio': round(mm_ratio, 3) if mm_ratio is not None else None,
-        'bufferToWarn120Usd': round(buf_120, 2) if buf_120 is not None else None,
+        'bufferToWarn115Usd': round(buf_115, 2) if buf_115 is not None else None,
         'interestRatesAvailable': buckets_ok,
         'interestRatesError': None if buckets_ok else interest_err,
         'interestBuckets': buckets,

@@ -153,7 +153,7 @@ def _base_api(cutoff, eval_ms, rows, *, feeds_ok=True, admission_open=True, stal
     return fake_api
 
 
-RISK_OK = lambda: ({'status': 'OK', 'counts': {'CRITICAL': 0, 'WARNING': 0, 'UNKNOWN': 0, 'OK': 23}, 'imCoverage': 1.55, 'mmHealthRatio': 3.5, 'equityUsd': 14000.0, 'bufferToWarn120Usd': 3200.0, 'nonOkChecks': []}, None)
+RISK_OK = lambda: ({'status': 'OK', 'counts': {'CRITICAL': 0, 'WARNING': 0, 'UNKNOWN': 0, 'OK': 23}, 'imCoverage': 1.55, 'mmHealthRatio': 3.5, 'equityUsd': 14000.0, 'bufferToWarn115Usd': 3200.0, 'nonOkChecks': []}, None)
 
 
 class ScreenCliTest(unittest.TestCase):
@@ -226,7 +226,7 @@ class ScreenCliTest(unittest.TestCase):
             self.assertIn('book-unverified', aster_item['warnings'])
 
     def test_main_exit_codes_0_2_and_1(self):
-        rep_ok = {'asOfUtc': 'u', 'asOfTaipei': 't', 'notionalUsd': 2000.0, 'top': 10, 'boardMeta': {'evaluatedCount': 0, 'ranked30d': 0, 'admissionOpen': True}, 'account': {'marginBalance': 1, 'initialMargin': 1, 'availableMargin': 1, 'imCoverage': 1.5, 'bufferToWarn120Usd': 1, 'mmHealthRatio': 3, 'interestRatesAvailable': True, 'usdtLiabilityUsd': 0, 'highBorrowThinBuckets': [], 'concentration': {'totalSingleSideNotional': 0, 'byCoin': [], 'byVenue': []}}, 'executionTimes': {}, 'rotationSources': [], 'recommended': [], 'watchOrRotate': [], 'avoidTraps': [], 'gaps': []}
+        rep_ok = {'asOfUtc': 'u', 'asOfTaipei': 't', 'notionalUsd': 2000.0, 'top': 10, 'boardMeta': {'evaluatedCount': 0, 'ranked30d': 0, 'admissionOpen': True}, 'account': {'marginBalance': 1, 'initialMargin': 1, 'availableMargin': 1, 'imCoverage': 1.5, 'bufferToWarn115Usd': 1, 'mmHealthRatio': 3, 'interestRatesAvailable': True, 'usdtLiabilityUsd': 0, 'highBorrowThinBuckets': [], 'concentration': {'totalSingleSideNotional': 0, 'byCoin': [], 'byVenue': []}}, 'executionTimes': {}, 'rotationSources': [], 'recommended': [], 'watchOrRotate': [], 'avoidTraps': [], 'gaps': []}
         with mock.patch.object(screen, 'collect_screen', return_value=rep_ok):
             with contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(screen.main(['--json']), 0)
