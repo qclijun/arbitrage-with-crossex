@@ -67,6 +67,16 @@ class ScreenClassifyTest(unittest.TestCase):
                 'book': {'liveEntrySpreadBp': 2.51, 'entrySpread24hMedBp': 3.21, 'basisEdgeVs24hBp': -0.7, 'closeMakerExit7dMedBp': -3.2, 'closeBothTaker7dMedBp': -3.2, 'shortBidAskBp': 0.4, 'longBidAskBp': 0.02, 'hedgeWalkSlipBp': 0.1, 'minTop5DepthUsd24h': 9684.0, 'canWalkRatio24h': 1.0},
             },
             {
+                # Reversed-only with weak windows (both <3%): still Watch,
+                # never silently dropped from every bucket.
+                'id': 'eth_lb_rev_weak', 'coin': 'ETH', 'shortVenue': 'LIGHTER', 'shortQuote': 'USDC', 'longVenue': 'BINANCE', 'longQuote': 'USDC',
+                'rank30d': 120, 'rank7d': 130, 'apr90d': 1.2, 'apr30d': 2.5, 'apr7d': 2.9, 'apr24h': 1.5, 'aprNow': -0.8,
+                'currentReversed': True, 'executionBlockers': [], 'rateEstimate': True,
+                'role': base_role,
+                'stability': {'totalDays30': 30, 'posDays30': 24, 'minDaily30': -5.0},
+                'book': {'liveEntrySpreadBp': 2.51, 'entrySpread24hMedBp': 3.21, 'basisEdgeVs24hBp': -0.7, 'closeMakerExit7dMedBp': -3.2, 'closeBothTaker7dMedBp': -3.2, 'shortBidAskBp': 0.4, 'longBidAskBp': 0.02, 'hedgeWalkSlipBp': 0.1, 'minTop5DepthUsd24h': 9684.0, 'canWalkRatio24h': 1.0},
+            },
+            {
                 'id': 'hype_hk', 'coin': 'HYPE', 'shortVenue': 'HYPERLIQUID', 'shortQuote': 'USDC', 'longVenue': 'KRAKEN', 'longQuote': 'USD',
                 'rank30d': 8, 'rank7d': 7, 'apr90d': None, 'apr30d': 6.5, 'apr7d': 9.5, 'apr24h': -11.3, 'aprNow': -12.9,
                 'currentReversed': True, 'executionBlockers': [], 'rateEstimate': True,
@@ -84,12 +94,15 @@ class ScreenClassifyTest(unittest.TestCase):
         self.assertIn('low-borrow-venue', by_id['btc_lb']['advantages'])
         self.assertIn('high-borrow-venue', by_id['btc_ld']['warnings'])
         self.assertIn('exact-basis', by_id['btc_ld']['advantages'])
-        self.assertEqual([r['id'] for r in res['watch_or_rotate']], ['doge_ld', 'eth_lb_rev'])
+        self.assertEqual([r['id'] for r in res['watch_or_rotate']], ['doge_ld', 'eth_lb_rev', 'eth_lb_rev_weak'])
         self.assertIn('already-held', by_id['doge_ld']['warnings'])
         self.assertIn('concentrated-coin', by_id['doge_ld']['warnings'])
         self.assertEqual(by_id['eth_lb_rev']['disqualifiers'], [])
         self.assertIn('current-reversed', by_id['eth_lb_rev']['warnings'])
         self.assertEqual(by_id['eth_lb_rev']['bucket'], 'watch_or_rotate')
+        self.assertEqual(by_id['eth_lb_rev_weak']['disqualifiers'], [])
+        self.assertIn('current-reversed', by_id['eth_lb_rev_weak']['warnings'])
+        self.assertEqual(by_id['eth_lb_rev_weak']['bucket'], 'watch_or_rotate')
         self.assertEqual([r['id'] for r in res['avoid_traps']], ['hype_hk'])
         # Reversed alongside other hard traps stays Avoid, but the reversal
         # itself is only a warning, not a disqualifier.

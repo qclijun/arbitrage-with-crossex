@@ -141,23 +141,24 @@ def score_and_classify(candidates, account_ctx, notional_usd=2000.0):
     recommended, watch_or_rotate, avoid_traps = [], [], []
     for e in scored:
         apr30, apr7, apr24 = e.get('apr30d'), e.get('apr7d'), e.get('apr24h')
+        reversed_now = 'current-reversed' in e['warnings']
         if e['disqualifiers']:
             e['bucket'] = 'avoid_traps'
             avoid_traps.append(e)
+        elif reversed_now:
+            # Timing warning only: watch, never recommend at a negative
+            # instant, and never drop out of every bucket for weak windows.
+            e['bucket'] = 'watch_or_rotate'
+            watch_or_rotate.append(e)
         elif (
             ('already-held' in e['warnings'] and 'concentrated-coin' in e['warnings'])
             or 'recent-24h-negative' in e['warnings']
-            or 'current-reversed' in e['warnings']
             or 'book-unverified' in e['warnings']
             or apr30 is None or apr30 < 3.0
             or apr7 is None or apr7 < 3.0
             or apr24 is None
         ):
-            if (
-                (apr30 is not None and apr30 >= 4.0)
-                or (apr7 is not None and apr7 >= 4.0)
-                or ('current-reversed' in e['warnings'] and apr30 is not None and apr30 >= 3.0 and apr7 is not None and apr7 >= 3.0)
-            ):
+            if (apr30 is not None and apr30 >= 4.0) or (apr7 is not None and apr7 >= 4.0):
                 e['bucket'] = 'watch_or_rotate'
                 watch_or_rotate.append(e)
         elif apr24 >= 0.0:
