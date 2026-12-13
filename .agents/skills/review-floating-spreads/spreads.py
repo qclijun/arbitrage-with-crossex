@@ -151,9 +151,8 @@ def main():
         for key, qty in extra.items():
             pairs.setdefault(key, pairbook.empty_ownership())['unattributed'] += qty
         for key, venues in extra_quotes.items():
-            leg_quotes = pair_quotes.setdefault(key, {})
             for venue, qs in venues.items():
-                leg_quotes.setdefault(venue, set()).update(qs)
+                pairbook.record_quotes(pair_quotes, key, venue, qs)
         gaps += extra_gaps
     except (Gap, OSError, ValueError) as exc:
         gaps.append(f'live positions unreadable ({exc}): sizes are the slices\' own, not the venue\'s')
@@ -213,7 +212,7 @@ def main():
             warnings.append(note)
         def contract_price(venue):
             for quote in sorted(pair_quotes.get(key, {}).get(venue, ())):
-                got_unit = unit.get(f'{venue}_FUTURE_{base}_{quote}')
+                got_unit = unit.get(pairbook.contract_id(venue, base, quote))
                 if got_unit is not None:
                     return got_unit
             return None

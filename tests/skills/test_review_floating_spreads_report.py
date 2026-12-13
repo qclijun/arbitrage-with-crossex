@@ -271,6 +271,44 @@ class OwnershipReportTest(unittest.TestCase):
         self.assertIn(('BINANCE', 'ETH', 'USDC'), calls)
         self.assertFalse(any('multiple held quotes' in g for g in report['gaps']))
 
+    def test_sliced_pair_merges_its_same_quote_residual_beside_an_other_quote_pair(self):
+        # Regression for the exact 2026-12-13 book: HYPERLIQUID/BINANCE is a
+        # sliced ETHUSDT leg (4.464) plus a same-quote unattributed residual
+        # (3.627) merging into the SAME pair key, while LIGHTER/BINANCE holds
+        # ETHUSDC (1.344). The residual quotes must union into the sliced
+        # pair (not replace it, not leak the other pair's quote into it).
+        slices = [
+            {'id': 'fs-t', 'kind': 'funding-two-leg', 'legs': [
+                {'contract': 'HYPERLIQUID_FUTURE_ETH_USDC', 'side': 'short', 'qty': '4.464'},
+                {'contract': 'BINANCE_FUTURE_ETH_USDT', 'side': 'long', 'qty': '4.464'}]},
+            {'id': 'fs-c', 'kind': 'funding-two-leg', 'legs': [
+                {'contract': 'LIGHTER_FUTURE_ETH_USDC', 'side': 'short', 'qty': '1.344'},
+                {'contract': 'BINANCE_FUTURE_ETH_USDC', 'side': 'long', 'qty': '1.344'}]},
+        ]
+        positions = [position('HYPERLIQUID_FUTURE_ETH_USDC', -8.091),
+                     position('LIGHTER_FUTURE_ETH_USDC', -1.344),
+                     position('BINANCE_FUTURE_ETH_USDT', 8.091),
+                     position('BINANCE_FUTURE_ETH_USDC', 1.344)]
+        page_rows = [{'underlying': 'ETH', 'venues': [
+            {'venue': 'HYPERLIQUID', 'symbol': 'HYPERLIQUID_FUTURE_ETH_USDC', 'apr': 0.10},
+            {'venue': 'LIGHTER', 'symbol': 'LIGHTER_FUTURE_ETH_USDC', 'apr': 0.10},
+            {'venue': 'BINANCE', 'symbol': 'BINANCE_FUTURE_ETH_USDT', 'apr': 0.05}]}]
+        calls = []
+        _, report = run_report(slices, positions, [], rates_calls=calls,
+                               page_rows=page_rows, current_value=0.02)
+        self.assertEqual(len(report['floating']), 2)
+        by_pair = {(r['short'], r['long']): r for r in report['floating']}
+        merged = by_pair[('HYPERLIQUID', 'BINANCE')]
+        self.assertAlmostEqual(merged['pairOwnership']['funding-two-leg'], 4.464)
+        self.assertAlmostEqual(merged['pairOwnership']['unattributed'], 3.627)
+        self.assertAlmostEqual(merged['qty'], 8.091)
+        self.assertAlmostEqual(merged['notional'], 8.091 * 80_000)  # priced via its own contract id
+        self.assertAlmostEqual(merged['now'], 5.0)
+        self.assertAlmostEqual(by_pair[('LIGHTER', 'BINANCE')]['now'], 8.0)
+        self.assertIn(('BINANCE', 'ETH', 'USDT'), calls)
+        self.assertIn(('BINANCE', 'ETH', 'USDC'), calls)
+        self.assertFalse(any('multiple held quotes' in g for g in report['gaps']))
+
     def test_partial_window_coverage_is_explicit_in_the_totals(self):
         slices = [{'id': 'fs-one', 'kind': 'funding-two-leg', 'legs': [
             {'contract': 'HYPERLIQUID_FUTURE_BTC_USDC', 'side': 'short', 'qty': '0.1224'},

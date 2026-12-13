@@ -23,6 +23,18 @@ def parts(contract):
     return bits[0], bits[2], bits[3]
 
 
+def contract_id(venue, base, quote):
+    """Inverse of `parts`: the CrossEx futures contract id for a held leg."""
+    return f'{venue}_FUTURE_{base}_{quote}'
+
+
+def record_quotes(pair_quotes, key, venue, quotes):
+    """Record the quotes one pair leg is held in, unioning with any already recorded
+    for that leg (a sliced leg and its unattributed residual merge here). `quotes`
+    is an iterable of quote strings."""
+    pair_quotes.setdefault(key, {}).setdefault(venue, set()).update(quotes)
+
+
 def empty_ownership():
     return {'funding-two-leg': 0.0, 'boros-hedge': 0.0, 'unattributed': 0.0}
 
@@ -62,9 +74,8 @@ def sliced_pairs(slices):
             gaps.append(f"slice {s.get('id')}: legs differ in size ({qs} vs {ql}), counting the smaller")
         key = (base, sv, lv)
         pairs.setdefault(key, empty_ownership())[kind] += min(qs, ql)
-        leg_quotes = pair_quotes.setdefault(key, {})
-        leg_quotes.setdefault(sv, set()).add(sq)
-        leg_quotes.setdefault(lv, set()).add(lq)
+        record_quotes(pair_quotes, key, sv, (sq,))
+        record_quotes(pair_quotes, key, lv, (lq,))
         for l in legs:
             booked[l['contract']] = booked.get(l['contract'], 0.0) + float(l['qty'])
     return pairs, booked, gaps, pair_quotes
@@ -106,12 +117,13 @@ def unbooked_pairs(live, booked, boros=None, now_sec=0):
         shorts, longs = by_side['short'], by_side['long']
 
         def take(short_row, long_row):
+            short_venue, _, short_quote = short_row
+            long_venue, _, long_quote = long_row
             amount = min(short_row[1], long_row[1])
-            key = (base, short_row[0], long_row[0])
+            key = (base, short_venue, long_venue)
             pairs[key] = pairs.get(key, 0.0) + amount
-            leg_quotes = pair_quotes.setdefault(key, {})
-            leg_quotes.setdefault(short_row[0], set()).add(short_row[2])
-            leg_quotes.setdefault(long_row[0], set()).add(long_row[2])
+            record_quotes(pair_quotes, key, short_venue, (short_quote,))
+            record_quotes(pair_quotes, key, long_venue, (long_quote,))
             short_row[1] -= amount
             long_row[1] -= amount
 
