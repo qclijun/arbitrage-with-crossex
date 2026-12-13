@@ -106,18 +106,16 @@ function allowanceRefusalsOf(orders: OrderRow[]): number {
 // NOT_BEST_ACCOUNT_ROUTER (live, 2026-07-31) and the anchored FAILED alone did
 // not match, so a dead order quarantined and froze its pair. closeReasonOf has
 // always matched /REJECT|FAIL/ — the two halves must agree.
-const OPENISH = /^(NEW|OPEN|LIVE|PENDING|ACTIVE|CREATED|ACCEPTED|PARTIAL(LY)?[-_ ]?FILL(ED)?)$/i;
+const GATEWAY_NEWISH = /^(NEW|PENDING|CREATED|ACCEPTED)$/i;
+const RESTING_OPENISH = /^(OPEN|LIVE|ACTIVE|PARTIAL(LY)?[-_ ]?FILL(ED)?)$/i;
 const CLOSEDISH = /^(FILLED|FINISHED|CLOSED|DONE|CANCELL?ED|EXPIRED|REJECT(ED)?|FAIL(ED)?|IOC_?CANCELL?ED)$/i;
 
 export function decodeStatus(raw: string): 'open' | 'closed' | 'unknown' {
   const s = raw.trim();
   if (CLOSEDISH.test(s)) return 'closed';
-  if (OPENISH.test(s)) return 'open';
+  if (GATEWAY_NEWISH.test(s) || RESTING_OPENISH.test(s)) return 'open';
   return 'unknown';
 }
-
-const GATEWAY_NEWISH = /^(NEW|PENDING|CREATED|ACCEPTED)$/i;
-const RESTING_OPENISH = /^(OPEN|LIVE|ACTIVE|PARTIAL(LY)?[-_ ]?FILL(ED)?)$/i;
 
 /** Terminal close reason encoding. POC insta-cancels become 'poc-reject' so the
  * STOP detector (closeReason === 'cancelled' && !cancelRequested) can never
@@ -206,7 +204,7 @@ function applySnapshot(deps: LoopDeps, pair: PairRow, o: OrderRow, snap: OrderSn
   } else {
     if (o.quarantinedStatus) patch.quarantinedStatus = null; // resolved — unfreeze
     if (!snap.unconfirmed) {
-      const curAck: VenueAckStage = o.venueAck ?? (o.state === 'OPEN' ? 2 : 0);
+      const curAck = o.venueAck;
       let nextAck: VenueAckStage = curAck;
       const trimmed = snap.rawStatus.trim();
       if (newCum > FX_ZERO || RESTING_OPENISH.test(trimmed)) nextAck = 2;
@@ -301,7 +299,15 @@ function unrestedVenueCancel(
   createRoundTrip: boolean,
   maxNewMs: number,
 ): boolean {
-  if (closeReason !== 'cancelled' || o.leg !== 'A' || o.kind !== 'maker' || o.cancelRequested || cum !== FX_ZERO) {
+  if (
+    closeReason !== 'cancelled' ||
+    o.leg !== 'A' ||
+    o.kind !== 'maker' ||
+    o.cancelRequested ||
+    cum !== FX_ZERO ||
+    snap.reason.trim() !== '' ||
+    !/^CANCELL?ED$/i.test(snap.rawStatus.trim())
+  ) {
     return false;
   }
   if (createRoundTrip && o.state === 'PENDING') return true;

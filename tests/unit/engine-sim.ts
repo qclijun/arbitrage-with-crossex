@@ -31,6 +31,7 @@ export type CreateDirective =
   | 'confirm-error' // create succeeded, confirm read failed -> synthetic unconfirmed 'NEW'
   | 'insta-cancel' // POC accepted-then-instantly-canceled (would cross)
   | 'insta-cancel-bare' // accepted, then killed with state CANCELLED and NO reason
+  | 'insta-cancel-labelled' // accepted, then killed with CANCELLED and a non-POC reason
   | 'unknown-delivered' // wire says unknown, the order WAS created & processed
   | 'unknown-lost' // wire says unknown, the order never reached the venue
   | `reject:${string}`;
@@ -135,6 +136,9 @@ export class FakeVenue implements VenuePort {
       // POC label does not survive the gateway (2026-11-21, Lighter BTCUSDC): state
       // CANCELLED, empty reason, 0 fills, 25 ms after the create.
       o.rawStatus = 'CANCELLED';
+    } else if (directive === 'insta-cancel-labelled') {
+      o.rawStatus = 'CANCELLED';
+      o.reason = 'ADMIN_CANCEL';
     } else if (req.tif === 'ioc') {
       const ratio = this.nextIocFill.shift() ?? 1;
       o.cum = ratio >= 1 ? o.qty : (o.qty * BigInt(Math.round(ratio * 1000))) / 1000n;
@@ -282,9 +286,12 @@ export class FakeVenue implements VenuePort {
     if (o && (o.rawStatus === 'NEW' || o.rawStatus === 'OPEN')) o.rawStatus = 'CANCELLED';
   }
 
-  setRawStatus(clientText: string, raw: string): void {
+  setRawStatus(clientText: string, raw: string, reason?: string): void {
     const o = this.orders.get(clientText);
-    if (o) o.rawStatus = raw;
+    if (o) {
+      o.rawStatus = raw;
+      if (reason !== undefined) o.reason = reason;
+    }
   }
 
   setTimestamps(clientText: string, createTime: number, updateTime: number): void {

@@ -179,7 +179,7 @@ export interface OrderRow {
    * A read failure resolves nothing, so a persistent one silently freezes our
    * view of a live order while it keeps filling — this makes that visible. */
   readFailStreak: number;
-  venueAck?: VenueAckStage;
+  venueAck: VenueAckStage;
   createdAt: number;
   resolvedAt: number | null;
 }
