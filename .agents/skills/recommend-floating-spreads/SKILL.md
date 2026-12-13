@@ -16,7 +16,7 @@ python3 .agents/skills/recommend-floating-spreads/screen.py --coin BTC --notiona
 python3 .agents/skills/recommend-floating-spreads/screen.py --json ; echo EXIT=$?
 ```
 
-约 5–15 秒。退出码 `0` 为证据完整、`2` 为存在缺口或指标未核实（仍输出可用数据）、`1` 为终端不可达或核心榜单读取失败。
+约 5–15 秒。退出码 `0` 为证据完整、`2` 为存在缺口或指标未核实（仍输出可用数据）、`1` 为终端不可达或核心榜单读取失败。输出头部 `admission=OFF` 属终端默认关闭人工开仓的状态提示（非数据缺口），仅在下单前需先开启。
 
 ## 步骤
 
@@ -24,13 +24,12 @@ python3 .agents/skills/recommend-floating-spreads/screen.py --json ; echo EXIT=$
 
 完成判据：拿到 `as-of` 台北时间、账户保证金与借款快照、分层候选清单（`Recommended` / `Watch / Rotate` / `Avoid / Traps`）及 `GAPS` 状态，或明确记录退出码 `1` 失败原因。
 
-**2. 核对缺口。** 逐条处理输出里的 `GAPS` 与状态提示：
+**2. 核对缺口。** 逐条处理输出里的 `GAPS`：
 
 - **`feeds` 异常/`stale` 或 `history` 为 `restored`/`cutoffBehind`**：点名交易所或窗口；说明榜单不可排或数据时效，将缺失项保留为 `UNKNOWN`。
-- **`account/interest rates` 异常（`interestRatesAvailable=False`）**：点名借款利率与负债未核实，保持 `UNKNOWN`，按提示避免盲目扩仓高息或负债币种。
+- **`account/interest rates` 异常（`interestRatesAvailable=False`）**：点名借款利率与负债未核实，保持 `UNKNOWN`，仅在核实利率与净值后再评估扩仓高息或负债币种。
 - **`funding-history.sqlite` / `book-samples.sqlite` 缺失或局部未覆盖（含 `book-unverified`）**：对应稳定性、深度、成本或回本天数保留 `UNKNOWN`，仅以已有字段做对比。
 - **`risk_report` 失败或含 `UNKNOWN`（如 Gate 403 / 白名单阻断）**：标明组合 IM 缓冲未核实，仅输出纯标的利差对比。
-- **`admission=OFF`**：属终端默认关闭人工开仓的状态提示（非数据缺口），正常出推荐并提示需先开启后方可下单。
 - **退出码 `1`**：直接报告终端不可达与报错并交由用户处理，等待终端恢复后再做推荐。
 
 完成判据：每一条 `GAPS` 都在结论中点名并保留 `UNKNOWN`，全部数字均有实时输出或本地库依据。

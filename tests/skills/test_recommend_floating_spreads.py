@@ -168,7 +168,10 @@ class ScreenSourcesTest(unittest.TestCase):
                 'byCoin': [{'coin': 'DOGE', 'notionalPct': 42.0, 'imPct': 44.0}],
                 'byVenue': [{'venue': 'LIGHTER', 'shortPct': 64.0, 'imPct': 33.0}],
             },
-            'heldPairs': [{'coin': 'DOGE', 'shortVenue': 'LIGHTER', 'shortQuote': 'USDC', 'longVenue': 'DERIBIT', 'longQuote': 'USDC', 'notionalUsd': 11200.0}],
+            'heldPairs': [
+                {'coin': 'DOGE', 'shortVenue': 'LIGHTER', 'shortQuote': 'USDC', 'longVenue': 'DERIBIT', 'longQuote': 'USDC', 'notionalUsd': 11200.0},
+                {'coin': 'BTC', 'shortVenue': 'LIGHTER', 'shortQuote': 'USDC', 'longVenue': 'BINANCE', 'longQuote': 'USDT', 'notionalUsd': 5000.0},
+            ],
         }
         base_role = {'makerSide': 'short', 'makerVenue': 'LIGHTER', 'hedgeVenue': 'BINANCE', 'entryFeeBp': 4.32, 'rtMakerExitFeeBp': 8.64, 'rtBothTakerFeeBp': 12.96, 'hasSpecialFee': True, 'slowHedgeMs': None}
         cands = [
@@ -210,6 +213,7 @@ class ScreenSourcesTest(unittest.TestCase):
         self.assertEqual(set(rec_ids), {'btc_lb', 'btc_ld'})
         by_id = {r['id']: r for r in res['all']}
         self.assertIn('low-fee-usdc', by_id['btc_lb']['advantages'])
+        self.assertNotIn('already-held', by_id['btc_lb']['warnings'])
         self.assertIn('low-borrow-venue', by_id['btc_lb']['advantages'])
         self.assertIn('high-borrow-venue', by_id['btc_ld']['warnings'])
         self.assertIn('exact-basis', by_id['btc_ld']['advantages'])
@@ -243,11 +247,11 @@ class ScreenSourcesTest(unittest.TestCase):
                 'account': {'marginBalance': '10000', 'initialMargin': '4000', 'availableMargin': '6000', 'maintenanceMargin': '2000', 'assets': []},
                 'buckets': [
                     {'venue': 'CROSSEX', 'coin': 'USDT', 'equity': -1000.0, 'borrow': 1000.0, 'ratePerYear': 0.046, 'interestPerDayUsd': 0.12},
-                    {'venue': 'BYBIT', 'coin': 'USDT', 'equity': 200.0, 'borrow': 0.0, 'ratePerYear': 0.09, 'interestPerDayUsd': 0.0},
+                    {'venue': 'BYBIT', 'coin': 'USDT', 'equity': 200.0, 'borrow': 500.0, 'ratePerYear': 0.09, 'interestPerDayUsd': 0.12},
                     {'venue': 'DERIBIT', 'coin': 'USDC', 'equity': 50.0, 'borrow': 0.0, 'ratePerYear': 0.1825, 'interestPerDayUsd': 0.0},
                 ],
             },
-            {'positions': [], 'exposure': [], 'marginTiers': [], 'quantitySteps': []},
+            {'positions': [], 'exposure': [], 'marginTiers': {}, 'quantitySteps': {}},
             None,
             {'slices': [], 'contracts': []},
         )

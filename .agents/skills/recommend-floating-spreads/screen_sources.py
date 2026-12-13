@@ -19,7 +19,7 @@ from funding_sources import local_contract_id  # noqa: E402
 from market_sources import _pct  # noqa: E402
 from open_sources import summarize_portfolio_concentration  # noqa: E402
 from screen_market import analyze_book_liquidity, analyze_funding_stability  # noqa: F401, E402
-from screen_scoring import score_and_classify  # noqa: F401, E402
+from screen_scoring import pair_key, score_and_classify  # noqa: F401, E402
 
 SLOW_HEDGE_MS = 300.0
 DEFAULT_FEE_BP = (1.8, 4.2)
@@ -258,8 +258,7 @@ def find_rotation_sources(held_pairs, board_rows_by_key):
     """Identify held floating pairs that are negative now or chronically low-carry."""
     out = []
     for hp in held_pairs or []:
-        key = (hp['coin'], hp['shortVenue'], hp['shortQuote'], hp['longVenue'], hp['longQuote'])
-        row = board_rows_by_key.get(key)
+        row = board_rows_by_key.get(pair_key(hp))
         if not row:
             continue
         apr_now, apr30, apr7, apr24 = row.get('aprNow'), row.get('apr30d'), row.get('apr7d'), row.get('apr24h')

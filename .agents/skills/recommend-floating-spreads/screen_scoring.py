@@ -3,6 +3,11 @@
 from collections import defaultdict
 
 
+def pair_key(obj):
+    """Canonical 5-tuple identity keeping dual-leg quotes distinct."""
+    return (obj['coin'], obj['shortVenue'], obj['shortQuote'], obj['longVenue'], obj['longQuote'])
+
+
 def _payback(cost_bp, apr_pct):
     if cost_bp is None or apr_pct is None or apr_pct <= 0.0:
         return None
@@ -21,8 +26,7 @@ def score_and_classify(candidates, account_ctx, notional_usd=2000.0):
 
     held_by_pair = defaultdict(float)
     for h in (account_ctx or {}).get('heldPairs') or []:
-        hkey = (h['coin'], h['shortVenue'], h.get('shortQuote') or '', h['longVenue'], h.get('longQuote') or '')
-        held_by_pair[hkey] += h['notionalUsd']
+        held_by_pair[pair_key(h)] += h['notionalUsd']
 
     scored = []
     for cand in candidates:
@@ -82,7 +86,7 @@ def score_and_classify(candidates, account_ctx, notional_usd=2000.0):
             warns.append('adds-usdt-liability')
         if rates_missing:
             warns.append('borrow-unverified')
-        held_usd = held_by_pair.get((coin, sv, sq, lv, lq), held_by_pair.get((coin, sv, '', lv, ''), 0.0))
+        held_usd = held_by_pair.get(pair_key(cand), 0.0)
         if held_usd > 0.0:
             warns.append('already-held')
         s_share = (venue_pcts.get(sv) or {}).get('shortPct') or 0.0

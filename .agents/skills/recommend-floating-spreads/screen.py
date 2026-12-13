@@ -26,6 +26,7 @@ from screen_sources import (  # noqa: E402
     build_fee_lookup,
     compute_execution_times,
     find_rotation_sources,
+    pair_key,
     pick_maker_role,
     score_and_classify,
     summarize_account_context,
@@ -187,7 +188,7 @@ def collect_screen(
     board_by_key = {}
     for r in b90_rows + b7_rows + b30_rows:
         base = _row_to_base(r)
-        board_by_key[(base['coin'], base['shortVenue'], base['shortQuote'], base['longVenue'], base['longQuote'])] = base
+        board_by_key[pair_key(base)] = base
 
     picks, rank30, rank7, rank90 = _build_candidate_union(b30_rows, b7_rows, b90_rows, coins_filter)
 
@@ -200,8 +201,6 @@ def collect_screen(
 
     fees_data = safe_api('/api/fees', 'fees')
     interest_data = safe_api('/api/account/interest', 'account/interest')
-    if interest_data is not None and (interest_data.get('buckets') is None or interest_data.get('ratesError')):
-        gaps.append(f"account/interest rates: {interest_data.get('ratesError') or 'buckets null'}")
     positions_data = safe_api('/api/positions', 'positions')
     slices_data = safe_api('/api/slices', 'slices')
     orders_data = safe_api('/api/orders/history', 'orders/history')
@@ -286,22 +285,21 @@ def collect_screen(
         b['book'] = book_map.get(b['id'])
 
     acct_ctx = summarize_account_context(interest_data, positions_data, risk_summary, slices_data)
+    if interest_data is not None and not acct_ctx['interestRatesAvailable']:
+        gaps.append(f"account/interest rates: {acct_ctx['interestRatesError']}")
     for hp in acct_ctx['heldPairs']:
-        key = (hp['coin'], hp['shortVenue'], hp['shortQuote'], hp['longVenue'], hp['longQuote'])
+        key = pair_key(hp)
         if key in board_by_key:
             continue
         cid = hp.get('candidateId')
-        if cid:
-            resp = safe_api(
-                '/api/funding/opportunities?days=30&limit=1&selected=' + urllib.parse.quote(cid),
-                f"selected:{hp['coin']}:{hp['shortVenue']}/{hp['longVenue']}",
-            )
-            sel = (resp or {}).get('selected')
-            if sel:
-                board_by_key[key] = _row_to_base(sel)
-            elif resp is not None:
-                gaps.append(f"rotation-unpriced:{hp['coin']}:{hp['shortVenue']}/{hp['longVenue']}")
-        else:
+        resp = safe_api(
+            '/api/funding/opportunities?days=30&limit=1&selected=' + urllib.parse.quote(cid),
+            f"selected:{hp['coin']}:{hp['shortVenue']}/{hp['longVenue']}",
+        ) if cid else None
+        sel = (resp or {}).get('selected') or next((r for r in (resp or {}).get('rows') or [] if r.get('id') == cid), None)
+        if sel:
+            board_by_key[key] = _row_to_base(sel)
+        elif not cid or resp is not None:
             gaps.append(f"rotation-unpriced:{hp['coin']}:{hp['shortVenue']}/{hp['longVenue']}")
 
     classified = score_and_classify(cand_bases, acct_ctx, notional_usd=notional)
