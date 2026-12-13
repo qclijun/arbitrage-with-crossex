@@ -123,7 +123,7 @@ def main():
     except (Gap, OSError, ValueError) as exc:
         print(f'error: cannot read the slice book: {exc}', file=sys.stderr)
         return 1
-    pairs, booked, pair_gaps = pairbook.sliced_pairs(slices)
+    pairs, booked, pair_gaps, pair_quotes = pairbook.sliced_pairs(slices)
     gaps += pair_gaps
 
     # Coverage also disambiguates residual venue pairs, so read it before pairing them.
@@ -147,21 +147,22 @@ def main():
                 continue
             live[p['symbol']] = qty
             unit[p['symbol']] = float(p['positionValue']) / abs(qty)
-        extra, extra_gaps = pairbook.unbooked_pairs(live, booked, boros, now // 1000)
+        extra, extra_gaps, extra_quotes = pairbook.unbooked_pairs(live, booked, boros, now // 1000)
         for key, qty in extra.items():
             pairs.setdefault(key, pairbook.empty_ownership())['unattributed'] += qty
+        for key, venues in extra_quotes.items():
+            leg_quotes = pair_quotes.setdefault(key, {})
+            for venue, qs in venues.items():
+                leg_quotes.setdefault(venue, set()).update(qs)
         gaps += extra_gaps
     except (Gap, OSError, ValueError) as exc:
         gaps.append(f'live positions unreadable ({exc}): sizes are the slices\' own, not the venue\'s')
 
-    # Which contract each (coin, venue) we hold is quoted in and what one unit costs: the
-    # page may price the same venue in the other quote, and a USDC mark cannot stand in.
-    quotes, unit_by_venue = {}, {}
-    for contract in set(booked) | set(live):
-        venue, base, quote = pairbook.parts(contract)
-        quotes.setdefault((base, venue), set()).add(quote)
-        if contract in unit:
-            unit_by_venue[(base, venue)] = unit[contract]
+    # Which contract each leg of each pair is quoted in decides its funding
+    # series: the quotes live per pair (pair_quotes), because two pairs may
+    # share one venue in different quotes — a global (coin, venue) set would
+    # brand both UNKNOWN. `unit` (contract -> one unit's price) supplies the
+    # pair's own contract price by reconstructing its contract id.
 
     page, page_ok = {}, True
     try:
@@ -189,7 +190,8 @@ def main():
         # Settled windows must price the contract we actually hold: a Binance
         # USDC leg measures BTCUSDC settlements, not the USDT contract the
         # venue mapping defaults to. `quote` is in the cache key for the same
-        # reason — two held quotes at one venue are two different series.
+        # reason — two held quotes on one leg of one pair are two different
+        # series, but another pair's quote at the same venue is not this leg's.
         return cached(series, (venue, base, quote),
                       lambda: rates(http, venue, base,
                                     now - max(hours) * HOUR_MS, now, quote=quote))
@@ -209,8 +211,16 @@ def main():
         note = pairbook.ownership_note(key, ownership)
         if note:
             warnings.append(note)
-        price = next((unit_by_venue[(base, venue)] for venue in (short, long_)
-                      if (base, venue) in unit_by_venue), None)
+        def contract_price(venue):
+            for quote in sorted(pair_quotes.get(key, {}).get(venue, ())):
+                got_unit = unit.get(f'{venue}_FUTURE_{base}_{quote}')
+                if got_unit is not None:
+                    return got_unit
+            return None
+
+        price = contract_price(short)
+        if price is None:
+            price = contract_price(long_)
         if price is None:
             gaps.append(f'{base} {short}/{long_}: no usable position price; notional is unknown')
         covers, rest = pairbook.split_coverage(ownership, boros.get(base, []), short, long_, now // 1000)
@@ -223,7 +233,7 @@ def main():
         if rest <= pairbook.EPS * max(1.0, qty):
             continue
         row = page.get(base)
-        accepted = {venue: quotes.get((base, venue), set()) for venue in (short, long_)}
+        accepted = {venue: pair_quotes.get(key, {}).get(venue, set()) for venue in (short, long_)}
         legs, current = {}, None
         if page_ok:
             # Page first; a leg the page prices in another quote (or not at all)
@@ -252,7 +262,7 @@ def main():
                    'windows': {}, 'gaps': [], 'notes': notes, 'pairOwnership': ownership}
         rows = {}
         for venue in (short, long_):
-            held = quotes.get((base, venue), set())
+            held = accepted[venue]
             if len(held) > 1:
                 # Both quotes held at one venue: the pair aggregates them by
                 # venue, but their settled series differ — never guess one.

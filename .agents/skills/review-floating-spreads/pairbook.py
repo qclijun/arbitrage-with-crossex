@@ -32,8 +32,11 @@ def sliced_pairs(slices):
 
     Both slice kinds prove a pair. Only funding-two-leg proves an intentionally floating
     pair; boros-hedge keeps its perps with their Boros coverage instead of becoming an
-    unattributed remainder."""
-    pairs, booked, gaps = {}, {}, []
+    unattributed remainder. Also returns the quotes each pair's legs are held in, keyed
+    by pair then venue: two pairs can share a venue in different quotes (one Binance
+    leg ETHUSDT, another ETHUSDC), and their funding series differ, so the held quote
+    is a property of the pair's leg — never of (coin, venue) across the whole book."""
+    pairs, booked, gaps, pair_quotes = {}, {}, [], {}
     for s in slices:
         kind = s.get('kind')
         if kind not in ('funding-two-leg', 'boros-hedge'):
@@ -49,8 +52,8 @@ def sliced_pairs(slices):
         if len(short) != 1 or len(long_) != 1:
             gaps.append(f"slice {s.get('id')}: legs are not one short and one long")
             continue
-        sv, base, _ = parts(short[0]['contract'])
-        lv, lbase, _ = parts(long_[0]['contract'])
+        sv, base, sq = parts(short[0]['contract'])
+        lv, lbase, lq = parts(long_[0]['contract'])
         if base != lbase:
             gaps.append(f"slice {s.get('id')}: two different coins ({base}/{lbase}), not a spread")
             continue
@@ -59,9 +62,12 @@ def sliced_pairs(slices):
             gaps.append(f"slice {s.get('id')}: legs differ in size ({qs} vs {ql}), counting the smaller")
         key = (base, sv, lv)
         pairs.setdefault(key, empty_ownership())[kind] += min(qs, ql)
+        leg_quotes = pair_quotes.setdefault(key, {})
+        leg_quotes.setdefault(sv, set()).add(sq)
+        leg_quotes.setdefault(lv, set()).add(lq)
         for l in legs:
             booked[l['contract']] = booked.get(l['contract'], 0.0) + float(l['qty'])
-    return pairs, booked, gaps
+    return pairs, booked, gaps, pair_quotes
 
 
 def live_boros(legs, now_sec):
@@ -79,18 +85,23 @@ def boros_supports(legs, short, long_, now_sec):
 
 def unbooked_pairs(live, booked, boros=None, now_sec=0):
     """Pair unattributed quantities only when Boros or the remaining venues prove the
-    pairing. Multiple possible pairs are UNKNOWN, never a largest-first guess."""
+    pairing. Multiple possible pairs are UNKNOWN, never a largest-first guess.
+
+    Returns (pairs, gaps, pair_quotes): pair_quotes records, per pair and venue, the
+    quotes of the residual contracts that formed the pair, so a residual on
+    BINANCE_FUTURE_ETH_USDT prices ETHUSDT settlements even when another pair is
+    long ETHUSDC at the same venue."""
     rest = {}
     for contract, qty in live.items():
         extra = abs(qty) - booked.get(contract, 0.0)
         if extra > EPS * max(1.0, abs(qty)):
             rest[contract] = extra
-    pairs, gaps = {}, []
+    pairs, gaps, pair_quotes = {}, [], {}
     sides = {}
     for contract, extra in rest.items():
-        venue, base, _ = parts(contract)
+        venue, base, quote = parts(contract)
         side = 'short' if live[contract] < 0 else 'long'
-        sides.setdefault(base, {'short': [], 'long': []})[side].append([venue, extra])
+        sides.setdefault(base, {'short': [], 'long': []})[side].append([venue, extra, quote])
     for base, by_side in sides.items():
         shorts, longs = by_side['short'], by_side['long']
 
@@ -98,6 +109,9 @@ def unbooked_pairs(live, booked, boros=None, now_sec=0):
             amount = min(short_row[1], long_row[1])
             key = (base, short_row[0], long_row[0])
             pairs[key] = pairs.get(key, 0.0) + amount
+            leg_quotes = pair_quotes.setdefault(key, {})
+            leg_quotes.setdefault(short_row[0], set()).add(short_row[2])
+            leg_quotes.setdefault(long_row[0], set()).add(long_row[2])
             short_row[1] -= amount
             long_row[1] -= amount
 
@@ -120,15 +134,15 @@ def unbooked_pairs(live, booked, boros=None, now_sec=0):
         shorts[:] = [s for s in shorts if s[1] > EPS]
         longs[:] = [l for l in longs if l[1] > EPS]
         if shorts and longs:
-            left_short = ', '.join(f'{s}:{q:g}' for s, q in sorted(shorts))
-            left_long = ', '.join(f'{l}:{q:g}' for l, q in sorted(longs))
+            left_short = ', '.join(f'{s[0]}:{s[1]:g}' for s in sorted(shorts))
+            left_long = ', '.join(f'{l[0]}:{l[1]:g}' for l in sorted(longs))
             gaps.append(f'ambiguous unattributed {base} residuals: short {left_short}; long {left_long}; '
                         'no unique economic pairing')
         else:
             for side, rows in (('short', shorts), ('long', longs)):
-                for venue, amount in rows:
+                for venue, amount, _quote in rows:
                     gaps.append(f'unpaired {base} {side} on {venue}: {amount:g} has no opposite leg')
-    return pairs, gaps
+    return pairs, gaps, pair_quotes
 
 
 def ownership_note(key, ownership):

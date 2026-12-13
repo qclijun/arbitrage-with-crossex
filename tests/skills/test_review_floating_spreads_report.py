@@ -217,6 +217,60 @@ class OwnershipReportTest(unittest.TestCase):
         self.assertTrue(any('current rate' in g and 'multiple held quotes' in g and 'BINANCE' in g
                             for g in report['gaps']))
 
+    def test_two_pairs_sharing_a_venue_in_different_quotes_price_per_pair(self):
+        # Regression (2026-12-13): ETH HYPERLIQUID/BINANCE held ETHUSDT and ETH
+        # LIGHTER/BINANCE held ETHUSDC. A book-wide (coin, venue) quote set
+        # branded BOTH pairs UNKNOWN; each pair's own leg quote is unambiguous.
+        slices = [
+            {'id': 'fs-t', 'kind': 'funding-two-leg', 'legs': [
+                {'contract': 'HYPERLIQUID_FUTURE_ETH_USDC', 'side': 'short', 'qty': '0.1224'},
+                {'contract': 'BINANCE_FUTURE_ETH_USDT', 'side': 'long', 'qty': '0.1224'}]},
+            {'id': 'fs-c', 'kind': 'funding-two-leg', 'legs': [
+                {'contract': 'LIGHTER_FUTURE_ETH_USDC', 'side': 'short', 'qty': '0.1224'},
+                {'contract': 'BINANCE_FUTURE_ETH_USDC', 'side': 'long', 'qty': '0.1224'}]},
+        ]
+        positions = [position('HYPERLIQUID_FUTURE_ETH_USDC', -0.1224),
+                     position('LIGHTER_FUTURE_ETH_USDC', -0.1224),
+                     position('BINANCE_FUTURE_ETH_USDT', 0.1224),
+                     position('BINANCE_FUTURE_ETH_USDC', 0.1224)]
+        page_rows = [{'underlying': 'ETH', 'venues': [
+            {'venue': 'HYPERLIQUID', 'symbol': 'HYPERLIQUID_FUTURE_ETH_USDC', 'apr': 0.10},
+            {'venue': 'LIGHTER', 'symbol': 'LIGHTER_FUTURE_ETH_USDC', 'apr': 0.10},
+            {'venue': 'BINANCE', 'symbol': 'BINANCE_FUTURE_ETH_USDT', 'apr': 0.05}]}]
+        calls, currents = [], []
+        _, report = run_report(slices, positions, [], rates_calls=calls,
+                               page_rows=page_rows, current_calls=currents, current_value=0.02)
+        self.assertEqual(len(report['floating']), 2)
+        by_pair = {(r['short'], r['long']): r for r in report['floating']}
+        self.assertAlmostEqual(by_pair[('HYPERLIQUID', 'BINANCE')]['now'], 5.0)
+        self.assertAlmostEqual(by_pair[('LIGHTER', 'BINANCE')]['now'], 8.0)
+        self.assertIn(('BINANCE', 'ETH', 'USDT'), calls)
+        self.assertIn(('BINANCE', 'ETH', 'USDC'), calls)
+        self.assertFalse(any('multiple held quotes' in g for g in report['gaps']))
+
+    def test_unattributed_residual_prices_its_own_quote_at_a_shared_venue(self):
+        # The LIGHTER/BINANCE leg exists only as an unattributed residual in
+        # ETHUSDC while a sliced pair holds ETHUSDT at the same venue: the
+        # residual's contract, not the venue's other pair, decides its series.
+        slices = [{'id': 'fs-t', 'kind': 'funding-two-leg', 'legs': [
+            {'contract': 'HYPERLIQUID_FUTURE_ETH_USDC', 'side': 'short', 'qty': '0.1224'},
+            {'contract': 'BINANCE_FUTURE_ETH_USDT', 'side': 'long', 'qty': '0.1224'}]}]
+        positions = [position('HYPERLIQUID_FUTURE_ETH_USDC', -0.1224),
+                     position('LIGHTER_FUTURE_ETH_USDC', -0.5),
+                     position('BINANCE_FUTURE_ETH_USDT', 0.1224),
+                     position('BINANCE_FUTURE_ETH_USDC', 0.5)]
+        page_rows = [{'underlying': 'ETH', 'venues': [
+            {'venue': 'HYPERLIQUID', 'symbol': 'HYPERLIQUID_FUTURE_ETH_USDC', 'apr': 0.10},
+            {'venue': 'LIGHTER', 'symbol': 'LIGHTER_FUTURE_ETH_USDC', 'apr': 0.10},
+            {'venue': 'BINANCE', 'symbol': 'BINANCE_FUTURE_ETH_USDT', 'apr': 0.05}]}]
+        calls = []
+        _, report = run_report(slices, positions, [], rates_calls=calls,
+                               page_rows=page_rows, current_value=0.02)
+        by_pair = {(r['short'], r['long']): r for r in report['floating']}
+        self.assertAlmostEqual(by_pair[('LIGHTER', 'BINANCE')]['now'], 8.0)
+        self.assertIn(('BINANCE', 'ETH', 'USDC'), calls)
+        self.assertFalse(any('multiple held quotes' in g for g in report['gaps']))
+
     def test_partial_window_coverage_is_explicit_in_the_totals(self):
         slices = [{'id': 'fs-one', 'kind': 'funding-two-leg', 'legs': [
             {'contract': 'HYPERLIQUID_FUTURE_BTC_USDC', 'side': 'short', 'qty': '0.1224'},

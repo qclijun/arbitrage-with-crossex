@@ -57,42 +57,44 @@ class ContractTest(unittest.TestCase):
 
 class BookedPairsTest(unittest.TestCase):
     def test_sides_come_from_the_slice_not_from_leg_a(self):
-        pairs, booked, gaps = book.sliced_pairs([slice_([
+        pairs, booked, gaps, pair_quotes = book.sliced_pairs([slice_([
             ('OKX_FUTURE_ETH_USDT', 'long', 1.795),
             ('LIGHTER_FUTURE_ETH_USDC', 'short', 1.795)])])
         self.assertEqual(pairs, {('ETH', 'LIGHTER', 'OKX'): {
             'funding-two-leg': 1.795, 'boros-hedge': 0.0, 'unattributed': 0.0}})
         self.assertEqual(booked, {'OKX_FUTURE_ETH_USDT': 1.795, 'LIGHTER_FUTURE_ETH_USDC': 1.795})
+        self.assertEqual(pair_quotes, {('ETH', 'LIGHTER', 'OKX'): {
+            'LIGHTER': {'USDC'}, 'OKX': {'USDT'}}})
         self.assertEqual(gaps, [])
 
     def test_a_fully_closed_slice_books_nothing(self):
-        pairs, _, _ = book.sliced_pairs([slice_([
+        pairs, _, _, _ = book.sliced_pairs([slice_([
             ('LIGHTER_FUTURE_BTC_USDC', 'short', 0),
             ('BYBIT_FUTURE_BTC_USDT', 'long', 0)])])
         self.assertEqual(pairs, {})
 
     def test_two_longs_are_a_gap_not_a_spread(self):
-        pairs, _, gaps = book.sliced_pairs([slice_([
+        pairs, _, gaps, _ = book.sliced_pairs([slice_([
             ('OKX_FUTURE_ETH_USDT', 'long', 1),
             ('BYBIT_FUTURE_ETH_USDT', 'long', 1)])])
         self.assertEqual(pairs, {})
         self.assertTrue(any('one short and one long' in g for g in gaps))
 
     def test_two_coins_are_a_gap(self):
-        _, _, gaps = book.sliced_pairs([slice_([
+        _, _, gaps, _ = book.sliced_pairs([slice_([
             ('OKX_FUTURE_ETH_USDT', 'long', 1),
             ('LIGHTER_FUTURE_DOGE_USDC', 'short', 1)])])
         self.assertTrue(any('two different coins' in g for g in gaps))
 
     def test_unequal_legs_count_the_smaller_and_say_so(self):
-        pairs, _, gaps = book.sliced_pairs([slice_([
+        pairs, _, gaps, _ = book.sliced_pairs([slice_([
             ('OKX_FUTURE_ETH_USDT', 'long', 2),
             ('LIGHTER_FUTURE_ETH_USDC', 'short', 1)])])
         self.assertEqual(pairs[('ETH', 'LIGHTER', 'OKX')]['funding-two-leg'], 1)
         self.assertTrue(any('differ in size' in g for g in gaps))
 
     def test_a_boros_hedge_slice_keeps_its_pair_and_ownership(self):
-        pairs, booked, gaps = book.sliced_pairs([slice_([
+        pairs, booked, gaps, _ = book.sliced_pairs([slice_([
             ('GATE_FUTURE_BTC_USDT', 'long', 0.1224),
             ('HYPERLIQUID_FUTURE_BTC_USDC', 'short', 0.1224)], kind='boros-hedge')])
         key = ('BTC', 'HYPERLIQUID', 'GATE')
@@ -114,27 +116,29 @@ class UnbookedTest(unittest.TestCase):
     def test_a_remainder_on_both_sides_is_a_position(self):
         live = {'HYPERLIQUID_FUTURE_ETH_USDC': -8.091, 'BINANCE_FUTURE_ETH_USDT': 8.091}
         booked = {'HYPERLIQUID_FUTURE_ETH_USDC': 4.464, 'BINANCE_FUTURE_ETH_USDT': 4.464}
-        pairs, gaps = book.unbooked_pairs(live, booked)
+        pairs, gaps, pair_quotes = book.unbooked_pairs(live, booked)
         self.assertAlmostEqual(pairs[('ETH', 'HYPERLIQUID', 'BINANCE')], 3.627)
+        self.assertEqual(pair_quotes, {('ETH', 'HYPERLIQUID', 'BINANCE'): {
+            'HYPERLIQUID': {'USDC'}, 'BINANCE': {'USDT'}}})
         self.assertEqual(gaps, [])
 
     def test_a_lone_remainder_is_named_not_dropped(self):
         live = {'GATE_FUTURE_BTC_USDT': 0.2, 'LIGHTER_FUTURE_BTC_USDC': -0.1}
         # `booked` is a positive quantity per contract, whichever side the slice holds.
         booked = {'GATE_FUTURE_BTC_USDT': 0.1, 'LIGHTER_FUTURE_BTC_USDC': 0.1}
-        pairs, gaps = book.unbooked_pairs(live, booked)
+        pairs, gaps, _ = book.unbooked_pairs(live, booked)
         self.assertEqual(pairs, {})
         self.assertTrue(any('unpaired BTC long on GATE' in g for g in gaps))
 
     def test_booked_and_live_agreeing_is_silence(self):
         live = {'BYBIT_FUTURE_HYPE_USDT': 79.84, 'HYPERLIQUID_FUTURE_HYPE_USDC': -79.84}
         booked = {'BYBIT_FUTURE_HYPE_USDT': 79.84, 'HYPERLIQUID_FUTURE_HYPE_USDC': 79.84}
-        self.assertEqual(book.unbooked_pairs(live, booked), ({}, []))
+        self.assertEqual(book.unbooked_pairs(live, booked), ({}, [], {}))
 
     def test_multiple_possible_pairs_are_a_gap_not_a_greedy_guess(self):
         live = {'HYPERLIQUID_FUTURE_BTC_USDC': -1, 'OKX_FUTURE_BTC_USDT': -2,
                 'GATE_FUTURE_BTC_USDT': 1, 'BINANCE_FUTURE_BTC_USDT': 2}
-        pairs, gaps = book.unbooked_pairs(live, {})
+        pairs, gaps, _ = book.unbooked_pairs(live, {})
         self.assertEqual(pairs, {})
         self.assertTrue(any('ambiguous unattributed BTC residuals' in g for g in gaps))
 
@@ -143,7 +147,7 @@ class UnbookedTest(unittest.TestCase):
                 'GATE_FUTURE_BTC_USDT': 1, 'BINANCE_FUTURE_BTC_USDT': 2}
         boros = {'BTC': [leg(243, 'HYPERLIQUID', 'SHORT', 1, 0.03,
                              spread=['HYPERLIQUID', 'GATE'])]}
-        pairs, gaps = book.unbooked_pairs(live, {}, boros, NOW_SEC)
+        pairs, gaps, _ = book.unbooked_pairs(live, {}, boros, NOW_SEC)
         self.assertEqual(pairs, {('BTC', 'HYPERLIQUID', 'GATE'): 1,
                                  ('BTC', 'OKX', 'BINANCE'): 2})
         self.assertEqual(gaps, [])
