@@ -59,8 +59,8 @@ def score_and_classify(candidates, account_ctx, notional_usd=2000.0):
 
         if cand.get('executionBlockers'):
             disq.append('execution-blocked')
-        if cand.get('currentReversed') or (apr_now is not None and apr_now <= 0.0):
-            disq.append('current-reversed')
+        # Instantaneous reversal is a timing warning, not a hard trap:
+        # longer windows may still be strong, so it never disqualifies alone.
         min_depth, walk_ratio = book.get('minTop5DepthUsd24h'), book.get('canWalkRatio24h')
         if min_depth is not None and min_depth < max(notional_usd, 2500.0) and (walk_ratio is not None and walk_ratio < 0.5):
             disq.append('thin-book')
@@ -75,6 +75,8 @@ def score_and_classify(candidates, account_ctx, notional_usd=2000.0):
 
         if book.get('bookStatus') in ('missing', 'insufficient') or cost_mk is None or min_depth is None:
             warns.append('book-unverified')
+        if cand.get('currentReversed') or (apr_now is not None and apr_now <= 0.0):
+            warns.append('current-reversed')
         if apr24 is not None and -2.0 <= apr24 < 0.0:
             warns.append('recent-24h-negative')
         edge24 = book.get('basisEdgeVs24hBp')
@@ -145,12 +147,17 @@ def score_and_classify(candidates, account_ctx, notional_usd=2000.0):
         elif (
             ('already-held' in e['warnings'] and 'concentrated-coin' in e['warnings'])
             or 'recent-24h-negative' in e['warnings']
+            or 'current-reversed' in e['warnings']
             or 'book-unverified' in e['warnings']
             or apr30 is None or apr30 < 3.0
             or apr7 is None or apr7 < 3.0
             or apr24 is None
         ):
-            if (apr30 is not None and apr30 >= 4.0) or (apr7 is not None and apr7 >= 4.0):
+            if (
+                (apr30 is not None and apr30 >= 4.0)
+                or (apr7 is not None and apr7 >= 4.0)
+                or ('current-reversed' in e['warnings'] and apr30 is not None and apr30 >= 3.0 and apr7 is not None and apr7 >= 3.0)
+            ):
                 e['bucket'] = 'watch_or_rotate'
                 watch_or_rotate.append(e)
         elif apr24 >= 0.0:

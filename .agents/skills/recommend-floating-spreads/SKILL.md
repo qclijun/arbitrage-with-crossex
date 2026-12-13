@@ -38,7 +38,7 @@ python3 .agents/skills/recommend-floating-spreads/screen.py --json ; echo EXIT=$
 
 1. **账户约束与红线**：`marginBalance`、`availableMargin`、`IM` 覆盖率及距 IM 预警线的缓冲；`USDT` 借款负债与各场所/币种借款利率（点名高息且净值薄的桶）；现有单币/单所集中度及 `RotationSources`（当期转负或低 Carry 在持仓位）。
 2. **首选推荐（表 + 逐项拆解）**：优先来自 `Recommended`，列出方向、30d/7d 排名、90d/30d/7d/24h/now APR、30d 胜率与最差单日、往返成本（Maker 平仓 vs 双 Taker）与保守回本天数、Live vs 24h 中位入场基差、盘口前 5 档深度与最高杠杆，并交代需防范的高息借款或集中度风险。
-3. **次选 / 仅适合观望或换仓**：总结 `Watch / Rotate`，说明阻塞或待观察项（如已重仓同币种、`already-held`、基差显著劣于 24h 中位时建议在终端预览表单收紧入场价差下限再挂单、`book-unverified` 或 24h 小幅转负）。
+3. **次选 / 仅适合观望或换仓**：总结 `Watch / Rotate`，说明阻塞或待观察项（如已重仓同币种、`already-held`、基差显著劣于 24h 中位时建议在终端预览表单收紧入场价差下限再挂单、`book-unverified`、24h 小幅转负或瞬时 `current-reversed`）。
 4. **明确排雷（看似排前但不开）**：总结 `Avoid / Traps` 中榜单靠前但触发硬淘汰项的组合，逐项引用 `disqualifiers` 原因字段与对应具体数字。
 5. **执行与换仓建议**：明确 Maker / Hedge 腿分工与盘口单批规模（慢所做 Maker、快所做 Hedge），结合 `RotationSources` 与 IM 缓冲评估先换仓释放 IM 还是轻仓新开。
 
@@ -47,6 +47,7 @@ python3 .agents/skills/recommend-floating-spreads/screen.py --json ; echo EXIT=$
 ## 口径与陷阱
 
 - **单一真值在脚本代码**：分层阈值、评分权重与淘汰规则以 `screen.py` / `screen_sources.py` / `screen_market.py` / `screen_scoring.py` 为准。
+- **`current-reversed` 不是硬淘汰**：瞬时 `now<=0` 只是时点警告（记入 `warnings`，降入 Watch/Rotate 且不进 Recommended；30d/7d 均 ≥3% 才入 Watch），不得以此一票否决结构干净的组合（如纯 USDC 低费腿）。只有同时命中 `thin-book`/`adverse-entry-basis`/`recent-24h-severe-neg`/`unstable-30d`/`execution-blocked` 时才进 Avoid/Traps，引用时只引实际命中的 `disqualifiers`。
 - **Deribit 阻尼区与高息风险**：Deribit 标记价处于指数价 `±0.025%` 阻尼区时瞬时费率为 `0`，盘整期易长期提供低/零多头资金费；开仓前须核对 `DERIBIT USDC` 净值与借款年化（薄净值遇回调会立刻触发高息借款）。
 - **Binance USDC 专属费率与 USDT 负债**：`BINANCE_FUTURE_*_USDC` 常享更低费率及更低 USDC 借款利率；当 `CROSSEX USDT` 已有借款负债时，优先选纯 USDC 组合以控制 USDT 负债扩张。
 - **高正基差不是免费午餐**：常态 `midBasis` 为正说明该所对平时即存在溢价，开仓吃到的正基差会在平仓时吐出；往返成本区分中性基差不变与 7d 实测平仓基差，平仓优先走 Maker。
