@@ -168,7 +168,7 @@ class ScreenSourcesTest(unittest.TestCase):
                 'byCoin': [{'coin': 'DOGE', 'notionalPct': 42.0, 'imPct': 44.0}],
                 'byVenue': [{'venue': 'LIGHTER', 'shortPct': 64.0, 'imPct': 33.0}],
             },
-            'heldPairs': [{'coin': 'DOGE', 'shortVenue': 'LIGHTER', 'longVenue': 'DERIBIT', 'notionalUsd': 11200.0}],
+            'heldPairs': [{'coin': 'DOGE', 'shortVenue': 'LIGHTER', 'shortQuote': 'USDC', 'longVenue': 'DERIBIT', 'longQuote': 'USDC', 'notionalUsd': 11200.0}],
         }
         base_role = {'makerSide': 'short', 'makerVenue': 'LIGHTER', 'hedgeVenue': 'BINANCE', 'entryFeeBp': 4.32, 'rtMakerExitFeeBp': 8.64, 'rtBothTakerFeeBp': 12.96, 'hasSpecialFee': True, 'slowHedgeMs': None}
         cands = [
@@ -223,16 +223,51 @@ class ScreenSourcesTest(unittest.TestCase):
 
     def test_find_rotation_sources_flags_negative_now_and_low_30d_held_pairs(self):
         held = [
-            {'coin': 'ETH', 'shortVenue': 'HYPERLIQUID', 'longVenue': 'BINANCE', 'longQuote': 'USDC', 'qty': 4.0, 'notionalUsd': 6000.0},
-            {'coin': 'BTC', 'shortVenue': 'LIGHTER', 'longVenue': 'BYBIT', 'longQuote': 'USDT', 'qty': 0.3, 'notionalUsd': 14000.0},
-            {'coin': 'ETH', 'shortVenue': 'LIGHTER', 'longVenue': 'OKX', 'longQuote': 'USDT', 'qty': 2.0, 'notionalUsd': 3000.0},
+            {'coin': 'ETH', 'shortVenue': 'HYPERLIQUID', 'shortQuote': 'USDC', 'longVenue': 'BINANCE', 'longQuote': 'USDC', 'qty': 4.0, 'notionalUsd': 6000.0},
+            {'coin': 'BTC', 'shortVenue': 'LIGHTER', 'shortQuote': 'USDC', 'longVenue': 'BYBIT', 'longQuote': 'USDT', 'qty': 0.3, 'notionalUsd': 14000.0},
+            {'coin': 'BTC', 'shortVenue': 'LIGHTER', 'shortQuote': 'USDC', 'longVenue': 'BINANCE', 'longQuote': 'USDT', 'qty': 0.1, 'notionalUsd': 4800.0},
         ]
         board = {
-            ('ETH', 'HYPERLIQUID', 'BINANCE', 'USDC'): {'aprNow': -7.9, 'apr24h': 3.9, 'apr7d': 4.1, 'apr30d': 1.4},
-            ('BTC', 'LIGHTER', 'BYBIT', 'USDT'): {'aprNow': 8.6, 'apr24h': 5.0, 'apr7d': 7.1, 'apr30d': 6.1},
-            ('ETH', 'LIGHTER', 'OKX', 'USDT'): {'aprNow': 7.4, 'apr24h': 7.9, 'apr7d': 6.6, 'apr30d': 6.2},
+            ('ETH', 'HYPERLIQUID', 'USDC', 'BINANCE', 'USDC'): {'aprNow': -7.9, 'apr24h': 3.9, 'apr7d': 4.1, 'apr30d': 1.4},
+            ('BTC', 'LIGHTER', 'USDC', 'BYBIT', 'USDT'): {'aprNow': 8.6, 'apr24h': 5.0, 'apr7d': 7.1, 'apr30d': 6.1},
+            ('BTC', 'LIGHTER', 'USDC', 'BINANCE', 'USDC'): {'aprNow': -5.0, 'apr24h': -2.0, 'apr7d': 1.0, 'apr30d': 2.0},
         }
         rot = screen_sources.find_rotation_sources(held, board)
         self.assertEqual(len(rot), 1)
-        self.assertEqual((rot[0]['coin'], rot[0]['longVenue']), ('ETH', 'BINANCE'))
+        self.assertEqual((rot[0]['coin'], rot[0]['longVenue'], rot[0]['longQuote']), ('ETH', 'BINANCE', 'USDC'))
         self.assertEqual(rot[0]['aprNow'], -7.9)
+
+    def test_missing_book_quotes_stay_unknown_and_short_leg_high_borrow_flagged(self):
+        acct = screen_sources.summarize_account_context(
+            {
+                'account': {'marginBalance': '10000', 'initialMargin': '4000', 'availableMargin': '6000', 'maintenanceMargin': '2000', 'assets': []},
+                'buckets': [
+                    {'venue': 'CROSSEX', 'coin': 'USDT', 'equity': -1000.0, 'borrow': 1000.0, 'ratePerYear': 0.046, 'interestPerDayUsd': 0.12},
+                    {'venue': 'BYBIT', 'coin': 'USDT', 'equity': 200.0, 'borrow': 0.0, 'ratePerYear': 0.09, 'interestPerDayUsd': 0.0},
+                    {'venue': 'DERIBIT', 'coin': 'USDC', 'equity': 50.0, 'borrow': 0.0, 'ratePerYear': 0.1825, 'interestPerDayUsd': 0.0},
+                ],
+            },
+            {'positions': [], 'exposure': [], 'marginTiers': [], 'quantitySteps': []},
+            None,
+            {'slices': [], 'contracts': []},
+        )
+        self.assertTrue(acct['interestRatesAvailable'])
+        self.assertEqual(acct['usdtBorrowAprPct'], 4.6)
+
+        cands = [{
+            'id': 'aster_p', 'coin': 'ETH', 'shortVenue': 'DERIBIT', 'shortQuote': 'USDC', 'longVenue': 'ASTER', 'longQuote': 'USDT',
+            'rank30d': 15, 'rank7d': 12, 'apr90d': 4.0, 'apr30d': 6.0, 'apr7d': 7.0, 'apr24h': 6.5, 'aprNow': 5.0,
+            'currentReversed': False, 'executionBlockers': [], 'rateEstimate': True,
+            'role': {'makerSide': 'short', 'makerVenue': 'DERIBIT', 'hedgeVenue': 'ASTER', 'entryFeeBp': 6.0, 'rtMakerExitFeeBp': 12.0, 'rtBothTakerFeeBp': 16.8, 'hasSpecialFee': False, 'slowHedgeMs': None},
+            'stability': {'totalDays30': 30, 'posDays30': 28, 'minDaily30': -1.0},
+            'book': {'bookStatus': 'insufficient', 'shortBidAskBp': None, 'longBidAskBp': None, 'minTop5DepthUsd24h': None},
+        }]
+        res = screen_sources.score_and_classify(cands, acct, notional_usd=2000.0)
+        self.assertEqual(res['recommended'], [])
+        self.assertEqual(len(res['watch_or_rotate']), 1)
+        item = res['watch_or_rotate'][0]
+        self.assertIsNone(item['costs']['effectiveMakerExitBp'])
+        self.assertIsNone(item['costs']['paybackConservativeDays'])
+        self.assertIn('book-unverified', item['warnings'])
+        self.assertIn('high-borrow-venue', item['warnings'])
+        self.assertIn('adds-usdt-liability', item['warnings'])

@@ -167,28 +167,24 @@ def _pair_book_window(s_map, l_map, maker_side, notional_usd):
         mid_basis.append((s_mid - l_mid) / l_mid * 1e4)
         qty = notional_usd / mid
 
+        l_sell, s_buy = _vwap(lb, qty), _vwap(sa, qty)
+        if l_sell and s_buy:
+            close_tt.append((l_sell - s_buy) / s_buy * 1e4)
+
         if maker_side == 'short':
             l_buy = _vwap(la, qty)
             if l_buy:
                 open_vals.append((sa0 - l_buy) / l_buy * 1e4)
                 walk_slips.append(max(0.0, (l_buy - la0) / la0 * 1e4))
-            l_sell, s_buy = _vwap(lb, qty), _vwap(sa, qty)
-            if l_sell and s_buy:
-                close_tt.append((l_sell - s_buy) / s_buy * 1e4)
-            l_sell_mk = _vwap(lb, qty)
-            if l_sell_mk:
-                close_mk.append((l_sell_mk - sb0) / sb0 * 1e4)
+            if l_sell:
+                close_mk.append((l_sell - sb0) / sb0 * 1e4)
         else:
             s_sell = _vwap(sb, qty)
             if s_sell:
                 open_vals.append((s_sell - lb0) / s_sell * 1e4)
                 walk_slips.append(max(0.0, (sb0 - s_sell) / sb0 * 1e4))
-            l_sell, s_buy = _vwap(lb, qty), _vwap(sa, qty)
-            if l_sell and s_buy:
-                close_tt.append((l_sell - s_buy) / s_buy * 1e4)
-            s_buy_mk = _vwap(sa, qty)
-            if s_buy_mk:
-                close_mk.append((la0 - s_buy_mk) / s_buy_mk * 1e4)
+            if s_buy:
+                close_mk.append((la0 - s_buy) / s_buy * 1e4)
 
     return matched, open_vals, walk_slips, mid_basis, close_tt, close_mk
 

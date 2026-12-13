@@ -16,11 +16,13 @@ def score_and_classify(candidates, account_ctx, notional_usd=2000.0):
     venue_pcts = {v['venue']: v for v in conc.get('byVenue') or []}
     high_borrow = {(b['venue'], b['coin']): b for b in (account_ctx or {}).get('highBorrowThinBuckets') or []}
     buckets_map = {(b['venue'], b['coin']): b for b in (account_ctx or {}).get('interestBuckets') or []}
-    usdt_liab = float((account_ctx or {}).get('usdtLiabilityUsd') or 0.0)
+    usdt_liab = (account_ctx or {}).get('usdtLiabilityUsd')
+    rates_missing = (account_ctx or {}).get('interestRatesAvailable') is False
 
     held_by_pair = defaultdict(float)
     for h in (account_ctx or {}).get('heldPairs') or []:
-        held_by_pair[(h['coin'], h['shortVenue'], h['longVenue'])] += h['notionalUsd']
+        hkey = (h['coin'], h['shortVenue'], h.get('shortQuote') or '', h['longVenue'], h.get('longQuote') or '')
+        held_by_pair[hkey] += h['notionalUsd']
 
     scored = []
     for cand in candidates:
@@ -32,8 +34,8 @@ def score_and_classify(candidates, account_ctx, notional_usd=2000.0):
         )
 
         s_ba, l_ba = book.get('shortBidAskBp'), book.get('longBidAskBp')
-        est_cross = 0.5 * ((s_ba or 0.5) + (l_ba or 0.5)) + 2.0 * (book.get('hedgeWalkSlipBp') or 0.0)
-        rt_neutral_mk = round(role['rtMakerExitFeeBp'] + est_cross, 2)
+        est_cross = (0.5 * (s_ba + l_ba) + 2.0 * (book.get('hedgeWalkSlipBp') or 0.0)) if (s_ba is not None and l_ba is not None) else None
+        rt_neutral_mk = round(role['rtMakerExitFeeBp'] + est_cross, 2) if est_cross is not None else None
 
         entry_ref = book.get('liveEntrySpreadBp')
         if entry_ref is None:
@@ -43,13 +45,13 @@ def score_and_classify(candidates, account_ctx, notional_usd=2000.0):
         rt_basis_tt = round(role['rtBothTakerFeeBp'] - entry_ref - close_tt, 2) if (entry_ref is not None and close_tt is not None) else None
 
         cost_mk = rt_basis_mk if rt_basis_mk is not None else rt_neutral_mk
-        cost_tt = rt_basis_tt if rt_basis_tt is not None else round(role['rtBothTakerFeeBp'] + est_cross, 2)
+        cost_tt = rt_basis_tt if rt_basis_tt is not None else (round(role['rtBothTakerFeeBp'] + est_cross, 2) if est_cross is not None else None)
         cons_apr = min(apr30, apr7) if (apr30 is not None and apr7 is not None) else (apr30 if apr30 is not None else apr7)
         pb_cons = _payback(cost_mk, cons_apr)
 
         disq, warns, advs = [], [], []
         sv, lv, coin = cand['shortVenue'], cand['longVenue'], cand['coin']
-        lq = cand['longQuote']
+        sq, lq = cand['shortQuote'], cand['longQuote']
 
         if cand.get('executionBlockers'):
             disq.append('execution-blocked')
@@ -67,16 +69,20 @@ def score_and_classify(candidates, account_ctx, notional_usd=2000.0):
         if (t30 and p30 is not None and (p30 / t30) < 0.70) or (min30 is not None and min30 < -15.0):
             disq.append('unstable-30d')
 
+        if book.get('bookStatus') in ('missing', 'insufficient') or cost_mk is None or min_depth is None:
+            warns.append('book-unverified')
         if apr24 is not None and -2.0 <= apr24 < 0.0:
             warns.append('recent-24h-negative')
         edge24 = book.get('basisEdgeVs24hBp')
         if edge24 is not None and edge24 < -1.2:
             warns.append('below-24h-basis')
-        if (lv, lq) in high_borrow:
+        if (lv, lq) in high_borrow or (sv, sq) in high_borrow:
             warns.append('high-borrow-venue')
-        if lq == 'USDT' and usdt_liab > 0.0:
+        if lq == 'USDT' and usdt_liab is not None and usdt_liab > 0.0:
             warns.append('adds-usdt-liability')
-        held_usd = held_by_pair.get((coin, sv, lv), 0.0)
+        if rates_missing:
+            warns.append('borrow-unverified')
+        held_usd = held_by_pair.get((coin, sv, sq, lv, lq), held_by_pair.get((coin, sv, '', lv, ''), 0.0))
         if held_usd > 0.0:
             warns.append('already-held')
         s_share = (venue_pcts.get(sv) or {}).get('shortPct') or 0.0
@@ -135,6 +141,7 @@ def score_and_classify(candidates, account_ctx, notional_usd=2000.0):
         elif (
             ('already-held' in e['warnings'] and 'concentrated-coin' in e['warnings'])
             or 'recent-24h-negative' in e['warnings']
+            or 'book-unverified' in e['warnings']
             or apr30 is None or apr30 < 3.0
             or apr7 is None or apr7 < 3.0
             or apr24 is None

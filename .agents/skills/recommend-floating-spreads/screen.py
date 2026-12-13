@@ -10,6 +10,7 @@ import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 
 SKILL_DIR = Path(__file__).resolve().parent
 SKILLS_ROOT = SKILL_DIR.parent
@@ -33,6 +34,14 @@ from screen_sources import (  # noqa: E402
 BOOK_DB = ROOT / 'data/book-samples.sqlite'
 RISK_SCRIPT = ROOT / 'scripts/risk_report.py'
 TAIPEI_TZ = timezone(timedelta(hours=8))
+SAMPLED_BOOK_VENUES = frozenset(('OKX', 'HYPERLIQUID', 'BINANCE', 'BYBIT', 'GATE', 'KRAKEN', 'LIGHTER', 'DERIBIT'))
+
+
+def _pos_int(v):
+    if v is None:
+        return None
+    val = int(v)
+    return val if val > 0 else None
 
 
 def _quote_of(leg):
@@ -89,9 +98,6 @@ def _check_board_health(b30, gaps):
     for f in b30.get('feeds') or []:
         if not f.get('ok') or f.get('stale'):
             gaps.append(f"feed {f.get('venue')}: {f.get('error') or 'stale'}")
-    adm = b30.get('admission') or {}
-    if not adm.get('open'):
-        gaps.append(f"manual opening off ({adm.get('reason') or 'closed'})")
 
 
 def _default_risk_reader():
@@ -181,7 +187,7 @@ def collect_screen(
     board_by_key = {}
     for r in b90_rows + b7_rows + b30_rows:
         base = _row_to_base(r)
-        board_by_key[(base['coin'], base['shortVenue'], base['longVenue'], base['longQuote'])] = base
+        board_by_key[(base['coin'], base['shortVenue'], base['shortQuote'], base['longVenue'], base['longQuote'])] = base
 
     picks, rank30, rank7, rank90 = _build_candidate_union(b30_rows, b7_rows, b90_rows, coins_filter)
 
@@ -194,6 +200,8 @@ def collect_screen(
 
     fees_data = safe_api('/api/fees', 'fees')
     interest_data = safe_api('/api/account/interest', 'account/interest')
+    if interest_data is not None and (interest_data.get('buckets') is None or interest_data.get('ratesError')):
+        gaps.append(f"account/interest rates: {interest_data.get('ratesError') or 'buckets null'}")
     positions_data = safe_api('/api/positions', 'positions')
     slices_data = safe_api('/api/slices', 'slices')
     orders_data = safe_api('/api/orders/history', 'orders/history')
@@ -229,30 +237,32 @@ def collect_screen(
     eval_ms = int(b30.get('evaluatedAt') or time.time() * 1000)
     cutoff_ms = (b30.get('history') or {}).get('cutoff')
 
-    stab_specs, role_by_id, cand_bases = [], {}, []
+    stab_specs, cand_bases = [], []
     for pid, row in picks.items():
         base = _row_to_base(row)
         base['rank30d'] = rank30.get(pid)
         base['rank7d'] = rank7.get(pid)
         base['rank90d'] = rank90.get(pid)
-        role = pick_maker_role(
+        base['role'] = pick_maker_role(
             base['shortVenue'], base['longVenue'], base['shortSymbol'], base['longSymbol'],
             fee_lookup, exec_times,
         )
-        base['role'] = role
         s_rule = symbol_rules.get(base['shortSymbol']) or {}
         l_rule = symbol_rules.get(base['longSymbol']) or {}
-        s_lev, l_lev = s_rule.get('leverageMax'), l_rule.get('leverageMax')
+        s_lev, l_lev = _pos_int(s_rule.get('leverageMax')), _pos_int(l_rule.get('leverageMax'))
         base['shortMaxLeverage'] = s_lev
         base['longMaxLeverage'] = l_lev
         base['pairMaxLeverage'] = min(x for x in (s_lev, l_lev) if x is not None) if (s_lev is not None or l_lev is not None) else None
-        role_by_id[pid] = role
         cand_bases.append(base)
         stab_specs.append((pid, base['shortVenue'], base['shortContractId'], base['longVenue'], base['longContractId']))
 
     stab_map = analyze_funding_stability(funding_db, stab_specs, cutoff_ms)
     if stab_specs and all(v.get('status') == 'missing' and 'not found' in v.get('reason', '') for v in stab_map.values()):
         gaps.append('funding-history.sqlite not found')
+    elif stab_specs:
+        miss_stab = sum(1 for v in stab_map.values() if v.get('status') == 'missing')
+        if miss_stab:
+            gaps.append(f'funding-history missing for {miss_stab} candidate(s)')
 
     book_specs = [
         (b['id'], b['coin'], b['shortVenue'], b['shortQuote'], b['shortSymbol'],
@@ -262,12 +272,38 @@ def collect_screen(
     book_map = analyze_book_liquidity(book_db, book_specs, eval_ms, live_books, notional_usd=notional)
     if book_specs and all(v.get('bookStatus') == 'missing' and 'not found' in v.get('reason', '') for v in book_map.values()):
         gaps.append('book-samples.sqlite not found')
+    elif book_specs:
+        miss_book = sum(
+            1 for b in cand_bases
+            if b['shortVenue'] in SAMPLED_BOOK_VENUES and b['longVenue'] in SAMPLED_BOOK_VENUES
+            and book_map[b['id']].get('bookStatus') != 'ok'
+        )
+        if miss_book:
+            gaps.append(f'book-samples incomplete for {miss_book} sampled candidate(s)')
 
     for b in cand_bases:
         b['stability'] = stab_map.get(b['id'])
         b['book'] = book_map.get(b['id'])
 
     acct_ctx = summarize_account_context(interest_data, positions_data, risk_summary, slices_data)
+    for hp in acct_ctx['heldPairs']:
+        key = (hp['coin'], hp['shortVenue'], hp['shortQuote'], hp['longVenue'], hp['longQuote'])
+        if key in board_by_key:
+            continue
+        cid = hp.get('candidateId')
+        if cid:
+            resp = safe_api(
+                '/api/funding/opportunities?days=30&limit=1&selected=' + urllib.parse.quote(cid),
+                f"selected:{hp['coin']}:{hp['shortVenue']}/{hp['longVenue']}",
+            )
+            sel = (resp or {}).get('selected')
+            if sel:
+                board_by_key[key] = _row_to_base(sel)
+            elif resp is not None:
+                gaps.append(f"rotation-unpriced:{hp['coin']}:{hp['shortVenue']}/{hp['longVenue']}")
+        else:
+            gaps.append(f"rotation-unpriced:{hp['coin']}:{hp['shortVenue']}/{hp['longVenue']}")
+
     classified = score_and_classify(cand_bases, acct_ctx, notional_usd=notional)
     rotations = find_rotation_sources(acct_ctx['heldPairs'], board_by_key)
 
@@ -321,7 +357,9 @@ def _fmt_row_table(rows, limit, include_disq=False):
         min_d = f"{st['minDaily30']:+5.1f}%" if st.get('minDaily30') is not None else '  N/A'
         role, c, bk = r['role'], r['costs'], r.get('book') or {}
         mkr = f"{role['makerSide'][0].upper()}:{role['makerVenue'][:4]}({int(role['hedgeLatencyMs']) if role['hedgeLatencyMs'] is not None else '-'})"
-        rt_s = f"{c['effectiveMakerExitBp']:.1f}/{c['effectiveBothTakerBp']:.1f}"
+        mk_s = f"{c['effectiveMakerExitBp']:.1f}" if c.get('effectiveMakerExitBp') is not None else 'N/A'
+        tt_s = f"{c['effectiveBothTakerBp']:.1f}" if c.get('effectiveBothTakerBp') is not None else 'N/A'
+        rt_s = f'{mk_s}/{tt_s}'
         sp_s = f"{_fmt_bp(bk.get('liveEntrySpreadBp'))}/{_fmt_bp(bk.get('entrySpread24hMedBp'))}"
         dep = f"{bk['minTop5DepthUsd24h']/1000:5.1f}k" if bk.get('minTop5DepthUsd24h') is not None else '   N/A'
         pb = f"{c['paybackMakerExit30d'] or '-'}/{c['paybackMakerExit7d'] or '-'}"
@@ -348,7 +386,9 @@ def format_report(data):
         f"Account: eq=${ac['marginBalance']} im=${ac['initialMargin']} avail=${ac['availableMargin']} "
         f"IMcov={ac['imCoverage']}x (buf1.20=${ac['bufferToWarn120Usd']}) MM={ac['mmHealthRatio']}x | {rk_s}"
     )
-    if ac['usdtLiabilityUsd'] > 0 or ac['highBorrowThinBuckets']:
+    if ac.get('interestRatesAvailable') is False:
+        lines.append(f"Borrow: UNKNOWN ({ac.get('interestRatesError')})")
+    elif (ac.get('usdtLiabilityUsd') or 0.0) > 0 or ac['highBorrowThinBuckets']:
         hb = ', '.join(f"{b['venue']}/{b['coin']} eq=${b['equity']}@{b['rateAprPct']}%" for b in ac['highBorrowThinBuckets'])
         lines.append(
             f"Borrow: USDT liab=${ac['usdtLiabilityUsd']}@{ac['usdtBorrowAprPct']}% (${ac['usdtDailyInterestUsd']}/d)"

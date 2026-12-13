@@ -1,4 +1,4 @@
-"""Offline CLI and redaction tests for recommend-floating-spreads."""
+"""Offline CLI, route-contract mock, and regression tests for recommend-floating-spreads."""
 
 import contextlib
 import io
@@ -22,30 +22,45 @@ DAY_MS = 86_400_000
 SECRET_USER_ID = '99887766'
 
 
-def _make_board(cutoff, eval_ms, feeds_ok=True):
+def _opp_row(cid, coin, sv, scid, ssym, lv, lcid, lsym, a90, a30, a7, a24, anow, rank=1):
     return {
+        'id': cid,
+        'underlying': coin,
+        'rank': rank,
+        'short': {'venue': sv, 'contractId': scid, 'symbol': ssym, 'quote': None},
+        'long': {'venue': lv, 'contractId': lcid, 'symbol': lsym, 'quote': None},
+        'windows': [
+            {'days': 90, 'netAnnualized': a90},
+            {'days': 30, 'netAnnualized': a30},
+            {'days': 7, 'netAnnualized': a7},
+        ],
+        'recent': {'days': 1, 'netAnnualized': a24},
+        'current': {'netAnnualized': anow, 'reversed': float(anow) <= 0.0},
+        'executionBlockers': [],
+    }
+
+
+def _make_board(cutoff, eval_ms, feeds_ok=True, admission_open=True, selected=None):
+    return {
+        'snapshotId': 'fh-1',
+        'days': 30,
+        'compareDays': 7,
+        'offset': 0,
+        'limit': 200,
         'evaluatedAt': eval_ms,
         'matched': 1,
         'rankedCount': 1,
         'candidateCount': 1,
-        'admission': {'open': True, 'reason': 'open'},
+        'rankingId': 'rk-1',
+        'rankingChanged': False,
+        'options': {'underlyings': ['BTC'], 'venues': ['LIGHTER', 'BINANCE']},
+        'admission': {'open': admission_open, 'reason': 'open' if admission_open else 'closed'},
         'history': {'state': 'ready', 'snapshotId': 'fh-1', 'cutoff': cutoff, 'cutoffBehind': False, 'restored': None},
+        'recordDiagnostics': {'gaps': 0, 'conflicts': 0},
+        'contracts': {'state': 'ready', 'count': 2, 'rejected': [], 'unpaired': []},
         'feeds': [{'venue': 'LIGHTER', 'ok': feeds_ok, 'stale': False, 'error': None if feeds_ok else 'timeout'}],
-        'rows': [{
-            'id': '["BTC","LIGHTER","BTC","BINANCE","BTCUSDC"]',
-            'underlying': 'BTC',
-            'rank': 1,
-            'short': {'venue': 'LIGHTER', 'contractId': 'BTC', 'symbol': 'LIGHTER_FUTURE_BTC_USDC', 'quote': None},
-            'long': {'venue': 'BINANCE', 'contractId': 'BTCUSDC', 'symbol': 'BINANCE_FUTURE_BTC_USDC', 'quote': None},
-            'windows': [
-                {'days': 90, 'netAnnualized': '0.038'},
-                {'days': 30, 'netAnnualized': '0.065'},
-                {'days': 7, 'netAnnualized': '0.093'},
-            ],
-            'recent': {'days': 1, 'netAnnualized': '0.118'},
-            'current': {'netAnnualized': '0.114', 'reversed': False},
-            'executionBlockers': [],
-        }],
+        'rows': [_opp_row('["BTC","LIGHTER","BTC","BINANCE","BTCUSDC"]', 'BTC', 'LIGHTER', 'BTC', 'LIGHTER_FUTURE_BTC_USDC', 'BINANCE', 'BTCUSDC', 'BINANCE_FUTURE_BTC_USDC', '0.038', '0.065', '0.093', '0.118', '0.114')],
+        **({'selected': selected} if selected is not None else {}),
     }
 
 
@@ -87,73 +102,102 @@ def _seed_dbs(tmp, cutoff, now_ms):
     return fh, bs
 
 
+def _sym_info(sym, lev=20, max_usd=100000.0):
+    parts = sym.split('_')
+    return {
+        'symbol': sym, 'exchange': parts[0], 'base': parts[2], 'quote': parts[3],
+        'tickSize': '0.1', 'lotSize': '0.001', 'minSize': '0.001', 'minNotional': '10',
+        'state': 'live', 'leverageMax': lev, 'positionMaxUsd': max_usd,
+    }
+
+
 class ScreenCliTest(unittest.TestCase):
-    def test_collect_screen_exit_codes_and_redacts_user_id(self):
+    def _make_api(self, cutoff, eval_ms, *, feeds_ok=True, admission_open=True, stale_rates=False, lev_max=20, neg_slice=False):
+        neg_cid = '["ETH","HYPERLIQUID","ETH","BINANCE","ETHUSDT"]'
+        neg_row = _opp_row(neg_cid, 'ETH', 'HYPERLIQUID', 'ETH', 'HYPERLIQUID_FUTURE_ETH_USDC', 'BINANCE', 'ETHUSDT', 'BINANCE_FUTURE_ETH_USDT', '-0.01', '-0.02', '-0.04', '-0.05', '-0.08', rank=None)
+
+        def fake_api(path):
+            if path.startswith('/api/funding/opportunities'):
+                if 'selected=' in path:
+                    return _make_board(cutoff, eval_ms, feeds_ok=feeds_ok, admission_open=admission_open, selected=neg_row)
+                return _make_board(cutoff, eval_ms, feeds_ok=feeds_ok, admission_open=admission_open)
+            if path == '/api/fees':
+                return [{'exchangeType': 'BINANCE', 'futureMakerFee': '0.00018', 'futureTakerFee': '0.00042', 'specialFeeList': [{'symbol': 'BINANCE_FUTURE_BTC_USDC', 'makerFeeRate': '0', 'takerFeeRate': '0.000252'}]}, {'exchangeType': 'LIGHTER', 'futureMakerFee': '0.00018', 'futureTakerFee': '0.00042'}]
+            if path == '/api/account/interest':
+                acct = {'userId': SECRET_USER_ID, 'marginBalance': '14000', 'initialMargin': '9000', 'availableMargin': '5000', 'maintenanceMargin': '4000', 'initialMarginRate': '1.55', 'maintenanceMarginRate': '3.5', 'assets': [{'coin': 'USDC', 'exchangeType': 'BINANCE', 'balance': '100', 'equity': '100'}]}
+                if stale_rates:
+                    return {'account': acct, 'buckets': None, 'ratesError': 'Rate list served stale'}
+                return {'account': acct, 'buckets': [{'venue': 'BINANCE', 'coin': 'USDC', 'equity': 100.0, 'borrow': 0.0, 'ratePerYear': 0.0352, 'interestPerDayUsd': 0.0}]}
+            if path == '/api/positions':
+                return {'positions': [{'userId': SECRET_USER_ID, 'symbol': 'LIGHTER_FUTURE_BTC_USDC', 'initialMargin': '100', 'maintenanceMargin': '50'}], 'exposure': [{'base': 'BTC', 'legs': [{'symbol': 'LIGHTER_FUTURE_BTC_USDC', 'exchange': 'LIGHTER', 'quote': 'USDC', 'side': 'SHORT', 'qty': 0.1, 'value': 4770.0}]}, {'base': 'ETH', 'legs': [{'symbol': 'BINANCE_FUTURE_ETH_USDT', 'exchange': 'BINANCE', 'quote': 'USDT', 'side': 'LONG', 'qty': 2.0, 'value': 3000.0}]}], 'marginTiers': {}, 'quantitySteps': {}}
+            if path == '/api/slices':
+                slices = [] if not neg_slice else [{'id': 'fs-1', 'kind': 'funding-two-leg', 'source': {'candidateId': neg_cid}, 'legs': [{'leg': 'short', 'side': 'short', 'contract': 'HYPERLIQUID_FUTURE_ETH_USDC', 'qty': '2'}, {'leg': 'long', 'side': 'long', 'contract': 'BINANCE_FUTURE_ETH_USDT', 'qty': '2'}]}]
+                return {'slices': slices, 'contracts': []}
+            if path == '/api/orders/history':
+                return {'orders': [{'symbol': 'BINANCE_FUTURE_BTC_USDC', 'type': 'MARKET', 'timeInForce': 'IOC', 'executedQty': '0.04', 'createTime': '1000', 'updateTime': '1016'}], 'page': 1, 'limit': 50, 'hasMore': False}
+            if path == '/api/books/LIGHTER_FUTURE_BTC_USDC':
+                return {'symbol': 'LIGHTER_FUTURE_BTC_USDC', 'bestBid': 47700.0, 'bestAsk': 47710.0, 'mid': 47705.0}
+            if path == '/api/books/BINANCE_FUTURE_BTC_USDC':
+                return {'symbol': 'BINANCE_FUTURE_BTC_USDC', 'bestBid': 47680.0, 'bestAsk': 47681.0, 'mid': 47680.5}
+            if path.startswith('/api/symbols/'):
+                return _sym_info(path.rsplit('/', 1)[-1], lev=lev_max)
+            raise AssertionError(f'unexpected path {path}')
+
+        return fake_api
+
+    def test_exit_codes_redaction_and_regressions(self):
         cutoff = 1_796_083_200_000
         eval_ms = cutoff + 120_000
+        risk_ok = lambda: ({'status': 'OK', 'counts': {'CRITICAL': 0, 'WARNING': 0, 'UNKNOWN': 0, 'OK': 23}, 'imCoverage': 1.55, 'mmHealthRatio': 3.5, 'equityUsd': 14000.0, 'bufferToWarn120Usd': 3200.0, 'nonOkChecks': []}, None)
+
         with tempfile.TemporaryDirectory() as tmp:
             fh, bs = _seed_dbs(tmp, cutoff, eval_ms)
 
-            def fake_api_factory(feeds_ok=True):
-                board = _make_board(cutoff, eval_ms, feeds_ok=feeds_ok)
-                def fake_api(path):
-                    if path.startswith('/api/funding/opportunities'):
-                        return board
-                    if path == '/api/fees':
-                        return [{'exchangeType': 'BINANCE', 'futureMakerFee': '0.00018', 'futureTakerFee': '0.00042', 'specialFeeList': [{'symbol': 'BINANCE_FUTURE_BTC_USDC', 'makerFeeRate': '0', 'takerFeeRate': '0.000252'}]}, {'exchangeType': 'LIGHTER', 'futureMakerFee': '0.00018', 'futureTakerFee': '0.00042'}]
-                    if path == '/api/account/interest':
-                        return {'account': {'userId': SECRET_USER_ID, 'marginBalance': '14000', 'initialMargin': '9000', 'availableMargin': '5000', 'maintenanceMargin': '4000', 'initialMarginRate': '1.55', 'maintenanceMarginRate': '3.5'}, 'buckets': [{'venue': 'BINANCE', 'coin': 'USDC', 'equity': 100.0, 'borrow': 0.0, 'ratePerYear': 0.0352, 'interestPerDayUsd': 0.0}]}
-                    if path == '/api/positions':
-                        return {'positions': [{'userId': SECRET_USER_ID, 'symbol': 'LIGHTER_FUTURE_BTC_USDC', 'initialMargin': '100', 'maintenanceMargin': '50'}], 'exposure': [{'base': 'BTC', 'legs': [{'symbol': 'LIGHTER_FUTURE_BTC_USDC', 'exchange': 'LIGHTER', 'quote': 'USDC', 'side': 'SHORT', 'qty': 0.1, 'value': 4770.0}]}]}
-                    if path == '/api/slices':
-                        return {'slices': [], 'contracts': []}
-                    if path == '/api/orders/history':
-                        return {'orders': [{'symbol': 'BINANCE_FUTURE_BTC_USDC', 'type': 'MARKET', 'timeInForce': 'IOC', 'executedQty': '0.04', 'createTime': '1000', 'updateTime': '1016'}]}
-                    if path == '/api/books/LIGHTER_FUTURE_BTC_USDC':
-                        return {'bestBid': 47700.0, 'bestAsk': 47710.0, 'mid': 47705.0}
-                    if path == '/api/books/BINANCE_FUTURE_BTC_USDC':
-                        return {'bestBid': 47680.0, 'bestAsk': 47681.0, 'mid': 47680.5}
-                    if path.startswith('/api/symbols/'):
-                        return {'leverageMax': 20}
-                    raise AssertionError(f'unexpected path {path}')
-                return fake_api
-
-            risk_ok = lambda: ({'status': 'OK', 'counts': {'CRITICAL': 0, 'WARNING': 0, 'UNKNOWN': 0, 'OK': 23}, 'imCoverage': 1.55, 'mmHealthRatio': 3.5, 'equityUsd': 14000.0, 'bufferToWarn120Usd': 3200.0, 'nonOkChecks': []}, None)
-
-            rep = screen.collect_screen(api_fn=fake_api_factory(True), risk_fn=risk_ok, funding_db=fh, book_db=bs)
+            # Admission closed is operational status (EXIT=0), leverageMax=0 -> None, negative held slice backfilled via selected=
+            rep = screen.collect_screen(
+                api_fn=self._make_api(cutoff, eval_ms, admission_open=False, lev_max=0, neg_slice=True),
+                risk_fn=risk_ok, funding_db=fh, book_db=bs,
+            )
             self.assertEqual(rep['gaps'], [])
-            self.assertEqual(len(rep['recommended']), 1)
-            self.assertEqual(rep['recommended'][0]['pairMaxLeverage'], 20)
+            self.assertFalse(rep['boardMeta']['admissionOpen'])
+            self.assertIsNone(rep['recommended'][0]['pairMaxLeverage'])
+            self.assertEqual(len(rep['rotationSources']), 1)
+            self.assertEqual(rep['rotationSources'][0]['aprNow'], -8.0)
             dump = json.dumps(rep, ensure_ascii=False)
             self.assertNotIn('userId', dump)
             self.assertNotIn(SECRET_USER_ID, dump)
-            txt = screen.format_report(rep)
-            self.assertNotIn(SECRET_USER_ID, txt)
-            self.assertIn('Recommended (1)', txt)
+            self.assertNotIn(SECRET_USER_ID, screen.format_report(rep))
 
-            # EXIT=0 via main
             with mock.patch.object(screen, 'collect_screen', return_value=rep):
                 out = io.StringIO()
                 with contextlib.redirect_stdout(out):
-                    rc = screen.main(['--json'])
-                self.assertEqual(rc, 0)
+                    self.assertEqual(screen.main(['--json']), 0)
                 self.assertNotIn(SECRET_USER_ID, out.getvalue())
 
-            # EXIT=2 on stale/down feed + missing book DB
-            rep_gap = screen.collect_screen(api_fn=fake_api_factory(False), risk_fn=risk_ok, funding_db=fh, book_db=Path(tmp) / 'missing.sqlite')
-            self.assertTrue(any('feed LIGHTER' in g for g in rep_gap['gaps']))
-            self.assertIn('book-samples.sqlite not found', rep_gap['gaps'])
-            with mock.patch.object(screen, 'collect_screen', return_value=rep_gap):
+            # Stale interest rates (buckets=None) triggers gap + UNKNOWN borrow, EXIT=2
+            rep_stale = screen.collect_screen(
+                api_fn=self._make_api(cutoff, eval_ms, stale_rates=True),
+                risk_fn=risk_ok, funding_db=fh, book_db=bs,
+            )
+            self.assertFalse(rep_stale['account']['interestRatesAvailable'])
+            self.assertIsNone(rep_stale['account']['usdtLiabilityUsd'])
+            self.assertTrue(any('account/interest rates' in g for g in rep_stale['gaps']))
+            self.assertIn('Borrow: UNKNOWN', screen.format_report(rep_stale))
+            with mock.patch.object(screen, 'collect_screen', return_value=rep_stale):
                 with contextlib.redirect_stdout(io.StringIO()):
                     self.assertEqual(screen.main([]), 2)
 
-            # EXIT=1 on unreachable /api/funding/opportunities
-            def fail_api(_path):
-                raise screen.Gap('connection refused')
+            # Feed down + missing book DB -> EXIT=2
+            rep_gap = screen.collect_screen(
+                api_fn=self._make_api(cutoff, eval_ms, feeds_ok=False),
+                risk_fn=risk_ok, funding_db=fh, book_db=Path(tmp) / 'missing.sqlite',
+            )
+            self.assertTrue(any('feed LIGHTER' in g for g in rep_gap['gaps']))
+            self.assertIn('book-samples.sqlite not found', rep_gap['gaps'])
 
-            with mock.patch.object(screen, 'api', side_effect=fail_api):
+            # Unreachable terminal -> EXIT=1
+            with mock.patch.object(screen, 'api', side_effect=screen.Gap('connection refused')):
                 err = io.StringIO()
                 with contextlib.redirect_stderr(err):
-                    rc1 = screen.main(['--no-risk'])
-                self.assertEqual(rc1, 1)
+                    self.assertEqual(screen.main(['--no-risk']), 1)
                 self.assertIn('ERROR:', err.getvalue())
