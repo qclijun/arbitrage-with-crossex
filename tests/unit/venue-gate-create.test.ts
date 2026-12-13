@@ -29,4 +29,72 @@ describe('gateVenue.create', () => {
       expect(classifyGateError({ response: { data: { label } } }).category).toBe('order-allowance');
     },
   );
+
+  it('parses createTime and updateTime on confirm read and marks failed confirm reads unconfirmed', async () => {
+    const confirmedClients = {
+      crossEx: {
+        createCrossexOrder: async () => ({ body: { orderId: '101', text: 't-p1.A1' } }),
+        getCrossexOrder: async () => ({
+          body: {
+            orderId: '101',
+            state: 'NEW',
+            executedQty: '0',
+            executedAvgPrice: '0',
+            executedAmount: '0',
+            reason: '',
+            createTime: '1797132372881',
+            updateTime: '1797132373068',
+          },
+        }),
+      },
+    } as unknown as Clients;
+    const okOut = await gateVenue(() => confirmedClients).create({
+      contract: 'LIGHTER_FUTURE_BTC_USDC',
+      side: 'SELL',
+      qty: '0.0416',
+      price: '47985.5',
+      tif: 'poc',
+      clientText: 't-p1.A1',
+    });
+    expect(okOut).toEqual({
+      kind: 'ok',
+      snapshot: {
+        venueOrderId: '101',
+        rawStatus: 'NEW',
+        cumQty: '0',
+        avgFillPrice: '0',
+        reason: '',
+        createTime: 1797132372881,
+        updateTime: 1797132373068,
+      },
+    });
+
+    const brokenConfirmClients = {
+      crossEx: {
+        createCrossexOrder: async () => ({ body: { orderId: '102', text: 't-p1.A2' } }),
+        getCrossexOrder: async () => {
+          throw new Error('503 confirm failed');
+        },
+      },
+    } as unknown as Clients;
+    const unconfOut = await gateVenue(() => brokenConfirmClients).create({
+      contract: 'LIGHTER_FUTURE_BTC_USDC',
+      side: 'SELL',
+      qty: '0.0416',
+      price: '47985.5',
+      tif: 'poc',
+      clientText: 't-p1.A2',
+    });
+    expect(unconfOut).toEqual({
+      kind: 'ok',
+      snapshot: {
+        venueOrderId: '102',
+        rawStatus: 'NEW',
+        cumQty: '0',
+        avgFillPrice: '0',
+        reason: '',
+        unconfirmed: true,
+      },
+    });
+  });
 });

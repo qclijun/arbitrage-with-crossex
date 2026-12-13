@@ -143,6 +143,19 @@ export const LEDGER_STEPS: readonly LedgerStep[] = [
       }
     },
   },
+  {
+    // Version 10: persist venue acknowledgement stage (0=unconfirmed, 1=gateway NEW, 2=rested OPEN).
+    // Additive: existing OPEN orders are conservatively marked rested (2).
+    to: 10,
+    quiescent: false,
+    apply: (db) => {
+      const cols = (db.prepare('PRAGMA table_info(orders)').all() as unknown as { name: string }[]).map((c) => c.name);
+      if (!cols.includes('venue_ack')) {
+        db.exec('ALTER TABLE orders ADD COLUMN venue_ack INTEGER NOT NULL DEFAULT 0');
+        db.exec("UPDATE orders SET venue_ack = 2 WHERE state = 'OPEN'");
+      }
+    },
+  },
 ];
 
 export const LEDGER_VERSION = LEDGER_STEPS.at(-1)!.to;

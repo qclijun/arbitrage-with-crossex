@@ -57,6 +57,7 @@ export function order(over: Partial<OrderRow>): OrderRow {
     quarantinedStatus: null,
     venueReason: null,
     readFailStreak: 0,
+    venueAck: 2,
     createdAt: 0,
     resolvedAt: null,
     ...over,

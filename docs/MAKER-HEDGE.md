@@ -191,14 +191,12 @@ distinct:
   (`ORDER_POC_IMMEDIATE` and friends; `poc-reject`). On an auto-`'best'` deal this is expected book
   jitter: it draws the SEPARATE `post_only_rejects` budget (cap 20) whose destination is CONVERTING; every
   other deal draws `poc_rejects` (cap 5) → STOPPING.
-- **Unlabelled kill inside the create round trip** (`venue-cancel-unrested`) — the venue accepted the
-  order and killed it with `state=CANCELLED` and no reason at all, before anything could observe it OPEN
-  (live: Lighter BTCUSDC, 25 ms after the create, 2026-11-21). A human cannot have cancelled an order that
-  never rested and a user Stop arrives as `mode='STOPPING'`, so this is the same would-cross event: same
-  two budgets, same destinations. Only the create's own confirm read can prove it — a LATER read of the
-  same PENDING row does not, because the order may have rested meanwhile.
-- **`cancelled`** — reserved for "a human cancelled it on the venue". That is the only reading that
-  becomes a STOP, and it requires an order we had already seen OPEN.
+- **Unlabelled kill before resting** (`venue-cancel-unrested`) — `state=CANCELLED`, empty reason,
+  zero fill, `!cancel_requested`, either (a) inside the create round trip (`PENDING`, Lighter BTCUSDC
+  2026-11-21), or (b) after only CrossEx gateway `NEW` (`venue_ack=1`, never `OPEN`, unbroken reads,
+  within `UNRESTED_NEW_MAX_MS`; Lighter BTCUSDC 2026-12-13). Same two budgets/destinations as `poc-reject`.
+  Unconfirmed creates (`venue_ack=0`) or later `PENDING` reads keep the conservative STOP reading.
+- **`cancelled`** — reserved for "human cancelled on venue" (`OPEN` / `venue_ack=2`, or post-outage/window).
 
 Convert idempotency needs no memory: taker size is recomputed each tick as `target − A_reserved`, gated on
 the maker being CLOSED; a committed PENDING clip reserves its full size, so replay cannot buy twice.
@@ -210,7 +208,7 @@ the maker being CLOSED; a committed PENDING clip reserves its full size, so repl
 | Convert now | `mode='CONVERTING'` | cancel maker → final cum → clips + hedges → DONE |
 | Re-peg | `limit_price = fresh touch` | live maker price ≠ intent → cancel → re-place remainder (fresh seq/ID) |
 | Stop | `mode='STOPPING'` | cancel maker, hedge fills, honest partial DONE |
-| Venue-UI cancel *(observation)* | none | maker that RESTED, then CLOSED+cancelled without `cancel_requested` → STOPPING (never requote); an order killed in its create round trip is a post-only kill instead (`venue-cancel-unrested`) |
+| Venue-UI cancel *(observation)* | none | maker that rested (`OPEN` / `venue_ack=2`), then CLOSED+cancelled without `cancel_requested` → STOPPING (never requote); unrested create/gateway-`NEW` kills are `venue-cancel-unrested` |
 | Resume after HALT | `mode='STOPPING'` | drain hedge backlog, finish honestly |
 
 There is no re-peg protocol to be "mid-way through": a user's venue cancel while a re-peg converges is just

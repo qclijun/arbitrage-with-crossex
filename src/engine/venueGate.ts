@@ -77,8 +77,10 @@ function snapshotOf(o: {
   executedQty?: unknown;
   executedAvgPrice?: unknown;
   executedAmount?: unknown;
+  createTime?: unknown;
   updateTime?: unknown;
 }): OrderSnapshot {
+  const createTime = Number(o.createTime);
   const updateTime = Number(o.updateTime);
   return {
     venueOrderId: String(o.orderId ?? ''),
@@ -90,6 +92,7 @@ function snapshotOf(o: {
     // 0.0580194 VWAP), so amount/qty wins when both are positive.
     avgFillPrice: numToDec(Number(o.executedAmount) / Number(o.executedQty)) ?? numToDec(o.executedAvgPrice) ?? '0',
     reason: String(o.reason ?? ''),
+    ...(createTime > 0 ? { createTime } : {}),
     ...(updateTime > 0 ? { updateTime } : {}),
   };
 }
@@ -184,11 +187,10 @@ export function gateVenue(getClients: () => Clients,
             return { kind: 'ok', snapshot: snapshotOf(full) };
           } catch {
             // The order IS accepted (create succeeded); the confirm read just
-            // failed. 'NEW' is safe: the loop marks it OPEN and observes the real
-            // state next tick.
+            // failed. 'NEW' keeps it non-blocking; `unconfirmed` keeps venueAck=0.
             return {
               kind: 'ok',
-              snapshot: { venueOrderId, rawStatus: 'NEW', cumQty: '0', avgFillPrice: '0', reason: '' },
+              snapshot: { venueOrderId, rawStatus: 'NEW', cumQty: '0', avgFillPrice: '0', reason: '', unconfirmed: true },
             };
           }
         } catch (err) {

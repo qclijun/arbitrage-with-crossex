@@ -40,6 +40,7 @@ import {
   type PairHaltKind,
   type PairRow,
   type RepriceBudget,
+  type VenueAckStage,
   type VenuePort,
 } from './types';
 
@@ -114,6 +115,9 @@ export function decodeStatus(raw: string): 'open' | 'closed' | 'unknown' {
   if (OPENISH.test(s)) return 'open';
   return 'unknown';
 }
+
+const GATEWAY_NEWISH = /^(NEW|PENDING|CREATED|ACCEPTED)$/i;
+const RESTING_OPENISH = /^(OPEN|LIVE|ACTIVE|PARTIAL(LY)?[-_ ]?FILL(ED)?)$/i;
 
 /** Terminal close reason encoding. POC insta-cancels become 'poc-reject' so the
  * STOP detector (closeReason === 'cancelled' && !cancelRequested) can never
@@ -201,11 +205,21 @@ function applySnapshot(deps: LoopDeps, pair: PairRow, o: OrderRow, snap: OrderSn
     );
   } else {
     if (o.quarantinedStatus) patch.quarantinedStatus = null; // resolved — unfreeze
+    if (!snap.unconfirmed) {
+      const curAck: VenueAckStage = o.venueAck ?? (o.state === 'OPEN' ? 2 : 0);
+      let nextAck: VenueAckStage = curAck;
+      const trimmed = snap.rawStatus.trim();
+      if (newCum > FX_ZERO || RESTING_OPENISH.test(trimmed)) nextAck = 2;
+      else if (curAck < 1 && GATEWAY_NEWISH.test(trimmed)) nextAck = 1;
+      if (nextAck !== curAck) patch.venueAck = nextAck;
+    }
     if (decoded === 'open' && o.state === 'PENDING') patch.state = 'OPEN';
     if (decoded === 'closed' && o.state !== 'CLOSED') {
       patch.state = 'CLOSED';
       const encoded = closeReasonOf(snap);
-      patch.closeReason = createRoundTrip && unrestedVenueCancel(o, encoded, newCum) ? 'venue-cancel-unrested' : encoded;
+      patch.closeReason = unrestedVenueCancel(o, encoded, newCum, snap, now, createRoundTrip, tuning(deps).UNRESTED_NEW_MAX_MS)
+        ? 'venue-cancel-unrested'
+        : encoded;
       patch.resolvedAt = now;
     }
   }
@@ -270,17 +284,32 @@ function isPostOnlyWall(o: OrderRow, reason: string): boolean {
   return o.kind === 'maker' && (reason === 'poc-reject' || reason === 'venue-cancel-unrested');
 }
 
-/** A maker the venue killed inside its own create round trip: still PENDING (never
- * observed OPEN), nothing filled, no cancel requested. A HUMAN CANNOT HAVE
- * CANCELLED IT, and a user Stop arrives as mode STOPPING — so read it as the
- * post-only would-cross event it is, not as `'cancelled'` ("a human killed it on
- * the venue"). Live 2026-11-21 (Lighter BTCUSDC `fi-84354599…`): `state=CANCELLED`
- * with an EMPTY reason 25 ms after the create; the unlabelled kill stopped a deal
- * that had done nothing. A LATER read of a PENDING row proves nothing: it may
- * have rested meanwhile, so only the round trip may claim this shape. */
-function unrestedVenueCancel(o: OrderRow, closeReason: string, cum: Fx): boolean {
-  return closeReason === 'cancelled' && o.leg === 'A' && o.kind === 'maker' &&
-    o.state === 'PENDING' && !o.cancelRequested && cum === FX_ZERO;
+/**
+ * True when an A-leg maker was killed by the venue before it ever rested:
+ *  1) inside its own create round trip while still PENDING, OR
+ *  2) only ever observed in CrossEx gateway-pending `NEW` (`venueAck === 1`,
+ *     never `OPEN` or filled), with unbroken reads and within `maxNewMs`
+ *     (live 2026-12-13 Lighter BTCUSDC `fi-ddc1f6ec`: `sdk-confirm` saw `NEW`,
+ *     and the next read 286ms later returned `CANCELLED` with empty reason).
+ */
+function unrestedVenueCancel(
+  o: OrderRow,
+  closeReason: string,
+  cum: Fx,
+  snap: OrderSnapshot,
+  now: number,
+  createRoundTrip: boolean,
+  maxNewMs: number,
+): boolean {
+  if (closeReason !== 'cancelled' || o.leg !== 'A' || o.kind !== 'maker' || o.cancelRequested || cum !== FX_ZERO) {
+    return false;
+  }
+  if (createRoundTrip && o.state === 'PENDING') return true;
+  if (o.state !== 'OPEN' || o.venueAck !== 1 || o.readFailStreak > 0 || o.quarantinedStatus !== null) return false;
+  const localAge = now - o.createdAt;
+  if (localAge < 0 || localAge > maxNewMs) return false;
+  if (snap.createTime && snap.updateTime && snap.updateTime - snap.createTime > maxNewMs) return false;
+  return true;
 }
 
 /** Count a zero-progress A-leg attempt toward the failure budget — the OLD

@@ -193,7 +193,7 @@ it('keeps an old Maker outage through the fast hedge and still cancels at 30 sec
   w.clock.advance(TUNING.BOOK_OUTAGE_CANCEL_MS);
   w.venue.bestQuote = async () => null; // Maker-only outage; B book stays valid
   await w.step();
-  expect(w.venue.orders.get(maker.clientText)!.rawStatus).toBe('NEW');
+  expect(w.venue.orders.get(maker.clientText)!.rawStatus).toBe('OPEN');
   expect(w.store.getPair(w.pairId)!.bookOutageStartedAt).toBe(start);
   await w.step();
   expect(w.venue.orders.get(maker.clientText)!.rawStatus).toBe('CANCELLED');

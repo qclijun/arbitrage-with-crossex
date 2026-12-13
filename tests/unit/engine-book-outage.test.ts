@@ -353,7 +353,7 @@ describe('book outage: an outage AFTER a cancel was already initiated', () => {
     w.venue.cancelsFail = true; // the cancel is initiated but cannot be confirmed
     await stepChecked(w, 1);
     expect(w.store.getPair(w.pairId)!.repriceCount).toBe(1);
-    expect(w.venue.orders.get(original)!.rawStatus).toBe('NEW'); // still live
+    expect(w.venue.orders.get(original)!.rawStatus).toBe('OPEN'); // still live
 
     // NOW the book dies, post-initiation.
     w.venue.bookReadsFail = true;
@@ -438,7 +438,7 @@ describe('book outage: scope isolation — only the four-leg best deal pauses', 
     w.venue.bookReadsFail = true;
     await stepChecked(w, 40); // well past the 30 s threshold
     expect(w.store.getPair(w.pairId)!.bookOutageStartedAt).toBe(0); // never armed
-    expect(w.venue.orders.get(t)!.rawStatus).toBe('NEW'); // no pause cancel
+    expect(w.venue.orders.get(t)!.rawStatus).toBe('OPEN'); // no pause cancel
   });
 
   it("never arms the pause for a 'fixed' deal", async () => {
@@ -448,7 +448,7 @@ describe('book outage: scope isolation — only the four-leg best deal pauses', 
     w.venue.bookReadsFail = true;
     await stepChecked(w, 40);
     expect(w.store.getPair(w.pairId)!.bookOutageStartedAt).toBe(0); // never armed
-    expect(w.venue.orders.get(t)!.rawStatus).toBe('NEW'); // no pause cancel
+    expect(w.venue.orders.get(t)!.rawStatus).toBe('OPEN'); // no pause cancel
     expect(w.store.getPair(w.pairId)!.repriceCount).toBe(0); // the reprice machinery is best-only too
   });
 });
@@ -481,7 +481,7 @@ describe('book outage: the whole venue being unreachable is NOT the book being d
     await stepChecked(w, 40); // well past 30 s
     expect(w.clock.now() - before).toBeGreaterThan(OUTAGE_MS);
     // Not cancelled, not guessed, not resent, not quarantined on a guess.
-    expect(w.venue.orders.get(makerText)!.rawStatus).toBe('NEW');
+    expect(w.venue.orders.get(makerText)!.rawStatus).toBe('OPEN');
     expect(w.store.listOrders(w.pairId)[0].quarantinedStatus).toBeNull();
     expect(w.store.listOrders(w.pairId)[0].readFailStreak).toBeGreaterThan(0); // the outage IS visible
     expect(w.venue.createCalls).toHaveLength(1); // nothing new went out

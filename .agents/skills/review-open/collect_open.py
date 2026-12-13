@@ -182,7 +182,8 @@ def collect_report(deal_id=None, coin=None, with_risk=True):
     if fhist.get('status') != 'ok':
         gaps.append(f"funding-history: {fhist.get('reason')}")
 
-    qty = float(report.get('aFilled') or pair.get('targetQty') or 0)
+    filled_qty = float(report.get('aFilled') or 0)
+    qty = filled_qty if filled_qty > 0 else float(pair.get('targetQty') or 0)
     books = analyze_book_samples(ROOT / 'data/book-samples.sqlite', short_v, long_v, base, qty, int(pair['createdAt']),
                                  short_quote=short_q, long_quote=long_q)
     if books.get('status') != 'ok':
@@ -242,7 +243,7 @@ def _q(v, na='-'):
 def print_human(d):
     obs_t, c, fh, bs = d['observation'].get('timings') or {}, d['cost'], d['fundingHistory'], d['bookSamples']
     print(f"=== {d['deal']} | {d['coin']} S:{d['shortVenue']} L:{d['longVenue']} | maker={d['makerLeg']} | opened={d['openedUtc']} UTC ===")
-    print(f"Status: mode={d['mode']} qty={d['qty']:.0f} notional=${c['notional']:.2f} unhedged={d['unhedged']} reason={d['reason']}")
+    print(f"Status: mode={d['mode']} qty={_q(d['qty'])} notional=${c['notional']:.2f} unhedged={d['unhedged']} reason={d['reason']}")
     print(f"Execution: total={_f(obs_t.get('totalSec'))}s setup={_f(obs_t.get('setupSec'))}s discovery={_f(obs_t.get('fillDiscoverySec'),'.3f')}s "
           f"exposure={_f(obs_t.get('oneLegExposureSec'),'.3f')}s cancel422={obs_t.get('cancel422Count')} cacheHits={obs_t.get('entryQuoteCacheHits')} "
           f"evidence={d['observation'].get('evidence')}")

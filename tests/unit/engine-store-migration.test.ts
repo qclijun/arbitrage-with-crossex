@@ -22,6 +22,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Store } from '../../src/engine/db';
 import { fx } from '../../src/engine/fx';
+import { LEDGER_STEPS, LEDGER_VERSION, prepareLedger } from '../../src/engine/ledger/version';
 
 const dirs: string[] = [];
 
@@ -375,6 +376,45 @@ describe('Store migration does not disturb the orders-table probe', () => {
       expect(fx(store.getPair('o2')!.targetQty)).toBe(fx('0.152'));
     } finally {
       store.close();
+    }
+  });
+
+  it('migrates v9 -> v10 by adding venue_ack (2 for OPEN orders, 0 for PENDING/CLOSED/DEAD)', () => {
+    const dir = tempDir();
+    const file = path.join(dir, 'deals.sqlite');
+    const db = new DatabaseSync(file);
+    prepareLedger(db, { file, now: 1_000, steps: LEDGER_STEPS.filter((s) => s.to <= 9) });
+    db.prepare(
+      `INSERT INTO pair (id, mode, a_contract, a_side, a_lot, a_min_size, a_min_notional, target_qty, price_policy, auto_price_policy, created_at)
+       VALUES ('p-v9','OPENING','C','BUY','0.001','0','0','0.152','best','best',1)`,
+    ).run();
+    const ins = db.prepare(
+      `INSERT INTO orders (pair_id, leg, seq, client_id, kind, side, qty, tif, state, cum_qty, created_at)
+       VALUES ('p-v9','A',?,?, 'maker','BUY','0.152','poc', ?, '0', 1)`,
+    );
+    ins.run(1, 'tV9A1', 'OPEN');
+    ins.run(2, 'tV9A2', 'PENDING');
+    ins.run(3, 'tV9A3', 'CLOSED');
+    ins.run(4, 'tV9A4', 'DEAD');
+    db.close();
+
+    const store = new Store(file, { now: 2_000 });
+    try {
+      const orders = store.listOrders('p-v9');
+      expect(orders.map((o) => [o.seq, o.state, o.venueAck])).toEqual([
+        [1, 'OPEN', 2],
+        [2, 'PENDING', 0],
+        [3, 'CLOSED', 0],
+        [4, 'DEAD', 0],
+      ]);
+    } finally {
+      store.close();
+    }
+    const check = new DatabaseSync(file);
+    try {
+      expect((check.prepare('PRAGMA user_version').get() as { user_version: number }).user_version).toBe(LEDGER_VERSION);
+    } finally {
+      check.close();
     }
   });
 });

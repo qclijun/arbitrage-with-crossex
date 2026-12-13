@@ -27,6 +27,8 @@ export const B_CONTRACT = 'OKX_FUTURE_ETH_USDT';
 
 export type CreateDirective =
   | 'ok'
+  | 'accept-new' // CrossEx gateway accepted, pending downstream exchange routing ('NEW')
+  | 'confirm-error' // create succeeded, confirm read failed -> synthetic unconfirmed 'NEW'
   | 'insta-cancel' // POC accepted-then-instantly-canceled (would cross)
   | 'insta-cancel-bare' // accepted, then killed with state CANCELLED and NO reason
   | 'unknown-delivered' // wire says unknown, the order WAS created & processed
@@ -45,6 +47,8 @@ interface SimOrder {
   cum: Fx;
   rawStatus: string;
   reason: string;
+  createTime?: number;
+  updateTime?: number;
 }
 
 export class FakeVenue implements VenuePort {
@@ -99,7 +103,7 @@ export class FakeVenue implements VenuePort {
       tif: req.tif,
       reduceOnly: Boolean(req.reduceOnly),
       cum: 0n,
-      rawStatus: 'NEW',
+      rawStatus: 'OPEN',
       reason: '',
     };
     this.orders.set(req.clientText, o);
@@ -119,7 +123,9 @@ export class FakeVenue implements VenuePort {
       return { kind: 'unknown', message: 'sim: connection reset (order lost)' };
     }
     const o = this.mkOrder(req);
-    if (directive === 'insta-cancel') {
+    if (directive === 'accept-new') {
+      o.rawStatus = 'NEW';
+    } else if (directive === 'insta-cancel') {
       // Live-verified CrossEx shape (2026-07-23): a would-cross POC is ACCEPTED
       // and lands in state REJECT with a "label: ORDER_POC_IMMEDIATE, …" reason.
       o.rawStatus = 'REJECT';
@@ -137,6 +143,12 @@ export class FakeVenue implements VenuePort {
     if (directive === 'unknown-delivered') {
       return { kind: 'unknown', message: 'sim: response lost (order delivered)' };
     }
+    if (directive === 'confirm-error') {
+      return {
+        kind: 'ok',
+        snapshot: { venueOrderId: o.venueOrderId, rawStatus: 'NEW', cumQty: '0', avgFillPrice: '0', reason: '', unconfirmed: true },
+      };
+    }
     return { kind: 'ok', snapshot: this.snapshot(o) };
   }
 
@@ -149,6 +161,8 @@ export class FakeVenue implements VenuePort {
       // limit; a market/IOC hedge (price null) fills at the contract ref.
       avgFillPrice: o.cum > 0n ? o.price ?? this.refPrices.get(o.contract) ?? '0' : '0',
       reason: o.reason,
+      ...(o.createTime ? { createTime: o.createTime } : {}),
+      ...(o.updateTime ? { updateTime: o.updateTime } : {}),
     };
   }
 
@@ -271,6 +285,14 @@ export class FakeVenue implements VenuePort {
   setRawStatus(clientText: string, raw: string): void {
     const o = this.orders.get(clientText);
     if (o) o.rawStatus = raw;
+  }
+
+  setTimestamps(clientText: string, createTime: number, updateTime: number): void {
+    const o = this.orders.get(clientText);
+    if (o) {
+      o.createTime = createTime;
+      o.updateTime = updateTime;
+    }
   }
 
   /** Live (non-terminal) order for a contract, if any. */

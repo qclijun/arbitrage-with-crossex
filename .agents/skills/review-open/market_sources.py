@@ -28,6 +28,8 @@ def _pct(sorted_vals, q):
 
 def _vwap(levels, qty):
     rem, cost = float(qty), 0.0
+    if rem <= 0:
+        return None
     for lvl in levels:
         p, q = float(lvl[0]), float(lvl[1])
         take = min(rem, q)

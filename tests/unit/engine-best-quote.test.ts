@@ -439,7 +439,7 @@ describe("'best' crash-injection at the cancel commit boundary", () => {
     expect(mid.repriceCount).toBe(1); // consumed at the commit boundary
     const order = w.store.listOrders(w.pairId).find((o) => o.clientId === first)!;
     expect(order.cancelRequested).toBe(1);
-    expect(w.venue.orders.get(first)!.rawStatus).toBe('NEW'); // initiated, outcome unknown
+    expect(w.venue.orders.get(first)!.rawStatus).toBe('OPEN'); // initiated, outcome unknown
     w.store.close();
     w.store = new Store(file);
     w.deps.store = w.store;

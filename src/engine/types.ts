@@ -15,6 +15,8 @@ import type { ObservationContext } from './observation';
 
 export type PairMode = 'OPENING' | 'CONVERTING' | 'STOPPING' | 'HALTED' | 'DONE';
 export type OrderState = 'PENDING' | 'OPEN' | 'CLOSED' | 'DEAD';
+/** Venue ack progression: 0=unconfirmed, 1=gateway NEW, 2=rested OPEN/fill. */
+export type VenueAckStage = 0 | 1 | 2;
 export type Leg = 'A' | 'B';
 export type Side = 'BUY' | 'SELL';
 export type PairHaltKind = 'hedge-margin' | 'final-stop';
@@ -177,6 +179,7 @@ export interface OrderRow {
    * A read failure resolves nothing, so a persistent one silently freezes our
    * view of a live order while it keeps filling — this makes that visible. */
   readFailStreak: number;
+  venueAck?: VenueAckStage;
   createdAt: number;
   resolvedAt: number | null;
 }
@@ -206,8 +209,11 @@ export interface OrderSnapshot {
   avgFillPrice: string;
   /** Venue's cancellation/rejection cause ('' when none). */
   reason: string;
-  /** Venue-clock ms of the order's LAST update (not per fill); absent when the venue gave none. */
+  /** Venue-clock ms of the order's creation / last update; absent when omitted. */
+  createTime?: number;
   updateTime?: number;
+  /** True when synthesized locally after sdk-confirm failed (never read from venue). */
+  unconfirmed?: boolean;
 }
 
 /** Three-way, never two-way: 'unknown' is anything that is not a definitively
@@ -411,6 +417,8 @@ export interface Tuning {
    * but only while ORDER status reads still work, because the cancel needs no
    * book price, only order state. A fixed default, not a user setting. */
   BOOK_OUTAGE_CANCEL_MS: number;
+  /** Max age a gateway-NEW order may still count as unrested on a bare CANCELLED. */
+  UNRESTED_NEW_MAX_MS: number;
 }
 
 export const TUNING: Tuning = {
@@ -434,4 +442,5 @@ export const TUNING: Tuning = {
   MAX_POST_ONLY_REJECTS: 20,
   RESTING_BOOK_CHECK_MS: 5_000,
   BOOK_OUTAGE_CANCEL_MS: 30_000,
+  UNRESTED_NEW_MAX_MS: 5_000,
 };
