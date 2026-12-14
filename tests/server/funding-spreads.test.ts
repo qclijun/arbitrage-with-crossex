@@ -16,6 +16,15 @@ const rule = (symbol: string) => ({
   tick_size: '0.1',
 });
 
+const mockGateContracts = (dogeRate = '0.0003') => {
+  for (const c of FUNDING_ASSETS) {
+    const name = `${c}_USDT`;
+    nock('https://api.gateio.ws')
+      .get(`/api/v4/futures/usdt/contracts/${name}`)
+      .reply(200, { name, funding_rate: c === 'DOGE' ? dogeRate : '0.0001', funding_interval: 28_800, mark_price: '0.2' });
+  }
+};
+
 let app: FastifyInstance | undefined;
 afterEach(async () => {
   await app?.close();
@@ -29,6 +38,7 @@ describe('GET /api/funding-spreads', () => {
         rule('GATE_FUTURE_DOGE_USDT'),
         rule('HYPERLIQUID_FUTURE_DOGE_USDC'),
         rule('OKX_FUTURE_DOGE_USDT'),
+        rule('BYBIT_FUTURE_DOGE_USDT'),
         rule('KRAKEN_FUTURE_DOGE_USD'),
         // Deribit's feed is down: listed, so it must read as missing.
         rule('DERIBIT_FUTURE_DOGE_USDC'),
@@ -37,16 +47,14 @@ describe('GET /api/funding-spreads', () => {
       ],
     });
     mockGateGet('/fee', { status: 500, body: { label: 'SERVER_ERROR' } });
-    nock('https://api.gateio.ws')
-      .get('/api/v4/futures/usdt/contracts')
-      .reply(200, [{ name: 'DOGE_USDT', funding_rate: '0.0003', funding_interval: 28_800, mark_price: '0.2' }]);
+    mockGateContracts('0.0003');
     nock('https://api.hyperliquid.xyz')
       .post('/info', { type: 'metaAndAssetCtxs' })
       .reply(200, [{ universe: [{ name: 'DOGE' }] }, [{ funding: '-0.00001', markPx: '0.2001' }]]);
     nock('https://www.deribit.com').get('/api/v2/public/get_book_summary_by_currency').query(true).reply(503, {});
     nock('https://www.okx.com').get('/api/v5/public/funding-rate').query({ instId: 'ANY' }).reply(503, {});
     // A 200 that prices nothing is a broken feed, not a venue with no contracts.
-    nock('https://futures.kraken.com').get('/derivatives/api/v3/tickers').reply(200, { tickers: [] });
+    nock('https://api.bybit.com').get('/v5/market/tickers').query({ category: 'linear' }).reply(200, { retCode: 0, result: { list: [] } });
 
     app = makeTestApp();
     const res = await app.inject({ method: 'GET', url: '/api/funding-spreads', headers: HOST });
@@ -59,10 +67,10 @@ describe('GET /api/funding-spreads', () => {
     const { rows, feeds, assumedFeeTier } = body.data;
     expect(assumedFeeTier).toBe('vip0');
     expect(feeds.map((f: { venue: string; ok: boolean; error: string | null }) => [f.venue, f.ok, f.error])).toEqual([
+      ['BYBIT', false, 'empty'],
       ['DERIBIT', false, 'unknown'],
       ['GATE', true, null],
       ['HYPERLIQUID', true, null],
-      ['KRAKEN', false, 'empty'],
       ['OKX', false, 'unknown'],
     ]);
     expect(rows).toHaveLength(1);
@@ -71,7 +79,7 @@ describe('GET /api/funding-spreads', () => {
       short: { venue: 'GATE', symbol: 'GATE_FUTURE_DOGE_USDT' },
       long: { venue: 'HYPERLIQUID', symbol: 'HYPERLIQUID_FUTURE_DOGE_USDC' },
       priceMismatch: false,
-      unquotedVenues: ['DERIBIT', 'KRAKEN', 'OKX'],
+      unquotedVenues: ['BYBIT', 'DERIBIT', 'OKX'],
     });
     expect(rows[0].spreadApr).toBeCloseTo(0.0003 * 3 * 365 + 0.00001 * 8760);
     expect(rows[0].paybackDays).toBeGreaterThan(0);
@@ -94,9 +102,7 @@ describe('GET /api/funding-spreads', () => {
       }
     }
     nock(BINANCE_HOST).get('/fapi/v1/fundingInfo').reply(200, []);
-    nock('https://api.gateio.ws')
-      .get('/api/v4/futures/usdt/contracts')
-      .reply(200, [{ name: 'DOGE_USDT', funding_rate: '0.0003', funding_interval: 28_800, mark_price: '0.2' }]);
+    mockGateContracts('0.0003');
 
     app = makeTestApp();
     const res = await app.inject({ method: 'GET', url: '/api/funding-spreads', headers: HOST });

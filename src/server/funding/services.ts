@@ -14,6 +14,7 @@ import { createFundingMarket, readyListings, type FundingContractListing, type F
 import { underlyingOf } from '../../core/funding/spreads';
 import { FUNDING_ASSETS } from '../../core/coins';
 import { parseSymbol } from '../../core/numbers';
+import { isVenueDisabled } from '../../core/venues';
 
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
@@ -23,17 +24,32 @@ export function listingAsset(listing: Pick<FundingContractListing, 'underlying' 
   return listing.symbol ? underlyingOf(parseSymbol(listing.symbol).base).underlying : null;
 }
 
-/** The contracts as the page, the refresher and admission see them: only the listed assets'. */
-export function scopeContracts(contracts: FundingContractsView, assets: readonly string[]): FundingContractsView {
+/** The contracts as the page, the refresher and admission see them: only the listed assets' and enabled venues'. */
+export function scopeContracts(
+  contracts: FundingContractsView,
+  assets: readonly string[],
+  disabledVenues: readonly string[] = [],
+): FundingContractsView {
   if (contracts.state !== 'ready') return contracts;
+  const enabled = (venue: string) => !disabledVenues.length || !isVenueDisabled(venue, disabledVenues);
   const keep = (listing: Pick<FundingContractListing, 'underlying' | 'symbol'>) => assets.includes(listingAsset(listing) ?? '');
-  return { ...contracts, listings: contracts.listings.filter(keep),
-    ...(contracts.rejected ? { rejected: contracts.rejected.filter((r) => keep({ underlying: null, symbol: r.symbol })) } : {}) };
+  return {
+    ...contracts,
+    listings: contracts.listings.filter((l) => enabled(l.venue) && keep(l)),
+    ...(contracts.rejected
+      ? {
+          rejected: contracts.rejected.filter(
+            (r) => enabled(parseSymbol(r.symbol).exchange) && keep({ underlying: null, symbol: r.symbol }),
+          ),
+        }
+      : {}),
+  };
 }
 
 export function createFundingServices(opts: { contracts?: FundingMarketDeps['contracts']; sources?: FundingHistorySource[];
-  persistence?: HistoryPersistence; assets?: readonly string[] } = {}) {
+  persistence?: HistoryPersistence; assets?: readonly string[]; disabledVenues?: readonly string[] } = {}) {
   const assets = opts.assets ?? FUNDING_ASSETS;
+  const disabledVenues = opts.disabledVenues ?? [];
   const history = new FundingHistoryCache();
   const { persistence } = opts;
   // Latest round wins: a save still running when the next round publishes is followed by one more, never a queue.
@@ -66,8 +82,21 @@ export function createFundingServices(opts: { contracts?: FundingMarketDeps['con
       if (refresherStarted && listings().some((l) => !attempted.has(legKey(l)))) triggerRefresh();
     });
   }
+  const rawContracts = opts.contracts;
+  const marketContracts: FundingMarketDeps['contracts'] = rawContracts && disabledVenues.length
+    ? async (round) => {
+        const result = await rawContracts(round);
+        const enabled = (venue: string) => !isVenueDisabled(venue, disabledVenues);
+        if (Array.isArray(result)) return result.filter((l) => enabled(l.venue));
+        return {
+          ...result,
+          listings: result.listings.filter((l) => enabled(l.venue)),
+          rejected: result.rejected.filter((r) => enabled(parseSymbol(r.symbol).exchange)),
+        };
+      }
+    : rawContracts;
   const allMarket = createFundingMarket({
-    contracts: opts.contracts,
+    contracts: marketContracts,
     feeds: FUNDING_FEEDS,
     onRound: () => {
       if (refresherStarted && listings().some((l) => !attempted.has(legKey(l)))) triggerRefresh();
@@ -77,7 +106,7 @@ export function createFundingServices(opts: { contracts?: FundingMarketDeps['con
   let scoped: { from: FundingContractsView; to: FundingContractsView } | null = null;
   const contracts = () => {
     const from = allMarket.contracts();
-    if (scoped?.from !== from) scoped = { from, to: scopeContracts(from, assets) };
+    if (scoped?.from !== from) scoped = { from, to: scopeContracts(from, assets, disabledVenues) };
     return scoped.to;
   };
   const market = { ...allMarket, view: (): FundingMarketView => ({ ...allMarket.view(), contracts: contracts() }) };

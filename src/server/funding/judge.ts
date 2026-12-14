@@ -10,6 +10,7 @@ import { cmp, exact, mul } from '../../core/funding/exact';
 import { underlyingOf } from '../../core/funding/spreads';
 import { estimateFundingScenario, type FundingScenario, type Side } from '../../core/funding/scenario';
 import { parseSymbol } from '../../core/numbers';
+import { isVenueDisabled } from '../../core/venues';
 import type { AdmissionState } from '../../engine/admission';
 import { fx } from '../../engine/fx';
 import type { LegSpec } from '../../engine/types';
@@ -54,6 +55,9 @@ function candidateBlockers(req: PreviewRequest, ev: FundingEvidence, admission: 
   if (!ev.history.admitted) out.push({ code: ev.history.reason, message: HISTORY_REFUSAL[ev.history.reason] ?? 'the selected history window is not admissible now' });
   for (const side of SIDES) {
     const { symbol, venue, contractId } = req[side];
+    if (isVenueDisabled(venue)) {
+      out.push({ code: 'venue-disabled', message: `${venue} is temporarily disabled` });
+    }
     const proven = ev.legs[side];
     if (!proven || proven.venue !== venue || proven.contractId !== contractId) {
       out.push({ code: 'symbol-unmapped', message: `${symbol} is not proven to trade ${venue} ${contractId}` });

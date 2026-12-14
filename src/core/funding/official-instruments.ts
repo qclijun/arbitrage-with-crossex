@@ -1,5 +1,6 @@
 /** Official instrument descriptions; current funding intervals are never historical rules. */
 import { createHash } from 'node:crypto';
+import { FUNDING_ASSETS } from '../coins';
 import type { NativeFundingContract } from './contract-identity';
 import type { PublicRead } from './official-public';
 import type { FundingRound } from './round';
@@ -16,8 +17,52 @@ function listed(value: unknown, evidence: string): NativeFundingContract['listin
 }
 
 export const OFFICIAL_INSTRUMENT_VENUES = ['BINANCE', 'ASTER', 'OKX', 'BYBIT', 'HYPERLIQUID', 'GATE', 'LIGHTER', 'KRAKEN', 'DERIBIT'];
+export const GATE_CONTRACT_URL = (contract: string): string =>
+  `https://api.gateio.ws/api/v4/futures/usdt/contracts/${encodeURIComponent(contract)}`;
+export const DEFAULT_GATE_CONTRACTS: readonly string[] = FUNDING_ASSETS.map((asset) => `${asset}_USDT`);
 const INSTRUMENT_TIMEOUT_MS = 10_000;
-export async function readOfficialInstruments(venue: string, read: PublicRead, round?: FundingRound): Promise<NativeFundingContract[]> {
+export async function readOfficialInstruments(
+  venue: string,
+  read: PublicRead,
+  round?: FundingRound,
+  contracts?: readonly string[],
+): Promise<NativeFundingContract[]> {
+  if (venue === 'GATE') {
+    const wanted = contracts ?? DEFAULT_GATE_CONTRACTS;
+    if (!wanted.length) return [];
+    if (round) round.gateContractList = wanted;
+    const fetch = () => Promise.all(wanted.map(async (contract) => {
+      const row = await read(venue, GATE_CONTRACT_URL(contract), AbortSignal.timeout(INSTRUMENT_TIMEOUT_MS));
+      if (!row || typeof row !== 'object' || Array.isArray(row) || (row as Row).name !== contract) {
+        throw new Error('invalid-instruments');
+      }
+      return row as Row;
+    }));
+    const data = await (round ? round.gateContracts(fetch, (value) => {
+      // Reject incomplete payloads before caching on the round, allowing the feed its independent retry.
+      if (!rows(value).length) throw new Error('empty-instrument-response');
+    }) : fetch());
+    const records = rows(data);
+    if (!records.length) throw new Error('empty-instrument-response');
+    const out: NativeFundingContract[] = [];
+    for (const r of records) {
+      // USDT-settled `direct` contracts are linear; Gate writes create_time in seconds.
+      if (typeof r.name !== 'string' || !r.name.endsWith('_USDT') || r.type !== 'direct') continue;
+      const evidence = `GET ${GATE_CONTRACT_URL(r.name)}#${createHash('sha256').update(JSON.stringify(r)).digest('hex')}`;
+      const created = Number.isSafeInteger(r.create_time) ? (r.create_time as number) * 1000 : null;
+      out.push({
+        venue,
+        contractId: r.name,
+        base: r.name.slice(0, -5),
+        quote: 'USDT',
+        linear: true,
+        live: r.status === 'trading' && r.in_delisting !== true,
+        listing: listed(created, evidence),
+        evidence,
+      });
+    }
+    return out;
+  }
   let url: string;
   switch (venue) {
     case 'BINANCE': url = 'https://fapi.binance.com/fapi/v1/exchangeInfo'; break;
@@ -25,7 +70,6 @@ export async function readOfficialInstruments(venue: string, read: PublicRead, r
     case 'OKX': url = 'https://www.okx.com/api/v5/public/instruments?instType=SWAP'; break;
     case 'BYBIT': url = 'https://api.bybit.com/v5/market/instruments-info?category=linear&limit=1000'; break;
     case 'HYPERLIQUID': url = 'https://api.hyperliquid.xyz/info'; break;
-    case 'GATE': url = 'https://api.gateio.ws/api/v4/futures/usdt/contracts'; break;
     case 'LIGHTER': url = 'https://mainnet.zklighter.elliot.ai/api/v1/orderBooks'; break;
     case 'KRAKEN': url = 'https://futures.kraken.com/derivatives/api/v3/instruments'; break;
     case 'DERIBIT': url = 'https://www.deribit.com/api/v2/public/get_instruments?currency=USDC&kind=future'; break;
@@ -35,17 +79,13 @@ export async function readOfficialInstruments(venue: string, read: PublicRead, r
   const cursors = new Set<string>();
   for (let page = 0; page < 10; page += 1) {
     const body = venue === 'HYPERLIQUID' ? { type: 'meta' } : undefined;
-    const fetch = () => read(venue, url, AbortSignal.timeout(INSTRUMENT_TIMEOUT_MS), body);
-    const data = await (venue === 'GATE' && round ? round.gateContracts(fetch, (value) => {
-      // Reject the same incomplete payloads as the catalog parser, allowing the feed its independent retry.
-      if (!rows(value).length) throw new Error('empty-instrument-response');
-    }) : fetch()) as any;
+    const data = await read(venue, url, AbortSignal.timeout(INSTRUMENT_TIMEOUT_MS), body) as any;
     const evidence = `${body ? 'POST' : 'GET'} ${url}${body ? ` ${JSON.stringify(body)}` : ''}#${createHash('sha256').update(JSON.stringify(data)).digest('hex')}`;
     if ((venue === 'OKX' && data?.code !== '0') || (venue === 'BYBIT' && data?.retCode !== 0)
       || (venue === 'LIGHTER' && data?.code !== 200) || (venue === 'KRAKEN' && data?.result !== 'success')
       || (venue === 'DERIBIT' && data?.error !== undefined)) throw new Error('instrument-api-error');
     const records = rows(venue === 'OKX' ? data.data : venue === 'BYBIT' ? data.result?.list
-      : venue === 'HYPERLIQUID' ? data?.universe : venue === 'GATE' ? data
+      : venue === 'HYPERLIQUID' ? data?.universe
         : venue === 'LIGHTER' ? data?.order_books : venue === 'KRAKEN' ? data?.instruments
           : venue === 'DERIBIT' ? data?.result : data?.symbols);
     if (!records.length && page === 0) throw new Error('empty-instrument-response');
@@ -71,12 +111,6 @@ export async function readOfficialInstruments(venue: string, read: PublicRead, r
         if (typeof r.name !== 'string' || r.name.includes(':') || !Number.isSafeInteger(r.szDecimals)) continue;
         out.push({ venue, contractId: r.name, base: r.name, quote: 'USDC', linear: true,
           live: r.isDelisted !== true, listing: null, evidence });
-      } else if (venue === 'GATE') {
-        // USDT-settled `direct` contracts are linear; Gate writes create_time in seconds.
-        if (typeof r.name !== 'string' || !r.name.endsWith('_USDT') || r.type !== 'direct') continue;
-        const created = Number.isSafeInteger(r.create_time) ? (r.create_time as number) * 1000 : null;
-        out.push({ venue, contractId: r.name, base: r.name.slice(0, -5), quote: 'USDT', linear: true,
-          live: r.status === 'trading' && r.in_delisting !== true, listing: listed(created, evidence), evidence });
       } else if (venue === 'LIGHTER') {
         // Perps settle in USDC; spot books are written BASE/QUOTE.
         if (typeof r.symbol !== 'string' || r.symbol.includes('/') || r.market_type !== 'perp') continue;

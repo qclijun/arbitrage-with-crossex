@@ -6,6 +6,7 @@ import { feeRowsForTier } from '../../core/estimate/crossexFeeTiers';
 import type { VenueFeeRow } from '../../core/estimate/fees';
 import { classifyGateError } from '../../core/errors';
 import { parseSymbol } from '../../core/numbers';
+import { isVenueDisabled } from '../../core/venues';
 import { readCrossEx, type AppDeps } from '../app';
 import { TTL } from '../cache';
 import { withRuleClient } from './opportunities';
@@ -42,6 +43,7 @@ function listings(rules: RuleSymbol[]): CrossexListing[] {
   for (const r of rules) {
     if (r.businessType !== 'FUTURE' || r.state !== 'live' || Number(r.delistTime ?? '0') !== 0) continue;
     const { exchange, base, quote } = parseSymbol(r.symbol);
+    if (isVenueDisabled(exchange)) continue;
     const fundingQuotes = FUNDING_QUOTES[exchange];
     if (fundingQuotes === undefined || fundingQuotes.includes(quote)) out.push({ venue: exchange, base, quote, symbol: r.symbol });
   }

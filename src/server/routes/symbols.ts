@@ -4,6 +4,7 @@ import { CoreError } from '../../core/errors';
 import { BOOK_VENUES } from '../../core/estimate/books';
 import { nativeFundingId, reviewedContractEvidence } from '../../core/funding/contract-evidence';
 import { isQuoteTwin, parseSymbol } from '../../core/numbers';
+import { isVenueDisabled } from '../../core/venues';
 import { readCrossEx, type AppDeps } from '../app';
 import { TTL } from '../cache';
 import { positionLimitFor } from './leverage';
@@ -80,6 +81,7 @@ export async function livePerps(
   const list = value
     .filter((r) => r.businessType === 'FUTURE' && r.state === 'live' && Number(r.delistTime ?? '0') === 0)
     .map(toInfo)
+    .filter((s) => !isVenueDisabled(s.exchange))
     .filter((s) => !isQuoteTwin(s.exchange, s.quote) || keepTwin(s))
     .filter((s) => acceptsBase(s.base));
   return { list, stale };

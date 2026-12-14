@@ -21,6 +21,8 @@ import { gateVenue } from '../engine/venueGate';
 import type { Clock, VenuePort } from '../engine/types';
 import { buildApp } from './app';
 import { createOfficialFundingCatalog } from '../core/funding/official-catalog';
+import { FUNDING_ASSETS } from '../core/coins';
+import { DISABLED_VENUES } from '../core/venues';
 import { parseRuleSymbols } from '../core/funding/contract-identity';
 import { createOfficialHistorySources } from '../core/funding/official-history';
 import {
@@ -359,6 +361,8 @@ const fundingCatalog = createOfficialFundingCatalog({
     }
   },
   read: fundingPublicRead,
+  disabledVenues: DISABLED_VENUES,
+  assets: FUNDING_ASSETS,
 });
 const fundingServices = createFundingServices({
   contracts: fundingCatalog.contracts,
@@ -367,8 +371,9 @@ const fundingServices = createFundingServices({
     context: (venue, contractId) => fundingCatalog.historyContext(venue, contractId),
   }),
   persistence: fundingHistoryStore,
+  disabledVenues: DISABLED_VENUES,
 });
-const bookSampling = openBookSampling(path.join(dataDir, 'book-samples.sqlite'), (m) => console.warn(m));
+const bookSampling = openBookSampling(path.join(dataDir, 'book-samples.sqlite'), (m) => console.warn(m), DISABLED_VENUES);
 
 const appDeps = {
   getClients,

@@ -14,10 +14,10 @@ const gate = (name: string, extra: Record<string, unknown> = {}) => ({ name, typ
 const lighter = (symbol: string, extra: Record<string, unknown> = {}) => ({ symbol, market_id: 1, market_type: 'perp',
   status: 'active', is_frozen: false, created_at: '1737098461107', multiplier: '1.000000000000000000', ...extra });
 
-function mockVenues() {
-  nock('https://api.gateio.ws').get('/api/v4/futures/usdt/contracts').reply(200, [
-    gate('BTC_USDT'), gate('ETH_USDT'), gate('OLD_USDT', { in_delisting: true }), gate('BTC_USD', { type: 'inverse' }),
-  ]);
+function mockVenues(contracts = [gate('BTC_USDT'), gate('ETH_USDT'), gate('OLD_USDT', { in_delisting: true })]) {
+  for (const c of contracts) {
+    nock('https://api.gateio.ws').get(`/api/v4/futures/usdt/contracts/${c.name}`).reply(200, c);
+  }
   nock('https://mainnet.zklighter.elliot.ai').get('/api/v1/orderBooks').reply(200, { code: 200, order_books: [
     lighter('BTC'), lighter('ETH', { market_id: 0 }), lighter('ETH/USDC', { market_type: 'spot' }), lighter('ICE', { is_frozen: true }),
   ] });
@@ -38,7 +38,7 @@ it('corroborates Gate USDT and Lighter perps from their official instrument list
 });
 
 it('proves BTC/ETH identity for both venues with Gate on the mark basis and Lighter on its own index basis', async () => {
-  mockVenues();
+  mockVenues([gate('BTC_USDT'), gate('ETH_USDT')]);
   const catalog = createOfficialFundingCatalog({ rules: async () =>
     ['GATE_FUTURE_BTC_USDT', 'GATE_FUTURE_ETH_USDT', 'LIGHTER_FUTURE_BTC_USDC', 'LIGHTER_FUTURE_ETH_USDC'].map(rule) });
   const { listings } = await catalog.contracts();
@@ -49,6 +49,20 @@ it('proves BTC/ETH identity for both venues with Gate on the mark basis and Ligh
   expect(listings.every((l) => l.underlying!.evidence.includes('https://') && /^https:\/\//.test(l.rateBasis!.evidence))).toBe(true);
 });
 
+it('scopes Gate single-contract reads by assets and rejects inverse contracts without fetching the full catalog', async () => {
+  const btcScope = nock('https://api.gateio.ws').get('/api/v4/futures/usdt/contracts/BTC_USDT').reply(200, gate('BTC_USDT'));
+  const invScope = nock('https://api.gateio.ws').get('/api/v4/futures/usdt/contracts/INV_USDT').reply(200, gate('INV_USDT', { type: 'inverse' }));
+  const catalog = createOfficialFundingCatalog({
+    assets: ['BTC', 'INV'],
+    rules: async () => ['GATE_FUTURE_BTC_USDT', 'GATE_FUTURE_PEPE_USDT', 'GATE_FUTURE_SOL_USDT', 'GATE_FUTURE_INV_USDT'].map(rule),
+  });
+  const result = await catalog.contracts();
+  expect(btcScope.isDone()).toBe(true);
+  expect(invScope.isDone()).toBe(true);
+  expect(result.listings.map((l) => l.contractId)).toEqual(['BTC_USDT']);
+  expect(result.rejected.map((r) => r.symbol)).toContain('GATE_FUTURE_INV_USDT');
+});
+
 it('reports a Lighter API error as a failed native source rather than an unwired one', async () => {
   nock('https://mainnet.zklighter.elliot.ai').get('/api/v1/orderBooks').reply(200, { code: 500, message: 'down' });
   const catalog = createOfficialFundingCatalog({ rules: async () => [rule('LIGHTER_FUTURE_BTC_USDC')] });
@@ -56,7 +70,7 @@ it('reports a Lighter API error as a failed native source rather than an unwired
 });
 
 it.each(['BTC', 'ETH'] as const)('pairs Gate and Lighter %s with every venue, estimating only across price bases', async (coin) => {
-  mockVenues();
+  mockVenues([gate(`${coin}_USDT`)]);
   const catalog = createOfficialFundingCatalog({ rules: async () =>
     [`GATE_FUTURE_${coin}_USDT`, `LIGHTER_FUTURE_${coin}_USDC`].map(rule) });
   const result = enumerateFundingCandidates([...nativeFundingListings(coin), ...(await catalog.contracts()).listings]);

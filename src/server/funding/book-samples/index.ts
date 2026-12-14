@@ -4,6 +4,7 @@
  * through the background public-market-data route, independently of live execution reads. */
 import WebSocket from 'ws';
 import { FUNDING_ASSETS } from '../../../core/coins';
+import { DISABLED_VENUES, isVenueDisabled } from '../../../core/venues';
 import { backgroundBookRequestOptions, fetchVenueBookWithDiagnostics, venueSizeMultiplier, type NormalizedBook } from '../../../core/estimate/books';
 import { FUNDING_QUOTES } from '../../../core/funding/feeds';
 import { gateFeed, hyperliquidFeed } from './feeds';
@@ -37,16 +38,22 @@ export function isSampledBook(venue: string, quote: string): boolean {
 const REST_POLL_VENUES = ['OKX', 'BINANCE', 'BYBIT', 'KRAKEN', 'LIGHTER', 'DERIBIT'] as const;
 
 /** Minute REST polls, one per contract quote, for venues without a websocket snapshot channel. */
-export function restBookPolls(): BookPoll[] {
-  return REST_POLL_VENUES.flatMap((venue) => SAMPLED_BOOK_QUOTES[venue]!.map((quote) => ({
-    venue,
-    quote,
-    read: (base: string) => readBook(venue, base, quote),
-  })));
+export function restBookPolls(disabledVenues: readonly string[] = []): BookPoll[] {
+  return REST_POLL_VENUES
+    .filter((venue) => !disabledVenues.length || !isVenueDisabled(venue, disabledVenues))
+    .flatMap((venue) => SAMPLED_BOOK_QUOTES[venue]!.map((quote) => ({
+      venue,
+      quote,
+      read: (base: string) => readBook(venue, base, quote),
+    })));
 }
 
 /** Null when the file cannot be opened: the server runs on without a median. */
-export function openBookSampling(file: string, log: (message: string) => void): BookSampling | null {
+export function openBookSampling(
+  file: string,
+  log: (message: string) => void,
+  disabledVenues: readonly string[] = DISABLED_VENUES,
+): BookSampling | null {
   let store: BookSampleStore;
   try {
     store = openBookSampleStore(file);
@@ -59,7 +66,7 @@ export function openBookSampling(file: string, log: (message: string) => void): 
     feeds: [hyperliquidFeed(), gateFeed(sizeOf)],
     bases: FUNDING_ASSETS,
     store,
-    polls: restBookPolls(),
+    polls: restBookPolls(disabledVenues),
     connect: (url) => new WebSocket(url, { agent: backgroundBookRequestOptions(url).httpsAgent, handshakeTimeout: 10_000 }),
     log,
   });

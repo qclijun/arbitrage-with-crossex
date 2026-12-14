@@ -12,6 +12,7 @@ import type { Symbol as RuleSymbol } from 'gate-api';
 import type { Clients } from '../core/clients';
 import { CoreError } from '../core/errors';
 import { formatRestPrice, parseSymbol } from '../core/numbers';
+import { isVenueDisabled } from '../core/venues';
 import { preflightMargin, type PreflightDeps } from '../core/preflight';
 import { fx, fxFloorToStep, fxStr } from './fx';
 import type { LegSpec, PairRow, Side } from './types';
@@ -160,6 +161,12 @@ export async function resolveDeal(
   };
   const aRule = ruleFor(symbols[0]);
   const bRule = req.b ? ruleFor(symbols[1]) : null;
+  for (const [leg, rule] of [[req.a, aRule], ...(req.b && bRule ? [[req.b, bRule] as const] : [])] as const) {
+    const venue = rule.exchangeType || parseSymbol(rule.symbol).exchange;
+    if (!leg.reduceOnly && isVenueDisabled(venue)) {
+      throw new CoreError(`${venue} is temporarily disabled for new positions`, 'validation');
+    }
+  }
 
   if (bRule) {
     const isCloseAndReopen = req.a.reduceOnly === true && req.b!.reduceOnly !== true && req.a.side !== req.b!.side;

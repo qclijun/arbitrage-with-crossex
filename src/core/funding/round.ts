@@ -2,6 +2,8 @@
 export interface FundingRound {
   /** Shares one complete Gate contracts response; a failed attempt may be retried independently. */
   gateContracts(read: () => Promise<unknown>, validate?: (data: unknown) => void): Promise<unknown>;
+  /** Gate USDT contracts scoped from CrossEx rules for this round (reused on feed retry). */
+  gateContractList?: readonly string[];
 }
 
 export function createFundingRound(): FundingRound {

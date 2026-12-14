@@ -43,6 +43,7 @@ import type { VenueFeeRow } from '../../core/estimate/fees';
 import { primaryQuote } from '../../core/funding/primary-quote';
 import { classifyGateError, CoreError } from '../../core/errors';
 import { parseSymbol } from '../../core/numbers';
+import { isVenueDisabled } from '../../core/venues';
 import { getPositionLimits } from '../../core/orders';
 import type { PositionLimit } from '../../core/positionLimit';
 import { readCrossEx, type AppDeps } from '../app';
@@ -114,6 +115,7 @@ function resolveHedgeSymbols(rules: RuleSymbol[]): Map<string, string> {
   for (const rule of rules) {
     if (rule.businessType !== 'FUTURE' || rule.state !== 'live') continue;
     const { exchange, base, quote } = parseSymbol(rule.symbol);
+    if (isVenueDisabled(exchange)) continue;
     const quoteRank = QUOTE_PREFERENCE.indexOf(quote);
     const rank = quoteRank === -1 ? QUOTE_PREFERENCE.length : quoteRank;
     const key = `${exchange}:${base}`;
@@ -280,7 +282,7 @@ export function opportunitiesRoutes(deps: AppDeps) {
       }
       const crossexVenues: ReadonlySet<string> = rulesAvailable
         ? new Set([...symbolsByVenueBase.keys()].map((key) => key.split(':')[0]))
-        : BOOK_VENUES;
+        : new Set([...BOOK_VENUES].filter((v) => !isVenueDisabled(v)));
 
       // Fees are the ONE genuinely per-account input (/crossex/fee is auth-only).
       // An explicit tier is a deliberate what-if and always wins; otherwise read

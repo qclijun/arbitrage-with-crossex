@@ -90,8 +90,44 @@ describe('GET /api/symbols', () => {
     const rows: SymbolRow[] = res.json().data;
     const bases = new Set(rows.map((r) => r.base));
     expect(bases.has('ETH')).toBe(true); // 4 venues
-    expect(bases.has('BTC')).toBe(true); // HYPERLIQUID + KRAKEN — cross-quote still one base
+    expect(bases.has('BTC')).toBe(false); // HYPERLIQUID only after KRAKEN is temporarily disabled
     expect(bases.has('SOL')).toBe(false); // GATE only
+  });
+
+  it('?multiOnly=1 keeps cross-quote multi-venue bases on enabled venues', async () => {
+    app = makeTestApp();
+    mockGateGet('/rule/symbols', {
+      body: [
+        {
+          symbol: 'HYPERLIQUID_FUTURE_BTC_USDC',
+          exchange_type: 'HYPERLIQUID',
+          business_type: 'FUTURE',
+          state: 'live',
+          min_size: '0.0001',
+          min_notional: '10',
+          lot_size: '0.0001',
+          tick_size: '0.1',
+          delist_time: '0',
+        },
+        {
+          symbol: 'BINANCE_FUTURE_BTC_USDT',
+          exchange_type: 'BINANCE',
+          business_type: 'FUTURE',
+          state: 'live',
+          min_size: '0.001',
+          min_notional: '10',
+          lot_size: '0.001',
+          tick_size: '0.1',
+          delist_time: '0',
+        },
+      ],
+    });
+
+    const res = await app.inject({ method: 'GET', url: '/api/symbols?multiOnly=1', headers: HOST });
+
+    const rows: SymbolRow[] = res.json().data;
+    const bases = new Set(rows.map((r) => r.base));
+    expect(bases.has('BTC')).toBe(true);
   });
 
   it('GET /api/symbols/:symbol merges the rule with leverageMax from risk limits', async () => {
