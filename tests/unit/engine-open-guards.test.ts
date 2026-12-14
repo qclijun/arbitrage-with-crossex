@@ -33,7 +33,7 @@ async function restingMaker() {
   return { ...w, id };
 }
 
-function unavailable(w: World) {
+function simulateHedgeBook429(w: World) {
   w.venue.books.delete(B_CONTRACT);
   Object.assign(w.venue, { entryQuoteFailure: () => ({
     category: 'http', stage: 'book', httpStatus: 429, errorCode: 'ERR_BAD_REQUEST', elapsedMs: 100,
@@ -41,10 +41,27 @@ function unavailable(w: World) {
 }
 
 describe('resting hedge depth across partial fills', () => {
+  it.each([
+    [2, 1000], // third failure, beyond the price TTL
+    [0, 5000], // first failure, beyond the outage limit
+  ])('cancels after %i prior 429s and a %ims stall on immediate receipt', async (prior, stall) => {
+    const w = await restingMaker();
+    simulateHedgeBook429(w);
+    for (let i = 0; i < prior; i++) {
+      expect(await w.tick(500)).toMatchObject({ reason: HEDGE_BOOK_RETRY_REASON });
+    }
+    vi.spyOn(w.venue, 'takerQuote').mockImplementationOnce(async () => {
+      // Publish in a microtask, then advance time before the poller resumes.
+      setImmediate(() => w.clock.advance(stall));
+      return null;
+    });
+    expect(await w.tick(500)).toMatchObject({ type: 'cancel', reprice: 'entry-floor' });
+  });
+
   it.each([false, true])('preserves the 429 count through a hedge (optimized=%s)', async optimized => {
     const w = await restingMaker();
     w.deps.skipUnrelatedMakerWait = optimized;
-    unavailable(w);
+    simulateHedgeBook429(w);
     expect(await w.tick()).toMatchObject({ reason: HEDGE_BOOK_RETRY_REASON });
     expect(await w.tick(500)).toMatchObject({ reason: HEDGE_BOOK_RETRY_REASON });
     w.venue.fill(w.id, '0.05');
@@ -166,7 +183,7 @@ describe('published resting depth before the next order observation', () => {
 
   it.each([2, 3])('counts published 429 #%i even when a partial fill needs the tick', async n => {
     const w = await restingMaker();
-    unavailable(w);
+    simulateHedgeBook429(w);
     for (let i = 1; i < n; i++) {
       expect(await w.tick(500)).toMatchObject({ reason: HEDGE_BOOK_RETRY_REASON });
     }
@@ -184,9 +201,20 @@ describe('published resting depth before the next order observation', () => {
     if (n === 2) expect(reads.mock.calls[1][2]).toBe('0.102');
   });
 
+  it('keeps the original outage deadline when a fill invalidates a published price', async () => {
+    const w = await restingMaker();
+    const publish = delayedDepth(w);
+    expect(await w.tick()).toMatchObject({ reason: WAITING_HEDGE_BOOK_REASON });
+    const reads = await publish(4200, '2501');
+    w.venue.fill(w.id, '0.05');
+    expect(await w.tick(100)).toMatchObject({ type: 'place', leg: 'B', qty: '0.05' });
+    expect(await w.tick(700)).toMatchObject({ type: 'cancel', reprice: 'entry-floor' });
+    expect(reads).toHaveBeenCalledTimes(1);
+  });
+
   it.each([false, true])('accepts a timely recovery observed after the deadline (partial=%s)', async partial => {
     const w = await restingMaker();
-    unavailable(w);
+    simulateHedgeBook429(w);
     const fail = delayedDepth(w);
     expect(await w.tick()).toMatchObject({ reason: WAITING_HEDGE_BOOK_REASON });
     await fail(2000, null);
@@ -214,6 +242,74 @@ describe('published resting depth before the next order observation', () => {
     const reads = await publish(at, price);
     expect(await w.tick(age)).toMatchObject({ type: 'cancel', reprice: 'entry-floor' });
     expect(reads).toHaveBeenCalledTimes(1);
+  });
+
+  // Move the clock by 1ms between every possible pair of now() calls in turn.
+  // Always include the constant-time case, without assuming a particular call count.
+  async function crossExpiry(setup: () => Promise<ReturnType<typeof world>>) {
+    for (let boundary = 1; ; boundary++) {
+      const w = await setup();
+      let calls = 0;
+      w.deps.clock = { now: () => {
+        const now = w.clock.now();
+        if (++calls === boundary) w.clock.advance(1);
+        return now;
+      } };
+      expect(await w.tick(999), `TTL crossed after clock read ${boundary}`)
+        .toMatchObject({ type: 'cancel', reprice: 'entry-floor' });
+      if (calls < boundary) break;
+    }
+  }
+
+  it('cannot renew a 5s outage by expiring a below-floor quote between clock reads', async () => {
+    await crossExpiry(async () => {
+      const w = await restingMaker();
+      simulateHedgeBook429(w);
+      const fail = delayedDepth(w);
+      await w.tick();
+      await fail(1800, null);
+      expect(await w.tick()).toMatchObject({ reason: HEDGE_BOOK_RETRY_REASON });
+      const recover = delayedDepth(w);
+      expect(await w.tick(500)).toMatchObject({ reason: WAITING_HEDGE_BOOK_REASON });
+      const reads = await recover(1800, '2499'); // +4100ms, either below floor or stale at decision
+      reads.mockReturnValueOnce(new Promise(() => {}));
+      return w;
+    });
+  });
+
+  it.each([false, true])('counts the third 429 across the TTL boundary (partial=%s)', async partial => {
+    await crossExpiry(async () => {
+      const w = await restingMaker();
+      simulateHedgeBook429(w);
+      expect(await w.tick()).toMatchObject({ reason: HEDGE_BOOK_RETRY_REASON });
+      if (partial) {
+        w.venue.fill(w.id, '0.05');
+        expect(await w.tick(100)).toMatchObject({ type: 'place', leg: 'B', qty: '0.05' });
+      }
+      expect(await w.tick(partial ? 400 : 500)).toMatchObject({ reason: HEDGE_BOOK_RETRY_REASON });
+      const fail = delayedDepth(w);
+      expect(await w.tick(500)).toMatchObject({ reason: WAITING_HEDGE_BOOK_REASON });
+      await fail(100, null);
+      w.venue.books.set(B_CONTRACT, { bid: '2501', ask: '2502' });
+      return w;
+    });
+  });
+
+  it.each([499, 500, 999, 1000])('starts the 500ms retry at receipt (age=%ims)', async age => {
+    const w = await restingMaker();
+    simulateHedgeBook429(w);
+    const fail = delayedDepth(w);
+    expect(await w.tick()).toMatchObject({ reason: WAITING_HEDGE_BOOK_REASON });
+    const reads = await fail(100, null);
+    w.venue.books.set(B_CONTRACT, { bid: '2501', ask: '2502' });
+    w.clock.advance(age);
+    if (age < 500) {
+      expect(await w.tick()).toMatchObject({ reason: HEDGE_BOOK_RETRY_REASON });
+      expect(reads).toHaveBeenCalledTimes(1);
+      w.clock.advance(500 - age);
+    }
+    expect(await w.tick()).toMatchObject({ reason: 'maker resting' });
+    expect(reads).toHaveBeenCalledTimes(2);
   });
 });
 

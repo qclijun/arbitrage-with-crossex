@@ -2,15 +2,17 @@
 import { cachedHedgeQuote, forgetHedgeQuote } from './entry-quote-refresh';
 import type { Store } from './db';
 import { convertingClipQty, decideBeforeMakerPrices, type DecideCtx } from './decide';
-import { forgetOpeningQuote, pollOpeningQuote, type HedgeQuote, type OpeningQuote } from './opening-entry-quote';
+import {
+  forgetOpeningQuote, isTransientQuoteFailure, pollOpeningQuote, publishedOpeningQuote,
+  type HedgeQuote, type OpeningQuote,
+} from './opening-entry-quote';
 import {
   checkOpeningHedgeGuard,
   clearOpeningHedgeOutage,
   forgetOpeningHedgeGuard,
   hasOpeningHedgeOutageExpired,
-  reconcileOpeningReceipt,
+  recordHedgeQuoteConsumed,
   recordOpeningHedgeFailure,
-  recordOpeningHedgeSuccess,
 } from './opening-hedge-guard';
 import { openingQuoteQty } from './entry-spread';
 import { fx, fxStr } from './fx';
@@ -71,7 +73,12 @@ export async function readEntryPrices(
     ? { venue: deps.venue, pairId: pair.id, clientId: m.clientId, makerPrice: m.price, qty: entryQuoteQty }
     : null;
   const t = deps.tuning ? { ...TUNING, ...deps.tuning } : TUNING;
-  if (order) reconcileOpeningReceipt(order, read, deps.clock.now(), t);
+  // Account for each published transient failure once, even on a hedge-only tick.
+  const now = deps.clock.now();
+  const published = order && publishedOpeningQuote(deps.venue, pair.id, order.clientId, entryQuoteQty, now);
+  if (order && published?.kind === 'failure') {
+    recordOpeningHedgeFailure(order, published.startedAt, published.receiptAt, published.failure ?? null, t);
+  }
   if (!read) {
     // A hedge tick invalidates the old quantity's quote, not the resting order's outage.
     if (order) discardQuotes(deps.venue, pair.id);
@@ -108,14 +115,17 @@ export async function readEntryPrices(
       : await hedgeQuote();
     return { refA, entryQuoteQty, entryQuoteA, entryQuoteSkipped: false, ...stripTiming(hedge) };
   }
-  const guard = checkOpeningHedgeGuard(order, deps.clock.now(), t);
+  // Use the exact receipt validated above. A second poll could expire or
+  // replace it between deciding that the outage ended and grading the floor.
+  const ready = published?.kind === 'quote' ? published.quote : null;
+  const guard = checkOpeningHedgeGuard(order, ready?.entryQuoteReceiptAt ?? now, t);
   if (guard.kind === 'throttled') {
     return { refA, entryQuoteQty, entryQuoteA, entryQuoteB: null, entryQuoteSkipped: true, entryQuoteDeferred: true };
   }
   if (guard.kind === 'retry-backoff') {
     return {
       refA, entryQuoteQty, entryQuoteA, entryQuoteB: null, entryQuoteBFailure: guard.failure,
-      entryQuoteSkipped: true, entryQuoteDeferred: true,
+      entryQuoteSkipped: published?.kind !== 'failure', entryQuoteDeferred: true,
     };
   }
   const expired = (failure: HedgeQuote['entryQuoteBFailure']) => {
@@ -126,16 +136,19 @@ export async function readEntryPrices(
     };
   };
   if (guard.kind === 'outage-expired') return expired(guard.failure);
-  const hedge = await pollOpeningQuote(
+  const hedge = ready ?? await pollOpeningQuote(
     deps.venue, deps.clock, pair.id, order.clientId, entryQuoteQty, hedgeQuote,
-    { wake: deps.wakeOnEntryQuote, isCurrent },
+    { wake: deps.wakeOnEntryQuote, isCurrent, retainOnExpiry: isTransientQuoteFailure },
   );
-  const receiptAt = hedge.entryQuoteReceiptAt ?? deps.clock.now();
-  const exp = hasOpeningHedgeOutageExpired(deps.venue, pair.id, receiptAt, t);
+  // Only a usable price can end the outage at receipt time. With no price,
+  // the deadline keeps running while the writer is suspended.
+  const deadlineCheckAt = hedge.entryQuoteB !== null ? hedge.entryQuoteReceiptAt : deps.clock.now();
+  const exp = hasOpeningHedgeOutageExpired(deps.venue, pair.id, deadlineCheckAt, t);
   if (exp.expired) return expired(exp.failure);
   if (hedge.entryQuotePending) {
     return { refA, entryQuoteQty, entryQuoteA, entryQuoteSkipped: false, ...stripTiming(hedge) };
   }
+  const receiptAt = hedge.entryQuoteReceiptAt;
   if (hedge.entryQuoteB !== null) {
     clearOpeningHedgeOutage(deps.venue, pair.id);
     const rawConsume = hedge.consumeEntryQuote;
@@ -143,13 +156,13 @@ export async function readEntryPrices(
       refA, entryQuoteQty, entryQuoteA, entryQuoteSkipped: false, ...stripTiming(hedge),
       consumeEntryQuote: () => {
         rawConsume?.();
-        recordOpeningHedgeSuccess(order, receiptAt);
+        recordHedgeQuoteConsumed(order, receiptAt);
       },
     };
   }
   hedge.consumeEntryQuote?.();
   const { grace } = recordOpeningHedgeFailure(
-    order, hedge.entryQuoteStartedAt ?? deps.clock.now(), deps.clock.now(),
+    order, hedge.entryQuoteStartedAt, receiptAt,
     hedge.entryQuoteBFailure ?? null, t,
   );
   return {

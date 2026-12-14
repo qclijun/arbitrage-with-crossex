@@ -1,14 +1,23 @@
 import { MAX_AGE_MS } from './entry-quote-refresh';
 import type { Clock, VenuePort } from './types';
 
-export interface QuotePollControl {
+export interface QuotePollControl<T> {
   wake?: (pairId: string) => void;
   isCurrent: () => boolean;
+  /** Non-price observations that remain relevant after the price TTL. */
+  retainOnExpiry?: (value: T) => boolean;
 }
 
-export type PolledQuote<T> =
-  | { pending: true; startedAt: number }
-  | { pending: false; value: T; startedAt: number; receiptAt: number; checkedAt: number; consume: () => void };
+export interface QuoteReceipt<T> {
+  pending: false;
+  value: T;
+  startedAt: number;
+  receiptAt: number;
+  checkedAt: number;
+  consume: () => void;
+}
+
+export type PolledQuote<T> = { pending: true; startedAt: number } | QuoteReceipt<T>;
 
 type PollResult<T> = { value: T } | { error: unknown };
 type PollReceipt<T> = PollResult<T> & { at: number };
@@ -35,16 +44,23 @@ export function createOpeningQuotePoll<T>(priorAgeMs: (value: T) => number = () 
     reads.get(venue)?.delete(pairId);
   };
 
-  // Inspect a completed read before a quantity change or expiry replaces it.
-  // Only poll supplies a quote for pricing, after enforcing its key and TTL.
+  const completed = (
+    pairs: Map<string, InflightRead<T>>, pairId: string, read: InflightRead<T>,
+    receipt: { value: T; at: number }, checkedAt: number,
+  ): QuoteReceipt<T> => ({
+    pending: false, value: receipt.value, startedAt: read.startedAt, receiptAt: receipt.at, checkedAt,
+    consume: () => {
+      if (pairs.get(pairId) === read) pairs.delete(pairId);
+    },
+  });
+
+  // One snapshot for the writer to check the key and TTL and use that same receipt.
   const published = (venue: VenuePort, pairId: string, now: number) => {
-    const read = reads.get(venue)?.get(pairId);
+    const pairs = reads.get(venue);
+    const read = pairs?.get(pairId);
     const receipt = read?.receipt;
-    if (!read || !receipt || !('value' in receipt)) return null;
-    return {
-      key: read.key, startedAt: read.startedAt, receiptAt: receipt.at,
-      value: receipt.value, fresh: !expired(receipt, now),
-    };
+    if (!pairs || !read || !receipt || !('value' in receipt)) return null;
+    return { key: read.key, fresh: !expired(receipt, now), ...completed(pairs, pairId, read, receipt, now) };
   };
 
   const poll = async (
@@ -53,12 +69,14 @@ export function createOpeningQuotePoll<T>(priorAgeMs: (value: T) => number = () 
     pairId: string,
     key: string,
     fetch: () => Promise<T>,
-    control?: QuotePollControl,
+    control?: QuotePollControl<T>,
   ): Promise<PolledQuote<T>> => {
+    const discard = (receipt: PollReceipt<T>, now: number) =>
+      expired(receipt, now) && !('value' in receipt && control?.retainOnExpiry?.(receipt.value));
     let pairs = reads.get(venue);
     if (!pairs) reads.set(venue, pairs = new Map());
     let read = pairs.get(pairId);
-    if (!read || read.key !== key || (read.receipt && expired(read.receipt, clock.now()))) {
+    if (!read || read.key !== key || (read.receipt && discard(read.receipt, clock.now()))) {
       const started: InflightRead<T> = { key, startedAt: clock.now(), waiting: false };
       pairs.set(pairId, started);
       read = started;
@@ -90,7 +108,7 @@ export function createOpeningQuotePoll<T>(priorAgeMs: (value: T) => number = () 
       return { pending: true, startedAt: read.startedAt };
     }
     const now = clock.now();
-    if (expired(receipt, now)) {
+    if (discard(receipt, now)) {
       if (pairs.get(pairId) === read) pairs.delete(pairId);
       control?.wake?.(pairId);
       return { pending: true, startedAt: now };
@@ -99,17 +117,7 @@ export function createOpeningQuotePoll<T>(priorAgeMs: (value: T) => number = () 
       if (pairs.get(pairId) === read) pairs.delete(pairId);
       throw receipt.error;
     }
-    const currentRead = read;
-    return {
-      pending: false,
-      value: receipt.value,
-      startedAt: currentRead.startedAt,
-      receiptAt: receipt.at,
-      checkedAt: now,
-      consume: () => {
-        if (pairs.get(pairId) === currentRead) pairs.delete(pairId);
-      },
-    };
+    return completed(pairs, pairId, read, receipt, now);
   };
 
   return { forget, poll, published };

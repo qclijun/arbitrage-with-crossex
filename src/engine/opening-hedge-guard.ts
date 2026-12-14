@@ -1,4 +1,3 @@
-import { forgetOpeningQuote, publishedOpeningQuote } from './opening-entry-quote';
 import type { EntryQuoteFailure, Tuning, VenuePort } from './types';
 
 interface RestingOrder {
@@ -62,26 +61,6 @@ function getSyncedState({ venue, pairId, clientId, makerPrice, qty }: RestingOrd
   return state;
 }
 
-/** Reconcile the health signal on the writer tick, even when a hedge takes
- * priority and the price for the previous quantity has to be discarded. */
-export function reconcileOpeningReceipt(order: RestingOrder, read: boolean, now: number, tuning: Tuning): void {
-  const { venue, pairId, clientId, qty } = order;
-  const receipt = publishedOpeningQuote(venue, pairId, clientId, qty, now);
-  if (!receipt) return;
-  if (receipt.healthy) {
-    if (receipt.fresh && !hasOpeningHedgeOutageExpired(venue, pairId, receipt.receiptAt, tuning).expired) {
-      clearOpeningHedgeOutage(venue, pairId);
-    }
-    return;
-  }
-  // A matching, unexpired failure will be consumed by the normal poll below.
-  if (read && receipt.sameQty && receipt.fresh) return;
-  if (isTransientHedgeBookFailure(receipt.failure)) {
-    recordOpeningHedgeFailure(order, receipt.startedAt, receipt.receiptAt, receipt.failure, tuning);
-    forgetOpeningQuote(venue, pairId);
-  }
-}
-
 export function checkOpeningHedgeGuard(
   order: RestingOrder, now: number,
   tuning: Pick<Tuning, 'RESTING_HEDGE_BOOK_CHECK_MS' | 'HEDGE_BOOK_OUTAGE_CANCEL_MS' | 'HEDGE_BOOK_FAIL_CANCEL_COUNT'>,
@@ -130,13 +109,13 @@ export function clearOpeningHedgeOutage(venue: VenuePort, pairId: string): void 
   state.lastFailure = null;
 }
 
-export function recordOpeningHedgeSuccess(order: RestingOrder, receiptAt: number): void {
+export function recordHedgeQuoteConsumed(order: RestingOrder, receiptAt: number): void {
   getSyncedState(order).healthyCheckedAt = receiptAt;
 }
 
 export function recordOpeningHedgeFailure(
   order: RestingOrder,
-  startedAt: number, now: number, failure: EntryQuoteFailure | null,
+  startedAt: number, receiptAt: number, failure: EntryQuoteFailure | null,
   tuning: Pick<Tuning, 'HEDGE_BOOK_FAIL_CANCEL_COUNT' | 'HEDGE_BOOK_OUTAGE_CANCEL_MS' | 'HEDGE_BOOK_RETRY_BACKOFF_MS'>,
 ): { grace: boolean } {
   const state = getSyncedState(order);
@@ -145,11 +124,11 @@ export function recordOpeningHedgeFailure(
   if (state.outageStartedAt === null) state.outageStartedAt = startedAt;
   state.lastFailure = failure;
   const withinCount = state.failCount < tuning.HEDGE_BOOK_FAIL_CANCEL_COUNT;
-  const withinWindow = now - state.outageStartedAt < tuning.HEDGE_BOOK_OUTAGE_CANCEL_MS;
+  const withinWindow = receiptAt - state.outageStartedAt < tuning.HEDGE_BOOK_OUTAGE_CANCEL_MS;
   if (!isTransientHedgeBookFailure(failure) || !withinCount || !withinWindow) {
     return { grace: false };
   }
-  state.retryNotBefore = now + tuning.HEDGE_BOOK_RETRY_BACKOFF_MS;
+  state.retryNotBefore = receiptAt + tuning.HEDGE_BOOK_RETRY_BACKOFF_MS;
   return { grace: true };
 }
 
