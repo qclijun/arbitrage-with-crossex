@@ -1,5 +1,6 @@
 """Offline conditional PnL and equal-notional rotation examples."""
 
+from decimal import Decimal as D
 import sys
 import unittest
 from pathlib import Path
@@ -14,7 +15,7 @@ def pair(coin='BTC', cost=10):
         'coin': coin, 'id': coin, 'bucket': 'recommended',
         'shortVenue': 'A', 'longVenue': 'B', 'shortQuote': 'USDC', 'longQuote': 'USDC',
         'shortMaxLeverage': 50, 'longMaxLeverage': 20, 'stability': {'totalDays30': 30},
-        'apr30d': 7.3, 'apr7d': 10, 'aprNow': 5,
+        'apr30d': D('7.3'), 'apr7d': 10, 'aprNow': 5,
         'role': {'feesVerified': True, 'shortEntryFeeBp': 2, 'longEntryFeeBp': 3,
                  'entryFeeBp': 5, 'shortTakerFeeBp': 4, 'longTakerFeeBp': 4},
         'book': {'bookStatus': 'ok', 'liveEntrySpreadBp': 0, 'liveCloseBothTakerBp': -2,
@@ -40,15 +41,15 @@ class EconomicsTest(unittest.TestCase):
         e = r['economics']
         self.assertEqual(e['minimumImUsd'], 140)
         self.assertEqual(e['bufferAfterEntryUsd'], 138)
-        self.assertEqual([p['netUsd'] for p in e['periods'].values()], [0.8, 3.6, 10])
-        self.assertAlmostEqual(e['periods']['30']['returnOnImPct'], 1000 / 140, places=4)
+        self.assertEqual([p['netUsd'] for p in e['periods'].values()], [D('0.8'), D('3.6'), 10])
+        self.assertAlmostEqual(e['periods']['30']['returnOnImPct'], D(1000) / 140, places=4)
         self.assertEqual(e['netPaybackDays'], 5)
-        self.assertEqual(e['stressNetUsd']['halfCarry'], 0.8)
-        self.assertEqual(e['stressNetUsd']['reverse3d'], 1.2)
-        self.assertEqual(e['stressNetUsd']['exitWorse5bp'], 2.6)
+        self.assertEqual(e['stressNetUsd']['halfCarry'], D('0.8'))
+        self.assertEqual(e['stressNetUsd']['reverse3d'], D('1.2'))
+        self.assertEqual(e['stressNetUsd']['exitWorse5bp'], D('2.6'))
         self.assertEqual(e['stressNetUsd']['takerExit'], 3)
-        self.assertEqual(e['borrow']['down10']['debtDeltaUsd'], 100.6)
-        self.assertEqual(e['borrow']['up10']['debtDeltaUsd'], 100.4)
+        self.assertEqual(e['borrow']['down10']['debtDeltaUsd'], D('100.6'))
+        self.assertEqual(e['borrow']['up10']['debtDeltaUsd'], D('100.4'))
 
     def test_existing_debt_and_shared_bucket(self):
         r = pair()
@@ -57,8 +58,8 @@ class EconomicsTest(unittest.TestCase):
         b.update(equity=-40, borrow=40)
         enrich_report(d, [r], 30)
         e = r['economics']
-        self.assertEqual(e['borrow']['flat']['annualInterestDeltaUsd'], 0.06)
-        self.assertEqual(e['borrow']['up10']['debtDeltaUsd'], 60.4)
+        self.assertEqual(e['borrow']['flat']['annualInterestDeltaUsd'], D('0.06'))
+        self.assertEqual(e['borrow']['up10']['debtDeltaUsd'], D('60.4'))
         self.assertLess(e['periods']['30']['netUsd'], 10)
         b.update(venue='CROSSEX', coin='USDT')
         r.update(shortQuote='USDT', longQuote='USDT')
@@ -84,6 +85,7 @@ class EconomicsTest(unittest.TestCase):
     def test_partial_rotation_compares_both_exits_and_skips_self(self):
         old, new = pair('ETH'), pair()
         old.update(apr30d=0, shortMaxLeverage=20)
+        new['book']['liveEntrySpreadBp'] = 1  # fees 10 minus entry 1 minus exit (-1)
         d = setup_report(old, new)
         source = dict(old, notionalUsd=3500, reducibleUsd=1000)
         d['rotationSources'].append(source)
@@ -91,8 +93,8 @@ class EconomicsTest(unittest.TestCase):
         result, = source['comparisons']
         self.assertEqual(result['notionalUsd'], 1000)
         self.assertEqual(result['minimumImDeltaUsd'], -30)
-        self.assertEqual(result['periods']['30'], {'holdUsd': -0.6, 'switchUsd': 4, 'deltaUsd': 4.6})
-        self.assertLess(result['periods']['7']['deltaUsd'], 0.01)
+        self.assertEqual(result['periods']['30'], {'holdUsd': D('-0.6'), 'switchUsd': 4, 'deltaUsd': D('4.6')})
+        self.assertLess(result['periods']['7']['deltaUsd'], D('0.01'))
         old['book']['liveCloseBothTakerBp'] = None
         enrich_report(d, [old, new], 30)
         self.assertEqual(source['comparisons'][0]['periods'], {})
@@ -113,8 +115,11 @@ class EconomicsTest(unittest.TestCase):
         r['role']['feesVerified'] = False
         enrich_report(d, [r], 30)
         self.assertFalse(r['economics']['beforeInterestUsd'])
-        ac = summarize_account_context({'buckets': [{'venue': 'A', 'coin': 'USD', 'borrow': 0,
-                                                    'equity': 0}]}, None, None)
+        ac = summarize_account_context({
+            'account': {'marginBalance': '100', 'initialMargin': '10', 'availableMargin': '90',
+                        'maintenanceMargin': '5', 'assets': []},
+            'buckets': [{'venue': 'A', 'coin': 'USD', 'borrow': 0, 'equity': 0}],
+        }, None, None)
         self.assertFalse(ac['interestRatesAvailable'])
 
     def test_venue_stress_signs_and_partial_coverage(self):
@@ -133,7 +138,7 @@ class EconomicsTest(unittest.TestCase):
         result = venue_stress([r, dict(pair('OTHER'), notionalUsd=100)], {pair_key(r): r},
                               {'BTC': stats}, cutoff + 4 * hour)
         self.assertEqual(result['covered'], 1)
-        self.assertEqual(result['dailyDeltaUsd'], {'A': -0.48, 'B': 0.96})
+        self.assertEqual(result['dailyDeltaUsd'], {'A': D('-0.48'), 'B': D('0.96')})
 
     def test_local_book_gap_vs_global_failure(self):
         a, b = pair(), pair('ETH')

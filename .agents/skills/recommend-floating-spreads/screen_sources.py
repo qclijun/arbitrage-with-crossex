@@ -1,6 +1,7 @@
 """Fee, latency, role assignment, and account context helpers for spread screening."""
 
 from collections import defaultdict
+from decimal import Decimal
 import json
 from pathlib import Path
 import statistics
@@ -15,6 +16,7 @@ for _p in (
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
+from screen_cash import WARN, dec  # noqa: E402
 from funding_sources import local_contract_id  # noqa: E402
 from market_sources import _pct  # noqa: E402
 from open_sources import summarize_portfolio_concentration  # noqa: E402
@@ -35,14 +37,14 @@ def build_fee_lookup(fees_data):
             continue
         if row.get('futureMakerFee') is not None and row.get('futureTakerFee') is not None:
             by_venue[ex] = (
-                float(row['futureMakerFee']) * 1e4, float(row['futureTakerFee']) * 1e4,
+                float(dec(row['futureMakerFee']) * 10000), float(dec(row['futureTakerFee']) * 10000),
             )
         for sp in row.get('specialFeeList') or []:
             sym = str(sp.get('symbol') or '').upper()
             if sym and sp.get('makerFeeRate') is not None and sp.get('takerFeeRate') is not None:
                 by_symbol[sym] = (
-                    float(sp.get('makerFeeRate') or 0.0) * 1e4,
-                    float(sp.get('takerFeeRate') or 0.0) * 1e4,
+                    float(dec(sp['makerFeeRate']) * 10000),
+                    float(dec(sp['takerFeeRate']) * 10000),
                 )
     return {'bySymbol': by_symbol, 'byVenue': by_venue}
 
@@ -145,13 +147,20 @@ def _extract_held_pairs(slices_data, positions_data):
     """Aggregate open funding-two-leg slice holdings by 5-tuple (coin, shortVenue, shortQuote, longVenue, longQuote)."""
     slices = (slices_data or {}).get('slices') if isinstance(slices_data, dict) else (slices_data or [])
     price_by_sym = {}
+    for p in (positions_data or {}).get('positions') or []:
+        mark = dec(p.get('markPrice') or 0)
+        if mark > 0:
+            price_by_sym[p['symbol']] = mark
     for entry in (positions_data or {}).get('exposure') or []:
         for leg in entry.get('legs') or []:
-            qty, val = float(leg.get('qty') or 0.0), float(leg.get('value') or 0.0)
+            qty, val = dec(leg.get('qty') or 0), dec(leg.get('value') or 0)
             if qty > 0 and val > 0:
-                price_by_sym[leg['symbol']] = val / qty
+                price_by_sym.setdefault(leg['symbol'], val / qty)
 
-    grouped = defaultdict(lambda: {'qty': 0.0, 'notionalUsd': 0.0, 'sliceCount': 0, 'candidateId': None})
+    grouped = defaultdict(lambda: {
+        'qty': Decimal(0), 'notionalUsd': Decimal(0), 'freeQty': Decimal(0),
+        'sliceCount': 0, 'candidateId': None,
+    })
     for s in slices or []:
         if s.get('kind') != 'funding-two-leg':
             continue
@@ -160,19 +169,20 @@ def _extract_held_pairs(slices_data, positions_data):
         long_l = next((l for l in legs if l.get('side') == 'long'), None)
         if not short_l or not long_l:
             continue
-        qty = min(float(short_l.get('qty') or 0.0), float(long_l.get('qty') or 0.0))
-        if qty <= 0.0:
+        qty = min(dec(short_l.get('qty') or 0), dec(long_l.get('qty') or 0))
+        if qty <= 0:
             continue
         sc, lc = str(short_l.get('contract') or ''), str(long_l.get('contract') or '')
         sp, lp = sc.split('_'), lc.split('_')
         if len(sp) < 4 or len(lp) < 4:
             continue
         coin, sv, sq, lv, lq = sp[2].upper(), sp[0].upper(), sp[3].upper(), lp[0].upper(), lp[3].upper()
-        px = price_by_sym.get(sc) or price_by_sym.get(lc) or 0.0
-        key = (coin, sv, sq, lv, lq)
+        px = price_by_sym.get(sc) or price_by_sym.get(lc) or 0
+        key = (coin, sv, sq, lv, lq, sc, lc)
         reducible = s.get('reducible') or {}
-        free = [float((reducible.get(side) or {}).get('reducible') or 0) for side in ('short', 'long')]
-        grouped[key]['freeUsd'] = grouped[key].get('freeUsd', 0) + max(0, min(qty, *free)) * px
+        free = [dec((reducible.get(side) or {}).get('reducible') or 0) for side in ('short', 'long')]
+        grouped[key]['freeQty'] += max(0, min(qty, *free))
+        grouped[key]['price'] = px
         grouped[key]['qty'] += qty
         grouped[key]['notionalUsd'] += qty * px
         grouped[key]['sliceCount'] += 1
@@ -188,8 +198,10 @@ def _extract_held_pairs(slices_data, positions_data):
     return [
         {
             'coin': k[0], 'shortVenue': k[1], 'shortQuote': k[2], 'longVenue': k[3], 'longQuote': k[4],
-            'candidateId': v['candidateId'], 'reducibleUsd': round(v['freeUsd'], 2),
-            'qty': round(v['qty'], 6), 'notionalUsd': round(v['notionalUsd'], 2), 'sliceCount': v['sliceCount'],
+            'candidateId': v['candidateId'], 'reducibleUsd': v['freeQty'] * v['price'],
+            'reducibleQty': v['freeQty'], 'referencePrice': v['price'],
+            'shortSymbol': k[5], 'longSymbol': k[6],
+            'qty': v['qty'], 'notionalUsd': v['notionalUsd'], 'sliceCount': v['sliceCount'],
         }
         for k, v in sorted(grouped.items(), key=lambda item: -item[1]['notionalUsd'])
     ]
@@ -203,63 +215,63 @@ def summarize_account_context(interest_data, positions_data, risk_summary, slice
     buckets_ok = isinstance(raw_buckets, list) and not rates_err
 
     buckets, high_borrow_thin = [], []
-    usdt_liab = usdt_daily = 0.0
+    usdt_liab = usdt_daily = Decimal(0)
     crossex_usdt_rate = None
     borrowed_usdt_rates = []
 
     if buckets_ok:
         for b in raw_buckets:
             venue, coin = str(b.get('venue') or '').upper(), str(b.get('coin') or '').upper()
-            eq, borrow = float(b.get('equity') or 0.0), float(b.get('borrow') or 0.0)
-            rate_apr = float(b.get('ratePerYear') or 0.0) * 100.0
-            daily_int = float(b.get('interestPerDayUsd') or 0.0)
+            eq, borrow = dec(b.get('equity') or 0), dec(b.get('borrow') or 0)
+            rate_apr = dec(b.get('ratePerYear') or 0) * 100
+            daily_int = dec(b.get('interestPerDayUsd') or 0)
             if any(b.get(k) is None for k in ('equity', 'borrow', 'ratePerYear')):
                 buckets_ok = False
                 interest_err = f'incomplete bucket {venue}/{coin}'
                 break
             item = {
-                'venue': venue, 'coin': coin, 'equity': round(eq, 2), 'borrow': round(borrow, 2),
-                'rateAprPct': round(rate_apr, 2), 'interestPerDayUsd': round(daily_int, 4),
+                'venue': venue, 'coin': coin, 'equity': eq, 'borrow': borrow,
+                'rateAprPct': rate_apr, 'interestPerDayUsd': daily_int,
             }
             buckets.append(item)
             if coin == 'USDT':
                 usdt_liab += borrow
                 usdt_daily += daily_int
                 if venue == 'CROSSEX':
-                    crossex_usdt_rate = round(rate_apr, 2)
-                elif borrow > 0.0:
-                    borrowed_usdt_rates.append(round(rate_apr, 2))
-            if rate_apr >= 10.0 and eq < 500.0:
+                    crossex_usdt_rate = rate_apr
+                elif borrow > 0:
+                    borrowed_usdt_rates.append(rate_apr)
+            if rate_apr >= 10 and eq < 500:
                 high_borrow_thin.append(item)
         usdt_rate = crossex_usdt_rate if crossex_usdt_rate is not None else (max(borrowed_usdt_rates) if borrowed_usdt_rates else None)
     else:
         usdt_rate = None
         interest_err = rates_err or ('account/interest unreadable' if interest_data is None else 'buckets null')
 
-    mb = float(acct['marginBalance']) if acct.get('marginBalance') is not None else (risk_summary or {}).get('equityUsd')
-    im = float(acct['initialMargin']) if acct.get('initialMargin') is not None else None
-    avail = float(acct['availableMargin']) if acct.get('availableMargin') is not None else None
-    mm = float(acct['maintenanceMargin']) if acct.get('maintenanceMargin') is not None else None
+    mb = dec(acct['marginBalance']) if acct.get('marginBalance') is not None else (risk_summary or {}).get('equityUsd')
+    im = dec(acct['initialMargin']) if acct.get('initialMargin') is not None else None
+    avail = dec(acct['availableMargin']) if acct.get('availableMargin') is not None else None
+    mm = dec(acct['maintenanceMargin']) if acct.get('maintenanceMargin') is not None else None
     im_cov = float(acct['initialMarginRate']) if acct.get('initialMarginRate') else (risk_summary or {}).get('imCoverage')
     mm_ratio = float(acct['maintenanceMarginRate']) if acct.get('maintenanceMarginRate') else (risk_summary or {}).get('mmHealthRatio')
-    buf_115 = (mb - 1.15 * im) if (mb is not None and im is not None) else (risk_summary or {}).get('bufferToWarn115Usd')
+    buf_115 = (dec(mb) - WARN * im) if (mb is not None and im is not None) else (risk_summary or {}).get('bufferToWarn115Usd')
 
     conc = summarize_portfolio_concentration(positions_data) if positions_data else {
         'totalSingleSideNotional': 0.0, 'totalIM': 0.0, 'totalMM': 0.0, 'byCoin': [], 'byVenue': [],
     }
     return {
-        'marginBalance': round(mb, 2) if mb is not None else None,
-        'initialMargin': round(im, 2) if im is not None else None,
-        'availableMargin': round(avail, 2) if avail is not None else None,
-        'maintenanceMargin': round(mm, 2) if mm is not None else None,
+        'marginBalance': mb,
+        'initialMargin': im,
+        'availableMargin': avail,
+        'maintenanceMargin': mm,
         'imCoverage': round(im_cov, 3) if im_cov is not None else None,
         'mmHealthRatio': round(mm_ratio, 3) if mm_ratio is not None else None,
-        'bufferToWarn115Usd': round(buf_115, 2) if buf_115 is not None else None,
+        'bufferToWarn115Usd': buf_115,
         'interestRatesAvailable': buckets_ok,
         'interestRatesError': None if buckets_ok else interest_err,
         'interestBuckets': buckets,
         'usdtLiabilityUsd': round(usdt_liab, 2) if buckets_ok else None,
-        'usdtBorrowAprPct': usdt_rate,
+        'usdtBorrowAprPct': float(usdt_rate) if usdt_rate is not None else None,
         'usdtDailyInterestUsd': round(usdt_daily, 4) if buckets_ok else None,
         'highBorrowThinBuckets': high_borrow_thin,
         'concentration': conc,

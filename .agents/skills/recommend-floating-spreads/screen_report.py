@@ -1,6 +1,6 @@
 """Text rendering for read-only spread reports."""
 
-from screen_economics import HORIZONS
+from screen_cash import HORIZONS, SHOCKS, dec
 
 
 def _fmt_pct(v, w=6):
@@ -32,7 +32,8 @@ def _fmt_row_table(rows, limit, include_disq=False):
         rt_s = f'{mk_s}/{tt_s}'
         sp_s = f"{_fmt_bp(bk.get('liveEntrySpreadBp'))}/{_fmt_bp(bk.get('entrySpread24hMedBp'))}"
         dep = f"{bk['minTop5DepthUsd24h']/1000:5.1f}k" if bk.get('minTop5DepthUsd24h') is not None else '   N/A'
-        pb = f"{c['paybackMakerExit30d'] or '-'}/{c['paybackMakerExit7d'] or '-'}"
+        pb = '/'.join(f'{v:.1f}' if v is not None else '-'
+                      for v in (c['paybackMakerExit30d'], c['paybackMakerExit7d']))
         lev = str(r.get('pairMaxLeverage') or '-')
         tags = (r['disqualifiers'] if include_disq else []) + r['warnings'] + r['advantages']
         lines.append(
@@ -47,7 +48,7 @@ def format_report(data):
     """Render concise human-readable screening summary."""
     bm, ac = data['boardMeta'], data['account']
     lines = [
-        f"as-of {data['asOfTaipei']} ({data['asOfUtc']}) | ref=${data['notionalUsd']:.0f} | "
+        f"as-of {data['asOfTaipei']} ({data['asOfUtc']}) | ref=${dec(data['notionalUsd']):.2f} | "
         f"evaluated={bm['evaluatedCount']}/{bm['ranked30d']} | admission={'OPEN' if bm['admissionOpen'] else 'OFF'}",
     ]
     rk = ac.get('risk') or {}
@@ -58,7 +59,7 @@ def format_report(data):
     )
     if ac.get('interestRatesAvailable') is False:
         lines.append(f"Borrow: UNKNOWN ({ac.get('interestRatesError')})")
-    elif (ac.get('usdtLiabilityUsd') or 0.0) > 0 or ac['highBorrowThinBuckets']:
+    elif dec(ac.get('usdtLiabilityUsd') or 0) > 0 or ac['highBorrowThinBuckets']:
         hb = ', '.join(f"{b['venue']}/{b['coin']} eq=${b['equity']}@{b['rateAprPct']}%" for b in ac['highBorrowThinBuckets'])
         lines.append(
             f"Borrow: USDT liab=${ac['usdtLiabilityUsd']}@{ac['usdtBorrowAprPct']}% (${ac['usdtDailyInterestUsd']}/d)"
@@ -75,13 +76,13 @@ def format_report(data):
 
     stress = data.get('venueStress')
     if stress and stress['total']:
-        vals = ', '.join(f'{v}={delta:+.3f}' for v, delta in stress['dailyDeltaUsd'].items())
+        vals = ', '.join(f'{v}={dec(delta):+.3f}' for v, delta in stress['dailyDeltaUsd'].items())
         lines.append(f"Venue funding zero (7d gross $/day change, covered {stress['covered']}/{stress['total']}): "
                      f"{vals or 'UNKNOWN'}")
 
     if data['rotationSources']:
         rot = '; '.join(
-            f"{r['coin']} {r['shortVenue']}/{r['longVenue']}(${r['notionalUsd']:.0f}: now={r['aprNow']}%, 30d={r['apr30d']}%)"
+            f"{r['coin']} {r['shortVenue']}/{r['longVenue']}(${dec(r['notionalUsd']):.2f}: now={_fmt_pct(r['aprNow'])}, 30d={_fmt_pct(r['apr30d'])})"
             for r in data['rotationSources']
         )
         lines.append(f"RotationSources (review): {rot}")
@@ -106,16 +107,18 @@ def _pair(r):
 
 
 def _value(v):
-    return 'UNKNOWN' if v is None else f'{v:.3f}'
+    return 'UNKNOWN' if v is None else f'{dec(v):.3f}'
 
 
 def _economics(data):
     h = str(data['horizonDays'])
+    horizons = '/'.join(map(str, HORIZONS))
+    shocks = '/'.join(label for _, label, _ in SHOCKS)
     targets = {r['id']: r for r in data['recommended']}
     lines = [
         f"\n--- {h}d efficiency scenario | flat prices, fees funded by bucket, max leverage IM ---",
-        "Rank | short -> long | max lev S/L | min IM / buffer $ | net $ 7/14/30d | IM return % | "
-        "debt change $ flat/-10%/+10% | net PB days | half carry / worse exit 5bp $",
+        f"Rank | short -> long | max lev S/L | min IM / buffer $ | net $ {horizons}d | IM return % | "
+        f"debt change $ {shocks} | net PB days | half carry / worse exit 5bp $",
     ]
     ordered = sorted(targets.values(), key=lambda x: x['economics']['efficiencyRank'] or float('inf'))
     if not data['accountComparison']:
@@ -123,7 +126,7 @@ def _economics(data):
     for r in ordered[:data['top']]:
         e = r['economics']
         net = '/'.join(_value(e['periods'].get(str(k), {}).get('netUsd')) for k in HORIZONS)
-        debt = '/'.join(_value((v or {}).get('debtDeltaUsd')) for v in e['borrow'].values())
+        debt = '/'.join(_value((e['borrow'].get(k) or {}).get('debtDeltaUsd')) for k, _, _ in SHOCKS)
         roi = _value(e['periods'].get(h, {}).get('returnOnImPct'))
         stress = e['stressNetUsd']
         before = _value(e['beforeInterestUsd'].get(h))
@@ -134,19 +137,33 @@ def _economics(data):
             f"| pre-interest ${before} | {','.join(e['missing'] + r['warnings'])}"
         )
     if data['rotationSources'] and targets:
-        lines.append(f'--- {h}d switch vs hold, best modeled delta per source (independent, full replacement) ---')
+        lines.append(f'--- {h}d rotation estimates | independent scenarios, execution unverified ---')
     for old in data['rotationSources']:
-        if not old['comparisons']:
-            continue
-        best = old['comparisons'][0]
-        if not best['periods'] or not data['accountComparison']:
-            lines.append(f"{_pair(old)} | UNKNOWN ({best.get('missing', 'account')})")
-            continue
-        p = best['periods'][h]
-        new = targets[best['targetId']]
-        lines.append(
-            f"{_pair(old)} => {_pair(new)} | ${best['notionalUsd']} | hold ${p['holdUsd']} "
-            f"switch ${p['switchUsd']} delta ${p['deltaUsd']} | min IM delta ${_value(best['minimumImDeltaUsd'])} "
-            f"| {','.join(new['warnings'])}"
-        )
+        seen = set()
+        for x in old['comparisons']:
+            category = x['category']
+            if category in seen:
+                continue
+            seen.add(category)
+            new = targets[x['targetId']]
+            path = f"keep {x['retainedSide']} {x['retainedSymbol']}" if x.get('retainedSymbol') else 'replace both'
+            prefix = f"{category} | {_pair(old)} => {_pair(new)}"
+            if not x['periods']:
+                lines.append(f"{prefix} | {x['missing']}")
+                continue
+            period = x['periods'][h]
+            pb = _value(x['paybackDays']) if x['paybackDays'] is not None else x['paybackStatus']
+            lines.append(
+                f"{prefix} | {path} ${_value(x['notionalUsd'])} qty={x['sourceQty']} | hold ${_value(period['holdUsd'])} "
+                f"switch ${_value(period['switchUsd'])} delta ${_value(period['deltaUsd'])} "
+                f"| cost ${_value(x['incrementalCostUsd'])} gain/day ${_value(x['dailyDeltaUsd'])} PB(d) {pb} "
+                f"| IM before/peak/after {_triple(x, 'imBeforeUsd', 'peakImUsd', 'imAfterUsd')} "
+                f"| coverage {_triple(x, 'coverageBefore', 'peakCoverage', 'coverageAfter')} "
+                f"| buffer {_triple(x, 'bufferBeforeUsd', 'peakBufferUsd', 'bufferAfterUsd')} "
+                f"| {','.join(new['warnings'])}"
+            )
     return lines
+
+
+def _triple(x, *keys):
+    return '/'.join(_value(x.get(k)) for k in keys)

@@ -5,7 +5,6 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 import json
-import math
 from pathlib import Path
 import subprocess
 import sys
@@ -22,7 +21,8 @@ for _p in (str(SKILL_DIR), str(SKILLS_ROOT / 'review-two-leg-carry'), str(SKILLS
 from funding_sources import FUNDING_DB, Gap, ROOT, api  # noqa: E402
 from market_sources import PRIMARY_QUOTE  # noqa: E402
 from screen_report import format_report  # noqa: E402
-from screen_economics import HORIZONS, enrich_report, venue_stress  # noqa: E402
+from screen_cash import HORIZONS, dec, wire  # noqa: E402
+from screen_economics import enrich_report, venue_stress  # noqa: E402
 from screen_sources import (  # noqa: E402
     analyze_book_liquidity,
     analyze_funding_stability,
@@ -61,7 +61,7 @@ def _quote_of(leg):
 def _win_apr(win):
     if not win or win.get('netAnnualized') is None:
         return None
-    return round(float(win['netAnnualized']) * 100.0, 2)
+    return float(dec(win['netAnnualized']) * 100)
 
 
 def _row_to_base(row):
@@ -174,7 +174,8 @@ def collect_screen(
     funding_db=FUNDING_DB, book_db=BOOK_DB, horizon=30,
 ):
     """Collect read-only market, account, book, and risk data and classify spreads."""
-    if not math.isfinite(notional) or notional <= 0 or horizon not in HORIZONS:
+    notional = dec(notional)
+    if not notional.is_finite() or notional <= 0 or horizon not in HORIZONS:
         raise ValueError('Expected positive finite notional and horizon of 7, 14 or 30 days')
     api_fn = api_fn or api
     risk_fn = risk_fn or _default_risk_reader
@@ -202,6 +203,8 @@ def collect_screen(
             try:
                 return api_fn(path)
             except (Gap, OSError, ValueError) as exc:
+                if isinstance(exc, urllib.error.HTTPError):
+                    exc.close()
                 if (attempt == 0 and path.startswith('/api/books/')
                         and isinstance(exc, urllib.error.HTTPError) and exc.code == 502):
                     time.sleep(0.25)
@@ -306,7 +309,7 @@ def collect_screen(
          b['longVenue'], b['longQuote'], b['longSymbol'], b['role']['makerSide'])
         for b in bases.values()
     ]
-    book_map = analyze_book_liquidity(book_db, book_specs, eval_ms, live_books, notional_usd=notional)
+    book_map = analyze_book_liquidity(book_db, book_specs, eval_ms, live_books, notional_usd=float(notional))
     if book_specs and all(v.get('bookStatus') == 'missing' and 'not found' in v.get('reason', '') for v in book_map.values()):
         gaps.append('book-samples.sqlite not found')
     elif book_specs:
@@ -322,7 +325,7 @@ def collect_screen(
         b['stability'] = stab_map.get(b['id'])
         b['book'] = book_map.get(b['id'])
 
-    classified = score_and_classify(cand_bases, acct_ctx, notional_usd=notional)
+    classified = score_and_classify(cand_bases, acct_ctx, notional_usd=float(notional))
 
     dt_utc = datetime.fromtimestamp(eval_ms / 1000.0, tz=timezone.utc)
     dt_tpe = dt_utc.astimezone(TAIPEI_TZ)
@@ -349,14 +352,14 @@ def collect_screen(
         'avoidTraps': classified['avoid_traps'],
         'gaps': gaps,
     }
-    enrich_report(report, bases.values(), horizon)
-    return report
+    enrich_report(report, bases.values(), horizon, positions_data, live_books, symbol_rules)
+    return wire(report)
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description='Read-only screener for Funding Spreads opportunities.')
     ap.add_argument('--coin', action='append', help='Filter by underlying coin (repeatable)')
-    ap.add_argument('--notional', type=float, default=2000.0, help='Reference USD size per leg (default 2000)')
+    ap.add_argument('--notional', type=dec, default=2000, help='Reference USD size per leg (default 2000)')
     ap.add_argument('--top', type=int, default=10, help='Max recommended rows to print (default 10)')
     ap.add_argument('--horizon', type=int, choices=HORIZONS, default=30, help='Days for efficiency and rotation ranking')
     ap.add_argument('--json', action='store_true', help='Emit JSON report')

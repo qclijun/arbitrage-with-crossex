@@ -273,8 +273,8 @@ def analyze_book_liquidity(db_path, pair_specs, now_ms, live_books, notional_usd
         depths = [d for d in (sc['medTop5DepthUsd24h'], lc['medTop5DepthUsd24h']) if d is not None]
         out[pid] = {
             'bookStatus': 'ok' if m24 >= 10 else 'insufficient',
-            'liveCloseBothTakerBp': round(live_close, 2) if live_close is not None else None,
-            'liveEntrySpreadBp': round(live_entry, 2) if live_entry is not None else None,
+            'liveCloseBothTakerBp': live_close,
+            'liveEntrySpreadBp': live_entry,
             'entrySpread24hMedBp': med24,
             'entrySpread24hP10Bp': p10_24,
             'entrySpread24hP90Bp': p90_24,
@@ -284,8 +284,8 @@ def analyze_book_liquidity(db_path, pair_specs, now_ms, live_books, notional_usd
             'midBasis7dMedBp': round(statistics.median(basis7), 2) if basis7 else None,
             'basisEdgeVs24hBp': round(live_entry - med24, 2) if (live_entry is not None and med24 is not None) else None,
             'hedgeWalkSlipBp': walk_slip,
-            'closeBothTaker7dMedBp': round(statistics.median(close_tt7), 2) if close_tt7 else None,
-            'closeMakerExit7dMedBp': round(statistics.median(close_mk7), 2) if close_mk7 else None,
+            'closeBothTaker7dMedBp': statistics.median(close_tt7) if close_tt7 else None,
+            'closeMakerExit7dMedBp': statistics.median(close_mk7) if close_mk7 else None,
             'shortBidAskBp': sc['liveBidAskBp'],
             'longBidAskBp': lc['liveBidAskBp'],
             'shortMedTop5DepthUsd24h': sc['medTop5DepthUsd24h'],

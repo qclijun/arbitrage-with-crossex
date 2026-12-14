@@ -1,6 +1,7 @@
 """Payback scoring and deterministic bucketing for floating spread candidates."""
 
 from collections import defaultdict
+from decimal import Decimal
 
 
 def pair_key(obj):
@@ -11,7 +12,7 @@ def pair_key(obj):
 def _payback(cost_bp, apr_pct):
     if cost_bp is None or apr_pct is None or apr_pct <= 0.0:
         return None
-    return round(cost_bp / (apr_pct * 100.0 / 365.0), 1)
+    return cost_bp / (apr_pct * 100.0 / 365.0)
 
 
 def score_and_classify(candidates, account_ctx, notional_usd=2000.0):
@@ -24,9 +25,9 @@ def score_and_classify(candidates, account_ctx, notional_usd=2000.0):
     usdt_liab = (account_ctx or {}).get('usdtLiabilityUsd')
     rates_missing = (account_ctx or {}).get('interestRatesAvailable') is False
 
-    held_by_pair = defaultdict(float)
+    held_by_pair = defaultdict(Decimal)
     for h in (account_ctx or {}).get('heldPairs') or []:
-        held_by_pair[pair_key(h)] += h['notionalUsd']
+        held_by_pair[pair_key(h)] += Decimal(str(h['notionalUsd']))
 
     scored = []
     for cand in candidates:
@@ -39,17 +40,17 @@ def score_and_classify(candidates, account_ctx, notional_usd=2000.0):
 
         s_ba, l_ba = book.get('shortBidAskBp'), book.get('longBidAskBp')
         est_cross = (0.5 * (s_ba + l_ba) + 2.0 * (book.get('hedgeWalkSlipBp') or 0.0)) if (s_ba is not None and l_ba is not None) else None
-        rt_neutral_mk = round(role['rtMakerExitFeeBp'] + est_cross, 2) if est_cross is not None else None
+        rt_neutral_mk = role['rtMakerExitFeeBp'] + est_cross if est_cross is not None else None
 
         entry_ref = book.get('liveEntrySpreadBp')
         if entry_ref is None:
             entry_ref = book.get('entrySpread24hMedBp')
         close_mk, close_tt = book.get('closeMakerExit7dMedBp'), book.get('closeBothTaker7dMedBp')
-        rt_basis_mk = round(role['rtMakerExitFeeBp'] - entry_ref - close_mk, 2) if (entry_ref is not None and close_mk is not None) else None
-        rt_basis_tt = round(role['rtBothTakerFeeBp'] - entry_ref - close_tt, 2) if (entry_ref is not None and close_tt is not None) else None
+        rt_basis_mk = role['rtMakerExitFeeBp'] - entry_ref - close_mk if (entry_ref is not None and close_mk is not None) else None
+        rt_basis_tt = role['rtBothTakerFeeBp'] - entry_ref - close_tt if (entry_ref is not None and close_tt is not None) else None
 
         cost_mk = rt_basis_mk if rt_basis_mk is not None else rt_neutral_mk
-        cost_tt = rt_basis_tt if rt_basis_tt is not None else (round(role['rtBothTakerFeeBp'] + est_cross, 2) if est_cross is not None else None)
+        cost_tt = rt_basis_tt if rt_basis_tt is not None else (role['rtBothTakerFeeBp'] + est_cross if est_cross is not None else None)
         cons_apr = min(apr30, apr7) if (apr30 is not None and apr7 is not None) else (apr30 if apr30 is not None else apr7)
         pb_cons = _payback(cost_mk, cons_apr)
 
@@ -132,7 +133,7 @@ def score_and_classify(candidates, account_ctx, notional_usd=2000.0):
                 'paybackBothTaker7d': _payback(cost_tt, apr7),
                 'paybackConservativeDays': pb_cons,
             },
-            'heldNotionalUsd': round(held_usd, 2),
+            'heldNotionalUsd': held_usd,
             'disqualifiers': disq,
             'warnings': warns,
             'advantages': advs,
