@@ -1,10 +1,10 @@
 ---
 name: recommend-floating-spreads
-description: 只读筛选终端 Funding Spreads 页面的双腿浮动利差（funding-two-leg）机会：用于新开仓选对、比较扣息收益与保证金效率、模拟等额换仓；查已持仓利差改用 review-floating-spreads，开仓复盘改用 review-open。
+description: 只读筛选终端 Funding Spreads 页面的双腿浮动利差（funding-two-leg）机会：用于新开仓选对、比较扣息收益与保证金效率、模拟换仓和回放本地筛选快照；查已持仓利差改用 review-floating-spreads，开仓复盘改用 review-open。
 ---
 # 推荐浮动利差套利机会
 
-全程只读，使用现有账号与本地数据库，仅执行查询、分析与分层推荐。
+账户、终端和数据库始终只读。只有显式指定 `--snapshot-out` 时才新建本地模型输入文件。
 
 ## 跑
 
@@ -18,6 +18,20 @@ python3 .agents/skills/recommend-floating-spreads/screen.py --horizon 14 --json 
 
 一次运行选一条命令。退出码 `0` 表示查询无 GAPS，`2` 表示有缺口但仍有可用数据，`1` 表示终端不可达或核心榜单读取失败。单项另查 `economics.missing` 和 `comparisons[].missing`。输出头部 `admission=OFF` 属终端默认关闭人工开仓的状态提示（非数据缺口），仅在下单前需先开启。
 
+## 单次取数与离线复算
+
+同一轮分析只取一次实时数据。需要复算、验证模型或比较持有期时，用下列首条筛选命令替代前面的实时命令。终端只返回摘要，需要具体指标时从同一份快照回放，JSON 保存到私有目录，按字段提取所需行。
+
+```bash
+d=$(mktemp -d)
+python3 .agents/skills/recommend-floating-spreads/screen.py --snapshot-out "$d/inputs.json" --summary ; echo EXIT=$?
+python3 .agents/skills/recommend-floating-spreads/screen.py --snapshot-in "$d/inputs.json" --horizon 14 --json >"$d/report.json" ; echo EXIT=$?
+```
+
+- 快照冻结候选、已汇总的历史和盘口、持仓与借款输入、费率、Risk 和取数时间。保留原币种、单腿批量及风险设置，可改持有期和展示条数。回放重新计算分层、换仓及回本，不访问 API 或数据库。明确标注历史快照时间，不能把快照中的 admission、余额及报价当作当前值。
+- 快照不保存原始账户、订单和身份标识，仍含敏感财务数据。仅本机使用，禁止提交或外发。文件以 0600 新建，不覆盖。校验失败直接报告，不能退回实时查询。回放时远端报错文本和风险标签已脱敏。
+- `--summary` 至多列三组效率和三组换仓，仅供定位。正式推荐用完整结果核实每个缺口，勿将整份 JSON 贴入上下文。
+
 ## 步骤
 
 **1. 取数。** 运行 `screen.py`；默认参考单批规模为 `$2,000`（按每腿名义金额传 `--notional`，按币种筛传 `--coin`）。默认按 30 天比较，短持传 `--horizon 7` 或 `--horizon 14`。优先用 `--json` 一次获取同一快照的所有窗口和换仓明细。若用户追问现有持仓精确分段（Boros 锁定 vs 浮动）或真实历史损益，再调用 `review-floating-spreads` 技能。本机请求若被沙箱拒绝，在允许本机访问的环境重跑同一命令。
@@ -29,14 +43,14 @@ python3 .agents/skills/recommend-floating-spreads/screen.py --horizon 14 --json 
 - **`feeds` 异常/`stale` 或 `history` 为 `restored`/`cutoffBehind`**：点名交易所或窗口；说明榜单不可排或数据时效，将缺失项保留为 `UNKNOWN`。
 - **`account/interest rates` 异常（`interestRatesAvailable=False`）**：点名借款利率与负债未核实，保持 `UNKNOWN`，仅在核实利率与净值后再评估扩仓高息或负债币种。
 - **`funding-history.sqlite` / `book-samples.sqlite` 缺失或局部未覆盖（含 `book-unverified`）**：对应稳定性、深度、成本或回本天数保留 `UNKNOWN`，仅以已有字段做对比。
-- **`risk_report` 失败或含 `UNKNOWN`（如 Gate 403 / 白名单阻断）**：标明组合 IM 缓冲未核实，仅输出纯标的利差对比。
+- **`risk_report` 失败或含 `UNKNOWN`（如 Gate 403 / 白名单阻断）**：标明组合 IM 缓冲未核实，可报告纯标的和条件收益，禁止账户推荐。
 - **退出码 `1`**：直接报告终端不可达与报错并交由用户处理，等待终端恢复后再做推荐。
 
 完成判据：每一条 `GAPS` 都在结论中点名并保留 `UNKNOWN`，全部数字均有实时输出或本地库依据。
 
-**3. 比较同一批量的收益。** 先查 `accountComparison`。为假时仅报告标的和缺口。为真时对照原 `recommended` 回本顺序和 `economics.efficiencyRank`，核对下列情景。
+**3. 比较同一批量的收益。** 先查 `accountComparison`。为假时可展示证据充分的标的经济性和回本情景，账户安全性标 UNKNOWN，不作可执行推荐。为真时对照原 `recommended` 回本顺序和 `economics.efficiencyRank`，核对下列情景。
 
-- 按所选持有期的 `periods[天数].returnOnImPct` 降序。入榜须通过原推荐筛选、当前利差及稳定性有数据、净收益为正、开仓后 IM 缓冲为正。排名为空时说明阻塞项。杠杆、实时盘口、费率或借款缺失的组合不能据此扩仓。单个 books/symbols 缺口只影响相关组合。高息、同币、同所、已有仓位的风险标签仍需人工评估。
+- 按所选持有期的 `periods[天数].returnOnImPct` 降序。入榜须通过原推荐筛选、当前利差及稳定性有数据、净收益为正、可用保证金足够支付最低 IM 与入场费用、开仓后 IM 缓冲为正。排名为空时说明阻塞项。杠杆、实时盘口、费率或借款缺失的组合不能据此扩仓。单个 books/symbols 缺口只影响相关组合。高息、同币、同所、已有仓位的风险标签仍需人工评估。
 - 对每个首选列 7/14/30 天 `netUsd`、所选期资金费/往返/新增利息、扣息回本、两腿杠杆、理论最低 IM、期内 IM 净回报和开仓后缓冲。比较 `stressNetUsd`，点明收益转负的情景。仅有 `beforeInterestUsd` 时标“未扣息”，扣息后为 UNKNOWN。
 - 按 `rotationSources[].comparisons` 的 `targetId` 找到目标。先报 `IMPROVING`（增收且缓冲改善），再报 `PASS`。分别列明保留合约、换出和换入腿、匹配数量、持有与换仓收益差、扣息后日增收和**换仓回本天数**。独立比较各来源，不累加重叠方案。
 - 单列 `RISK_REDUCTION_ONLY`（已触线但终态缓冲改善），披露峰值风险与收益代价。`BLOCKED`、`UNKNOWN`、`HOLD` 分别表示触线、证据不足、经济性不足，均排除于常规推荐。没有合格项时明确建议不换。只读模拟的 `executionVerified=false`，需核对实际预览、临时单腿敞口和终端是否支持保留共同腿。
@@ -58,9 +72,9 @@ python3 .agents/skills/recommend-floating-spreads/screen.py --horizon 14 --json 
 - `screen_economics.py` 用 min(30d, 7d) APR、单腿名义 N、365 天单利和 Maker 平仓成本。开仓取实时一档，未来平仓取 7d 中位。最低 IM = N/空腿最高杠杆 + N/多腿最高杠杆。缓冲扣 1.15 × 新 IM 和入场手续费。收益率为所选期净收益除以最低 IM，实际保证金、维持保证金与强平距离另核。
 - `borrow` 按各腿场所和币种汇总开仓手续费与浮盈亏，USDT 优先同名桶，缺失才用 CrossEx USDT。估算净值负缺口变化，减债最多到现有负债。基准价格不变，涨跌 10% 仅冲击这笔新增头寸，假定差额全期按当前利率计息。IM 不直接视为借款。忽略账户其他仓位联动、资金费再融资、转账与实际扣款时点。
 - 压力情景各自独立，包括利差减半、等幅反转三天、平仓恶化 5bp、借款利率翻倍、涨跌引起的利息变化及双 Taker 退出。`venueStress` 以最近的 UTC 00、08 或 16 时为共同截止，按两腿前 7 个完整日的日均结算率和当前名义测算单所资金费归零的毛收入变化，报告覆盖组数，仅限已匹配的 funding-two-leg 切片。
-- **有共同腿只算保留方案**。按同合约同方向识别。保留空腿时卖旧多、买新多，保留多腿时买回旧空、卖新空。单批与切片双腿可减量取小，按变动腿共同步长向下取整。只算这两笔 Taker 的实时一档价差、费用和增量借款，缺数标 UNKNOWN，禁止退回整组换仓。无共同腿时才按旧仓双 Taker 平仓、新仓 Maker 加对冲腿开仓计费。两条路径均对照继续持有，未来退出沿用参考批量的 7d Maker 平仓中位，未计额外走簿、排队与执行损失。
+- **有共同腿只算保留方案**。按同合约同方向识别。保留空腿时卖旧多、买新多，保留多腿时买回旧空、卖新空。单批与切片双腿可减量取小，先受各变动腿最大单笔限制，再按共同步长向下取整，校验最小数量和名义金额。只算这两笔 Taker 的实时一档价差、费用和增量借款，缺数标 UNKNOWN，禁止退回整组换仓。无共同腿时才按旧仓双 Taker 平仓、新仓 Maker 加对冲腿开仓计费。分别核对四笔订单的数量规则，新旧标的各自按整手后的名义计算，披露未转入余量。两条路径均对照继续持有，未来退出沿用参考批量的 7d Maker 平仓中位，未计额外走簿、排队与执行损失。
 - `screen_rotation.py` 的 `incrementalCostUsd` 包含当下换腿成本和未来退出成本差。除以扣息后 `dailyDeltaUsd` 得 `paybackDays`。日增收非正时记 `NO_CARRY_GAIN`，不报回本天数。日增收为正且成本非正记立即回本。区分这一回本期和新开仓回本期。
-- 按 `screen_margin.py` 列换前、峰值、换后的 IM、覆盖率、预警缓冲及释放和新增 IM。旧腿按实际持仓 IM 比例释放，新腿参考同向持仓实际占用率和有效杠杆，缺证据只报理论值。峰值按新增 IM 先占用、旧 IM 尚未释放估算，预留交易成本。保留腿不释放也不重复占用。JSON 金额和数量用十进制字符串，比较前转为十进制数值。
+- 按 `screen_margin.py` 列换前、峰值、换后的 IM、覆盖率、预警缓冲及释放和新增 IM。旧腿按实际持仓 IM 比例释放，新腿参考同向持仓实际占用率和有效杠杆，缺证据只报理论值。峰值按新增 IM 先占用、旧 IM 尚未释放估算。单独核对 `availableAfterReserveUsd`（可用额减新增 IM 和预留成本），为负阻断，缺值报 UNKNOWN。无论是否入选都保留已知的释放额、新增额及覆盖率。保留腿不释放也不重复占用。JSON 金额和数量用十进制字符串，比较前转为十进制数值。
 
 ## 口径与陷阱
 

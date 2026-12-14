@@ -17,6 +17,7 @@ for _p in (
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
+from screen_cash import dec  # noqa: E402
 from funding_sources import DAY_MS  # noqa: E402
 from market_sources import (  # noqa: E402
     PRIMARY_QUOTE,
@@ -255,13 +256,13 @@ def analyze_book_liquidity(db_path, pair_specs, now_ms, live_books, notional_usd
         live_s, live_l = (live_books or {}).get(s_sym), (live_books or {}).get(l_sym)
         live_entry = live_close = None
         if live_s and live_l and live_s.get('bestAsk') and live_l.get('bestAsk') and live_s.get('bestBid') and live_l.get('bestBid'):
-            live_close = (float(live_l['bestBid']) / float(live_s['bestAsk']) - 1) * 1e4
+            live_close = (dec(live_l['bestBid']) / dec(live_s['bestAsk']) - 1) * 10000
             if maker_side == 'short':
-                sp, lp = float(live_s['bestAsk']), float(live_l['bestAsk'])
-                live_entry = (sp - lp) / lp * 1e4
+                sp, lp = dec(live_s['bestAsk']), dec(live_l['bestAsk'])
+                live_entry = (sp - lp) / lp * 10000
             else:
-                sp, lp = float(live_s['bestBid']), float(live_l['bestBid'])
-                live_entry = (sp - lp) / sp * 1e4
+                sp, lp = dec(live_s['bestBid']), dec(live_l['bestBid'])
+                live_entry = (sp - lp) / sp * 10000
 
         s24_sorted = sorted(open24)
         can_walk_ratio = (len(open24) / m24) if m24 else 0.0
@@ -282,7 +283,7 @@ def analyze_book_liquidity(db_path, pair_specs, now_ms, live_books, notional_usd
             'canWalkRatio24h': round(can_walk_ratio, 3),
             'entrySpread7dMedBp': med7,
             'midBasis7dMedBp': round(statistics.median(basis7), 2) if basis7 else None,
-            'basisEdgeVs24hBp': round(live_entry - med24, 2) if (live_entry is not None and med24 is not None) else None,
+            'basisEdgeVs24hBp': round(live_entry - dec(med24), 2) if (live_entry is not None and med24 is not None) else None,
             'hedgeWalkSlipBp': walk_slip,
             'closeBothTaker7dMedBp': statistics.median(close_tt7) if close_tt7 else None,
             'closeMakerExit7dMedBp': statistics.median(close_mk7) if close_mk7 else None,

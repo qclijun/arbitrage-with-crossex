@@ -20,9 +20,12 @@ def _estimates(row, account, size, days):
     apr = _apr(row)
     role, costs = row['role'], row['costs']
     buffer = account.get('bufferToWarn115Usd')
-    after = None
+    after = cash_left = None
     if im and buffer is not None and role['feesVerified']:
-        after = dec(buffer) - WARN * im - size * dec(role['entryFeeBp']) / 10000
+        fee = size * dec(role['entryFeeBp']) / 10000
+        after = dec(buffer) - WARN * im - fee
+        if account.get('availableMargin') is not None:
+            cash_left = dec(account['availableMargin']) - im - max(0, fee)
     book = row.get('book') or {}
     missing = []
     if not im:
@@ -43,7 +46,7 @@ def _estimates(row, account, size, days):
     rt = costs['rtBasisAwareMakerExitBp']
     result = {
         'aprPct': apr, 'minimumImUsd': im,
-        'bufferAfterEntryUsd': after,
+        'bufferAfterEntryUsd': after, 'availableAfterEntryUsd': cash_left,
         'borrow': scenarios, 'missing': missing, 'periods': {}, 'stressNetUsd': {},
         'netPaybackDays': None, 'efficiencyRank': None, 'beforeInterestUsd': {},
     }
@@ -97,6 +100,7 @@ def enrich_report(report, rows, days, positions_data=None, books=None, rules=Non
         period = e['periods'].get(h)
         if (report['accountComparison'] and row['bucket'] == 'recommended' and period
                 and period['returnOnImPct'] is not None and period['netUsd'] > 0
+                and e['availableAfterEntryUsd'] is not None and e['availableAfterEntryUsd'] >= 0
                 and (e['bufferAfterEntryUsd'] or 0) > 0
                 and row.get('aprNow') is not None and (row.get('stability') or {}).get('totalDays30')):
             eligible.append(row)

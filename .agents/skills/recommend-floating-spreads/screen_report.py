@@ -4,11 +4,11 @@ from screen_cash import HORIZONS, SHOCKS, dec
 
 
 def _fmt_pct(v, w=6):
-    return f'{v:+{w}.2f}%' if v is not None else f"{'N/A':>{w + 1}}"
+    return f'{dec(v):+{w}.2f}%' if v is not None else f"{'N/A':>{w + 1}}"
 
 
 def _fmt_bp(v, w=5):
-    return f'{v:+{w}.1f}' if v is not None else f"{'N/A':>{w}}"
+    return f'{dec(v):+{w}.1f}' if v is not None else f"{'N/A':>{w}}"
 
 
 def _fmt_row_table(rows, limit, include_disq=False):
@@ -27,12 +27,12 @@ def _fmt_row_table(rows, limit, include_disq=False):
         min_d = f"{st['minDaily30']:+5.1f}%" if st.get('minDaily30') is not None else '  N/A'
         role, c, bk = r['role'], r['costs'], r.get('book') or {}
         mkr = f"{role['makerSide'][0].upper()}:{role['makerVenue'][:4]}({int(role['hedgeLatencyMs']) if role['hedgeLatencyMs'] is not None else '-'})"
-        mk_s = f"{c['effectiveMakerExitBp']:.1f}" if c.get('effectiveMakerExitBp') is not None else 'N/A'
-        tt_s = f"{c['effectiveBothTakerBp']:.1f}" if c.get('effectiveBothTakerBp') is not None else 'N/A'
+        mk_s = f"{dec(c['effectiveMakerExitBp']):.1f}" if c.get('effectiveMakerExitBp') is not None else 'N/A'
+        tt_s = f"{dec(c['effectiveBothTakerBp']):.1f}" if c.get('effectiveBothTakerBp') is not None else 'N/A'
         rt_s = f'{mk_s}/{tt_s}'
         sp_s = f"{_fmt_bp(bk.get('liveEntrySpreadBp'))}/{_fmt_bp(bk.get('entrySpread24hMedBp'))}"
-        dep = f"{bk['minTop5DepthUsd24h']/1000:5.1f}k" if bk.get('minTop5DepthUsd24h') is not None else '   N/A'
-        pb = '/'.join(f'{v:.1f}' if v is not None else '-'
+        dep = f"{dec(bk['minTop5DepthUsd24h'])/1000:5.1f}k" if bk.get('minTop5DepthUsd24h') is not None else '   N/A'
+        pb = '/'.join(f'{dec(v):.1f}' if v is not None else '-'
                       for v in (c['paybackMakerExit30d'], c['paybackMakerExit7d']))
         lev = str(r.get('pairMaxLeverage') or '-')
         tags = (r['disqualifiers'] if include_disq else []) + r['warnings'] + r['advantages']
@@ -51,6 +51,8 @@ def format_report(data):
         f"as-of {data['asOfTaipei']} ({data['asOfUtc']}) | ref=${dec(data['notionalUsd']):.2f} | "
         f"evaluated={bm['evaluatedCount']}/{bm['ranked30d']} | admission={'OPEN' if bm['admissionOpen'] else 'OFF'}",
     ]
+    if data.get('offlineReplay'):
+        lines.insert(0, 'OFFLINE REPLAY | historical data only, including admission and risk')
     rk = ac.get('risk') or {}
     rk_s = f"risk={rk['status']}({rk.get('counts')})" if rk else 'risk=SKIPPED'
     lines.append(
@@ -68,7 +70,7 @@ def format_report(data):
     conc = ac['concentration']
     c_top = ', '.join(f"{c['coin']}:{c['notionalPct']:.0f}%(IM{c['imPct']:.0f}%)" for c in conc['byCoin'][:4])
     v_top = ', '.join(f"{v['venue']}:S{v['shortPct']:.0f}%/IM{v['imPct']:.0f}%" for v in conc['byVenue'][:4])
-    lines.append(f"Concentration (1-side=${conc['totalSingleSideNotional']:.0f}): coins=[{c_top}] | venues=[{v_top}]")
+    lines.append(f"Concentration (1-side=${dec(conc['totalSingleSideNotional']):.0f}): coins=[{c_top}] | venues=[{v_top}]")
 
     if data['executionTimes']:
         lat = ', '.join(f"{ex}:{d['medianMs']:.0f}ms(n={d['samples']})" for ex, d in data['executionTimes'].items())
@@ -154,9 +156,11 @@ def _economics(data):
             period = x['periods'][h]
             pb = _value(x['paybackDays']) if x['paybackDays'] is not None else x['paybackStatus']
             lines.append(
-                f"{prefix} | {path} ${_value(x['notionalUsd'])} qty={x['sourceQty']} | hold ${_value(period['holdUsd'])} "
+                f"{prefix} | {path} ${_value(x['notionalUsd'])} qty={x['sourceQty']} targetQty={x['targetQty']} targetUSD={_value(x['targetNotionalUsd'])} | hold ${_value(period['holdUsd'])} "
                 f"switch ${_value(period['switchUsd'])} delta ${_value(period['deltaUsd'])} "
                 f"| cost ${_value(x['incrementalCostUsd'])} gain/day ${_value(x['dailyDeltaUsd'])} PB(d) {pb} "
+                f"| released/new {_value(x.get('releasedImUsd'))}/{_value(x.get('requiredImUsd'))} "
+                f"| available after reserve {_value(x.get('availableAfterReserveUsd'))} "
                 f"| IM before/peak/after {_triple(x, 'imBeforeUsd', 'peakImUsd', 'imAfterUsd')} "
                 f"| coverage {_triple(x, 'coverageBefore', 'peakCoverage', 'coverageAfter')} "
                 f"| buffer {_triple(x, 'bufferBeforeUsd', 'peakBufferUsd', 'bufferAfterUsd')} "
@@ -167,3 +171,41 @@ def _economics(data):
 
 def _triple(x, *keys):
     return '/'.join(_value(x.get(k)) for k in keys)
+
+
+def format_summary(data):
+    """Bounded triage view. Full evidence stays in the report."""
+    from collections import Counter
+    ac = data['account']
+    h = str(data['horizonDays'])
+    limit = min(3, max(0, data['top']))
+    mode = 'OFFLINE REPLAY' if data.get('offlineReplay') else 'LIVE'
+    ranked = sorted((r for r in data['recommended'] if r['economics']['efficiencyRank']),
+                    key=lambda r: r['economics']['efficiencyRank'])
+    lines = [
+        f"{mode} | {data['asOfTaipei']} | {h}d | ref ${data['notionalUsd']} | GAPS {len(data['gaps'])}",
+        f"Risk {(ac.get('risk') or {}).get('status', 'UNKNOWN')} | available ${_value(ac.get('availableMargin'))} "
+        f"| buffer ${_value(ac.get('bufferToWarn115Usd'))} | accountComparison={data['accountComparison']}",
+        f"Recommended {len(data['recommended'])} | watch {len(data['watchOrRotate'])} "
+        f"| avoid {len(data['avoidTraps'])} | efficiency ranked {len(ranked)}",
+    ]
+    for r in ranked[:limit]:
+        e = r['economics']
+        lines.append(f"#{e['efficiencyRank']} {_pair(r)} | net ${_value(e['periods'][h]['netUsd'])} "
+                     f"| PB {_value(e['netPaybackDays'])}d | {','.join(r['warnings'])}")
+    comparisons = [c for s in data['rotationSources'] for c in s['comparisons']]
+    counts = Counter(c['category'] for c in comparisons)
+    lines.append('Rotations (model only) ' + str(dict(counts)))
+    targets = {r['id']: r for r in data['recommended']}
+    for source in data['rotationSources']:
+        if not limit:
+            break
+        for c in source['comparisons']:
+            if c['category'] in ('IMPROVING', 'PASS'):
+                lines.append(f"{c['category']} {_pair(source)} => {_pair(targets[c['targetId']])} "
+                             f"| delta ${_value(c['periods'][h]['deltaUsd'])} | PB {_value(c['paybackDays'])}d")
+                limit -= 1
+                break
+    if data['gaps']:
+        lines.append('GAPS (first 3) ' + ' / '.join(str(g)[:100] for g in data['gaps'][:3]))
+    return '\n'.join(lines)

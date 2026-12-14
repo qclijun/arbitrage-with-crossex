@@ -1,7 +1,7 @@
 """Compare holding and replacing the same matched size at a common exit date."""
 
 from decimal import Decimal
-from math import lcm
+from screen_limits import full_sizes, midpoint, shared_size
 
 from screen_cash import HORIZONS, SIDES, apr, borrow, dec
 from screen_margin import assess_margin, position_map
@@ -15,23 +15,6 @@ def _matches(old, new, side):
     return all(old[k] == new[k] for k in ('coin', side + 'Venue', side + 'Quote'))
 
 
-def _shared_size(source, old, new, side, cap, rules):
-    """Trade only units permitted on both changed legs, never round a cap up."""
-    price = dec(source.get('referencePrice') or 0)
-    if price <= 0:
-        return None
-    limits = [rules.get(row.get(side + 'Symbol')) or {} for row in (old, new)]
-    steps = [dec(rule.get('lotSize') or 0) for rule in limits]
-    if min(steps) <= 0:
-        return None
-    scale = 10 ** max(0, *(-x.as_tuple().exponent for x in steps))
-    step = Decimal(lcm(*(int(x * scale) for x in steps))) / scale
-    units = (cap // (price * step)) * step
-    if units <= 0 or any(units < dec(rule.get('minSize') or 0) for rule in limits):
-        return None
-    return units
-
-
 def _replace_leg(old, new, side, qty, books, rules):
     """Sell the outgoing long and buy its replacement, or the reverse for shorts."""
     trades = []
@@ -43,16 +26,16 @@ def _replace_leg(old, new, side, qty, books, rules):
         rule = rules.get(symbol) or {}
         buy = (side == 'short') == closing
         price = dec(book.get('bestAsk' if buy else 'bestBid') or 0)
-        mid = dec(book.get('mid') or 0)
+        mid = midpoint(book)
         value = price * qty
-        if price <= 0 or value < dec(rule.get('minNotional') or 0):
+        if mid <= 0 or price <= 0 or value < dec(rule.get('minNotional') or 0):
             return None
         if rule.get('maxMarketSize') is not None and qty > dec(rule['maxMarketSize']):
             return None
         fee = value * dec(row['role'][side + 'TakerFeeBp']) / 10000
         trades.append((row, side, fee, 0))
         cash += fee + (value if buy else -value)
-        reserve += max(0, fee) + (abs(price - mid) * qty if mid else 0)
+        reserve += max(0, fee) + abs(price - mid) * qty
     return cash, trades, reserve
 
 
@@ -63,15 +46,15 @@ def _exit(row, size):
         return size * (dec(row['role']['entryFeeBp']) - dec(spread)) / 10000
 
 
-def _full(old, new, size):
+def _full(old, new, size, target_size):
     live = (old.get('book') or {}).get('liveCloseBothTakerBp')
     entry = (new.get('book') or {}).get('liveEntrySpreadBp')
     if live is None or entry is None:
         return None
-    trades = [(row, side, size * dec(row['role'][side + fee]) / 10000, 0)
-              for row, fee in ((old, 'TakerFeeBp'), (new, 'EntryFeeBp')) for side in SIDES]
+    trades = [(row, side, amount * dec(row['role'][side + fee]) / 10000, 0)
+              for row, fee, amount in ((old, 'TakerFeeBp', size), (new, 'EntryFeeBp', target_size)) for side in SIDES]
     fees = sum(t[2] for t in trades)
-    cost = fees - size * (dec(live) + dec(entry)) / 10000
+    cost = fees - (size * dec(live) + target_size * dec(entry)) / 10000
     return cost, trades, max(cost, fees, 0)
 
 
@@ -91,19 +74,21 @@ def _compare(source, old, new, account, cap, positions, books, rules):
         retained = shared[0]
         if not old.get(retained + 'Symbol') or not new.get(retained + 'Symbol'):
             return {**result, 'missing': 'shared contract'}
-        qty = _shared_size(source, old, new, sides[0], cap, rules)
+        qty = shared_size(source, old, new, sides[0], cap, rules)
         if not qty:
             return {**result, 'missing': 'shared lot or size'}
         size = qty * dec(source['referencePrice'])
         change = _replace_leg(old, new, sides[0], qty, books, rules)
         result['retainedSymbol'] = old[retained + 'Symbol']
+        target_qty, target_size = qty, size
     else:
-        size = cap
-        px = dec(source.get('referencePrice') or 0)
-        qty = size / px if px else None
-        change = _full(old, new, size)
-    result.update(notionalUsd=size, sourceQty=qty)
-    old_exit, new_exit = _exit(old, size), _exit(new, size)
+        sizes = full_sizes(source, old, new, cap, books, rules)
+        if not sizes:
+            return {**result, 'missing': 'order limits or prices'}
+        qty, size, target_qty, target_size = sizes
+        change = _full(old, new, size, target_size)
+    result.update(notionalUsd=size, sourceQty=qty, targetQty=target_qty, targetNotionalUsd=target_size)
+    old_exit, new_exit = _exit(old, size), _exit(new, target_size)
     if change is None or old_exit is None or new_exit is None:
         return {**result, 'missing': 'quotes, fees or order limits'}
     cost, trades, reserve = change
@@ -111,10 +96,10 @@ def _compare(source, old, new, account, cap, positions, books, rules):
     if not credit:
         return {**result, 'missing': 'borrow'}
 
-    result.update(assess_margin(account, positions, old, new, sides, size, qty, reserve))
+    result.update(assess_margin(account, positions, old, new, sides, size, qty, target_size, target_qty, reserve))
     fixed = cost + new_exit - old_exit
     old_annual = size * apr(old) / 100
-    new_annual = size * apr(new) / 100 - credit['annualInterestDeltaUsd']
+    new_annual = target_size * apr(new) / 100 - credit['annualInterestDeltaUsd']
     daily = (new_annual - old_annual) / 365
     result.update({
         'transitionUsd': cost, 'oldCloseLaterUsd': old_exit, 'newCloseLaterUsd': new_exit,
@@ -141,11 +126,14 @@ def compare_rotations(report, rows, positions_data, books, rules):
         for new in report['recommended']:
             if pair_key(source) == pair_key(new):
                 continue
-            if not old or not report['accountComparison']:
-                x = {'targetId': new['id'], 'periods': {}, 'missing': 'source or account',
+            if not old:
+                x = {'targetId': new['id'], 'periods': {}, 'missing': 'source', 'executionVerified': False,
                      'marginStatus': 'UNKNOWN'}
             else:
                 x = _compare(source, old, new, report['account'], cap, positions, books, rules)
+            if not report['accountComparison']:
+                x['marginStatus'] = 'UNKNOWN'
+                x['safetyGap'] = 'account or market evidence'
             delta = x['periods'].get(h, {}).get('deltaUsd')
             category = x['marginStatus']
             if category in ('IMPROVING', 'PASS') and (delta <= 0 or x['dailyDeltaUsd'] <= 0):

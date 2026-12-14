@@ -17,12 +17,22 @@ def dec(value):
         raise ValueError('invalid decimal') from exc
 
 
-def wire(value):
+_MONEY_FIELDS = {
+    'marginBalance', 'initialMargin', 'availableMargin', 'maintenanceMargin', 'equity', 'borrow',
+    'totalSingleSideNotional', 'totalIM', 'totalMM', 'notional', 'longNotional', 'shortNotional',
+    'im', 'mm', 'qty', 'referencePrice', 'mid', 'bestBid', 'bestAsk', 'minNotional',
+    'lotSize', 'minSize', 'maxMarketSize', 'maxLimitSize', 'positionValue',
+}
+
+
+def wire(value, field=''):
     """Keep monetary amounts as decimal strings at the JSON boundary."""
+    if isinstance(value, (int, float)) and (field in _MONEY_FIELDS or field.endswith(('Usd', 'Qty', 'DepthUsd24h'))):
+        value = dec(value)
     if isinstance(value, Decimal):
         return format(value, 'f')
     if isinstance(value, dict):
-        return {k: wire(v) for k, v in value.items()}
+        return {k: wire(v, k) for k, v in value.items()}
     if isinstance(value, list):
         return [wire(v) for v in value]
     return value

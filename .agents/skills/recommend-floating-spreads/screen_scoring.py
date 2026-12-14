@@ -3,6 +3,8 @@
 from collections import defaultdict
 from decimal import Decimal
 
+from screen_cash import dec
+
 
 def pair_key(obj):
     """Canonical 5-tuple identity keeping dual-leg quotes distinct."""
@@ -12,7 +14,7 @@ def pair_key(obj):
 def _payback(cost_bp, apr_pct):
     if cost_bp is None or apr_pct is None or apr_pct <= 0.0:
         return None
-    return cost_bp / (apr_pct * 100.0 / 365.0)
+    return dec(cost_bp) * 365 / (dec(apr_pct) * 100)
 
 
 def score_and_classify(candidates, account_ctx, notional_usd=2000.0):
@@ -39,18 +41,21 @@ def score_and_classify(candidates, account_ctx, notional_usd=2000.0):
         )
 
         s_ba, l_ba = book.get('shortBidAskBp'), book.get('longBidAskBp')
-        est_cross = (0.5 * (s_ba + l_ba) + 2.0 * (book.get('hedgeWalkSlipBp') or 0.0)) if (s_ba is not None and l_ba is not None) else None
-        rt_neutral_mk = role['rtMakerExitFeeBp'] + est_cross if est_cross is not None else None
+        est_cross = None
+        if s_ba is not None and l_ba is not None:
+            est_cross = (dec(s_ba) + dec(l_ba)) / 2 + 2 * dec(book.get('hedgeWalkSlipBp') or 0)
+        mk_fee, tt_fee = dec(role['rtMakerExitFeeBp']), dec(role['rtBothTakerFeeBp'])
+        rt_neutral_mk = mk_fee + est_cross if est_cross is not None else None
 
         entry_ref = book.get('liveEntrySpreadBp')
         if entry_ref is None:
             entry_ref = book.get('entrySpread24hMedBp')
         close_mk, close_tt = book.get('closeMakerExit7dMedBp'), book.get('closeBothTaker7dMedBp')
-        rt_basis_mk = role['rtMakerExitFeeBp'] - entry_ref - close_mk if (entry_ref is not None and close_mk is not None) else None
-        rt_basis_tt = role['rtBothTakerFeeBp'] - entry_ref - close_tt if (entry_ref is not None and close_tt is not None) else None
+        rt_basis_mk = mk_fee - dec(entry_ref) - dec(close_mk) if None not in (entry_ref, close_mk) else None
+        rt_basis_tt = tt_fee - dec(entry_ref) - dec(close_tt) if None not in (entry_ref, close_tt) else None
 
         cost_mk = rt_basis_mk if rt_basis_mk is not None else rt_neutral_mk
-        cost_tt = rt_basis_tt if rt_basis_tt is not None else (role['rtBothTakerFeeBp'] + est_cross if est_cross is not None else None)
+        cost_tt = rt_basis_tt if rt_basis_tt is not None else (tt_fee + est_cross if est_cross is not None else None)
         cons_apr = min(apr30, apr7) if (apr30 is not None and apr7 is not None) else (apr30 if apr30 is not None else apr7)
         pb_cons = _payback(cost_mk, cons_apr)
 
@@ -63,10 +68,10 @@ def score_and_classify(candidates, account_ctx, notional_usd=2000.0):
         # Instantaneous reversal is a timing warning, not a hard trap:
         # longer windows may still be strong, so it never disqualifies alone.
         min_depth, walk_ratio = book.get('minTop5DepthUsd24h'), book.get('canWalkRatio24h')
-        if min_depth is not None and min_depth < max(notional_usd, 2500.0) and (walk_ratio is not None and walk_ratio < 0.5):
+        if min_depth is not None and dec(min_depth) < max(dec(notional_usd), 2500) and (walk_ratio is not None and walk_ratio < 0.5):
             disq.append('thin-book')
         med24_bp, live_bp = book.get('entrySpread24hMedBp'), book.get('liveEntrySpreadBp')
-        if med24_bp is not None and med24_bp < -3.0 and (live_bp is None or live_bp < -2.0):
+        if med24_bp is not None and med24_bp < -3.0 and (live_bp is None or dec(live_bp) < -2):
             disq.append('adverse-entry-basis')
         if apr24 is not None and apr24 < -2.0:
             disq.append('recent-24h-severe-neg')
@@ -81,15 +86,15 @@ def score_and_classify(candidates, account_ctx, notional_usd=2000.0):
         if apr24 is not None and -2.0 <= apr24 < 0.0:
             warns.append('recent-24h-negative')
         edge24 = book.get('basisEdgeVs24hBp')
-        if edge24 is not None and edge24 < -1.2:
+        if edge24 is not None and dec(edge24) < dec('-1.2'):
             warns.append('below-24h-basis')
         if (lv, lq) in high_borrow or (sv, sq) in high_borrow:
             warns.append('high-borrow-venue')
-        if lq == 'USDT' and usdt_liab is not None and usdt_liab > 0.0:
+        if lq == 'USDT' and usdt_liab is not None and dec(usdt_liab) > 0:
             warns.append('adds-usdt-liability')
         if rates_missing:
             warns.append('borrow-unverified')
-        held_usd = held_by_pair.get(pair_key(cand), 0.0)
+        held_usd = held_by_pair.get(pair_key(cand), Decimal(0))
         if held_usd > 0.0:
             warns.append('already-held')
         s_share = (venue_pcts.get(sv) or {}).get('shortPct') or 0.0
@@ -114,7 +119,7 @@ def score_and_classify(candidates, account_ctx, notional_usd=2000.0):
         if t30 and t30 >= 25 and p30 is not None and (p30 / t30) >= 0.90:
             advs.append('high-stability-30d')
         l_bucket = buckets_map.get((lv, lq))
-        if lq == 'USDC' and l_bucket and l_bucket['rateAprPct'] <= 4.0:
+        if lq == 'USDC' and l_bucket and dec(l_bucket['rateAprPct']) <= 4:
             advs.append('low-borrow-venue')
         if s_share < 40.0:
             advs.append('diversifies-short-venue')

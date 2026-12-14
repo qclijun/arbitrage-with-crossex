@@ -20,9 +20,10 @@ for _p in (str(SKILL_DIR), str(SKILLS_ROOT / 'review-two-leg-carry'), str(SKILLS
 
 from funding_sources import FUNDING_DB, Gap, ROOT, api  # noqa: E402
 from market_sources import PRIMARY_QUOTE  # noqa: E402
-from screen_report import format_report  # noqa: E402
-from screen_cash import HORIZONS, dec, wire  # noqa: E402
-from screen_economics import enrich_report, venue_stress  # noqa: E402
+from screen_report import format_report, format_summary  # noqa: E402
+from screen_cash import HORIZONS, dec  # noqa: E402
+from screen_snapshot import evaluate, model_inputs, replay, save_snapshot  # noqa: E402
+from screen_economics import venue_stress  # noqa: E402
 from screen_sources import (  # noqa: E402
     analyze_book_liquidity,
     analyze_funding_stability,
@@ -31,7 +32,6 @@ from screen_sources import (  # noqa: E402
     find_rotation_sources,
     pair_key,
     pick_maker_role,
-    score_and_classify,
     summarize_account_context,
 )
 
@@ -171,7 +171,7 @@ def _build_candidate_union(b30_rows, b7_rows, b90_rows, coins_filter):
 def collect_screen(
     coins=None, notional=2000.0, top=10, with_risk=True,
     api_fn=None, risk_fn=None,
-    funding_db=FUNDING_DB, book_db=BOOK_DB, horizon=30,
+    funding_db=FUNDING_DB, book_db=BOOK_DB, horizon=30, snapshot_out=None,
 ):
     """Collect read-only market, account, book, and risk data and classify spreads."""
     notional = dec(notional)
@@ -325,8 +325,6 @@ def collect_screen(
         b['stability'] = stab_map.get(b['id'])
         b['book'] = book_map.get(b['id'])
 
-    classified = score_and_classify(cand_bases, acct_ctx, notional_usd=float(notional))
-
     dt_utc = datetime.fromtimestamp(eval_ms / 1000.0, tz=timezone.utc)
     dt_tpe = dt_utc.astimezone(TAIPEI_TZ)
     report = {
@@ -347,27 +345,41 @@ def collect_screen(
         'executionTimes': exec_times,
         'rotationSources': rotations,
         'venueStress': venue_stress(acct_ctx['heldPairs'], held_rows, stab_map, cutoff_ms),
-        'recommended': classified['recommended'],
-        'watchOrRotate': classified['watch_or_rotate'],
-        'avoidTraps': classified['avoid_traps'],
         'gaps': gaps,
     }
-    enrich_report(report, bases.values(), horizon, positions_data, live_books, symbol_rules)
-    return wire(report)
+    inputs = model_inputs(report, bases, picks, positions_data, live_books, symbol_rules, horizon)
+    result = evaluate(inputs)
+    if snapshot_out is not None:
+        save_snapshot(snapshot_out, inputs)
+    return result
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description='Read-only screener for Funding Spreads opportunities.')
     ap.add_argument('--coin', action='append', help='Filter by underlying coin (repeatable)')
-    ap.add_argument('--notional', type=dec, default=2000, help='Reference USD size per leg (default 2000)')
-    ap.add_argument('--top', type=int, default=10, help='Max recommended rows to print (default 10)')
-    ap.add_argument('--horizon', type=int, choices=HORIZONS, default=30, help='Days for efficiency and rotation ranking')
-    ap.add_argument('--json', action='store_true', help='Emit JSON report')
+    ap.add_argument('--notional', type=dec, help='Reference USD size per leg (default 2000)')
+    ap.add_argument('--top', type=int, help='Max recommended rows to print (default 10)')
+    ap.add_argument('--horizon', type=int, choices=HORIZONS, help='Days for efficiency and rotation ranking')
+    output = ap.add_mutually_exclusive_group()
+    output.add_argument('--summary', action='store_true', help='Bounded overview with up to three entries per list')
+    output.add_argument('--json', action='store_true', help='Emit JSON report')
     ap.add_argument('--no-risk', action='store_true', help='Skip scripts/risk_report.py')
+    snapshots = ap.add_mutually_exclusive_group()
+    snapshots.add_argument('--snapshot-out', type=Path, help='Save private model inputs to a new local file')
+    snapshots.add_argument('--snapshot-in', type=Path, help='Replay frozen model inputs without API or database access')
     args = ap.parse_args(argv)
 
     try:
-        report = collect_screen(coins=args.coin, notional=args.notional, top=args.top, with_risk=not args.no_risk, horizon=args.horizon)
+        if args.snapshot_in is not None:
+            if args.coin or args.notional is not None or args.no_risk:
+                raise ValueError('replay fixes coins, batch size and risk at capture time')
+            report = replay(args.snapshot_in, args.horizon, args.top)
+        else:
+            report = collect_screen(
+                coins=args.coin, notional=2000 if args.notional is None else args.notional,
+                top=10 if args.top is None else args.top, with_risk=not args.no_risk,
+                horizon=args.horizon or 30, snapshot_out=args.snapshot_out,
+            )
     except (Gap, urllib.error.URLError, OSError, ValueError) as exc:
         print(f'ERROR: {exc}', file=sys.stderr)
         return 1
@@ -375,7 +387,7 @@ def main(argv=None):
     if args.json:
         print(json.dumps(report, ensure_ascii=False, indent=2))
     else:
-        print(format_report(report))
+        print(format_summary(report) if args.summary else format_report(report))
     return 2 if report['gaps'] else 0
 
 

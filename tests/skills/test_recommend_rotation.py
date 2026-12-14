@@ -21,7 +21,7 @@ class RotationTest(unittest.TestCase):
         self.old = dict(pair(), id='old', shortSymbol='a', longSymbol='b', apr30d=0)
         self.new = dict(pair(), shortSymbol='a', longSymbol='c', longVenue='C', warnings=[])
         self.data = setup_report(self.new)
-        self.data['account'].update(marginBalance='1500', initialMargin='1000', bufferToWarn115Usd='350')
+        self.data['account'].update(marginBalance='1500', initialMargin='1000', availableMargin='500', bufferToWarn115Usd='350')
         self.data['account']['interestBuckets'].append(
             {'coin': 'USDC', 'venue': 'C', 'rateAprPct': '10', 'equity': '0', 'borrow': '0'})
         self.source = dict(self.old, referencePrice='100', notionalUsd='3000', reducibleUsd='1002')
@@ -128,6 +128,9 @@ class RotationTest(unittest.TestCase):
         self.old['longMaxLeverage'] = 50
         self.new.update(coin='ETH', id='eth', shortSymbol='d', longSymbol='e',
                         longVenue='B', longMaxLeverage=5)
+        self.new['role']['makerSide'] = 'short'
+        self.rules = {k: {'lotSize': '1'} for k in 'abde'}
+        self.books = {k: {'mid': '100', 'bestBid': '100', 'bestAsk': '100'} for k in 'abde'}
         self.new['book']['liveEntrySpreadBp'] = 1
         self.positions[1]['initialMargin'] = '60'
         self.positions.extend([pos('d', -10, 20, 50), pos('e', 10, 200, 5)])
@@ -163,3 +166,38 @@ class RotationTest(unittest.TestCase):
         enrich_report(data, [first, second], 30)
         self.assertEqual(second['economics']['efficiencyRank'], 1)
         self.assertEqual(first['economics']['efficiencyRank'], 2)
+
+    def test_reserve_before_release_checks_cash_not_just_im(self):
+        self.data['account']['availableMargin'] = '1'
+        result = self.compare()
+        self.assertEqual(result['category'], 'BLOCKED')
+        self.assertEqual(result['availableAfterReserveUsd'], D('-49.292'))
+        self.assertIsNone(self.new['economics']['efficiencyRank'])
+        self.data['account']['availableMargin'] = '50.292'
+        self.assertEqual(self.compare()['category'], 'IMPROVING')
+        self.data['account'].pop('availableMargin')
+        self.assertEqual(self.compare()['category'], 'UNKNOWN')
+
+    def test_unverified_margin_preserves_known_economics_and_coverage(self):
+        baseline = self.compare()
+        self.data['account']['risk']['counts']['UNKNOWN'] = 1
+        result = self.compare()
+        self.assertEqual(result['periods'], baseline['periods'])
+        self.assertEqual(result['paybackDays'], baseline['paybackDays'])
+        self.assertFalse(result['executionVerified'])
+        self.assertEqual(result['category'], 'UNKNOWN')
+        self.data['account']['risk']['counts']['UNKNOWN'] = 0
+        self.positions[-1].pop('leverage')
+        result = self.compare()
+        self.assertEqual(result['coverageBefore'], D('1.5'))
+        self.assertEqual(result['releasedImUsd'], 99)
+        self.data['top'] = 1
+        self.assertIn('released/new 99.000/UNKNOWN', _economics(wire(self.data))[-1])
+
+    def test_cap_before_flooring_to_shared_step(self):
+        self.rules['c']['maxMarketSize'] = '5'
+        r = self.compare()
+        self.assertEqual(r['sourceQty'], D('4.95'))
+        self.assertEqual(r['releasedImUsd'], D('49.5'))
+        self.rules['b']['minNotional'] = '496'
+        self.assertEqual(self.compare()['periods'], {})

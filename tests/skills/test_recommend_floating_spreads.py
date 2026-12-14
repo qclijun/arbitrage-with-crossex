@@ -5,6 +5,7 @@ import sqlite3
 import sys
 import tempfile
 import unittest
+from decimal import Decimal
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -32,9 +33,9 @@ class ScreenSourcesTest(unittest.TestCase):
             {'exchangeType': 'LIGHTER', 'futureMakerFee': '0.00018', 'futureTakerFee': '0.00042'},
         ]
         lookup = screen_sources.build_fee_lookup(fees)
-        self.assertEqual(screen_sources.leg_fee_bp(lookup, 'BINANCE_FUTURE_BTC_USDC', 'BINANCE'), (0.0, 2.52, True))
-        self.assertEqual(screen_sources.leg_fee_bp(lookup, 'BINANCE_FUTURE_BTC_USDT', 'BINANCE'), (1.8, 4.2, False))
-        self.assertEqual(screen_sources.leg_fee_bp(lookup, 'UNKNOWN_SYM', 'OKX'), (1.8, 4.2, False))
+        self.assertEqual(screen_sources.leg_fee_bp(lookup, 'BINANCE_FUTURE_BTC_USDC', 'BINANCE'), (Decimal('0'), Decimal('2.52'), True))
+        self.assertEqual(screen_sources.leg_fee_bp(lookup, 'BINANCE_FUTURE_BTC_USDT', 'BINANCE'), (Decimal('1.8'), Decimal('4.2'), False))
+        self.assertEqual(screen_sources.leg_fee_bp(lookup, 'UNKNOWN_SYM', 'OKX'), (Decimal('1.8'), Decimal('4.2'), False))
 
     def test_execution_times_filters_and_quantiles(self):
         orders = {
@@ -70,12 +71,12 @@ class ScreenSourcesTest(unittest.TestCase):
         r1 = screen_sources.pick_maker_role('LIGHTER', 'BINANCE', 'LIGHTER_FUTURE_BTC_USDC', 'BINANCE_FUTURE_BTC_USDC', lookup, exec_times)
         self.assertEqual(r1['makerSide'], 'short')
         self.assertEqual(r1['makerReason'], 'avoid-slow-hedge')
-        self.assertAlmostEqual(r1['entryFeeBp'], 4.32, places=3)
+        self.assertAlmostEqual(r1['entryFeeBp'], Decimal('4.32'), places=3)
 
         r2 = screen_sources.pick_maker_role('BINANCE', 'OKX', 'BINANCE_FUTURE_BTC_USDC', 'OKX_FUTURE_BTC_USDT', lookup, {'BINANCE': exec_times['BINANCE'], 'OKX': exec_times['OKX']})
         self.assertEqual(r2['makerSide'], 'short')
         self.assertEqual(r2['makerReason'], 'lower-fee')
-        self.assertAlmostEqual(r2['entryFeeBp'], 4.2, places=3)
+        self.assertAlmostEqual(r2['entryFeeBp'], Decimal('4.2'), places=3)
 
         r3 = screen_sources.pick_maker_role('OKX', 'HYPERLIQUID', 'OKX_FUTURE_BTC_USDT', 'HYPERLIQUID_FUTURE_BTC_USDC', lookup, {'HYPERLIQUID': {'samples': 1, 'medianMs': 700.0}})
         self.assertEqual(r3['makerSide'], 'long')

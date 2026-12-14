@@ -24,7 +24,7 @@ from screen_market import analyze_book_liquidity, analyze_funding_stability  # n
 from screen_scoring import pair_key, score_and_classify  # noqa: F401, E402
 
 SLOW_HEDGE_MS = 300.0
-DEFAULT_FEE_BP = (1.8, 4.2)
+DEFAULT_FEE_BP = (dec('1.8'), dec('4.2'))
 
 
 def build_fee_lookup(fees_data):
@@ -37,14 +37,14 @@ def build_fee_lookup(fees_data):
             continue
         if row.get('futureMakerFee') is not None and row.get('futureTakerFee') is not None:
             by_venue[ex] = (
-                float(dec(row['futureMakerFee']) * 10000), float(dec(row['futureTakerFee']) * 10000),
+                dec(row['futureMakerFee']) * 10000, dec(row['futureTakerFee']) * 10000,
             )
         for sp in row.get('specialFeeList') or []:
             sym = str(sp.get('symbol') or '').upper()
             if sym and sp.get('makerFeeRate') is not None and sp.get('takerFeeRate') is not None:
                 by_symbol[sym] = (
-                    float(dec(sp['makerFeeRate']) * 10000),
-                    float(dec(sp['takerFeeRate']) * 10000),
+                    dec(sp['makerFeeRate']) * 10000,
+                    dec(sp['takerFeeRate']) * 10000,
                 )
     return {'bySymbol': by_symbol, 'byVenue': by_venue}
 
@@ -111,7 +111,7 @@ def pick_maker_role(short_venue, long_venue, short_sym, long_sym, fee_lookup, ex
         maker_side, reason = ('short' if s_lat > l_lat else 'long'), 'avoid-slow-hedge'
     elif (s_lat is not None and s_lat >= SLOW_HEDGE_MS) ^ (l_lat is not None and l_lat >= SLOW_HEDGE_MS):
         maker_side, reason = ('short' if (s_lat is not None and s_lat >= SLOW_HEDGE_MS) else 'long'), 'known-slow-venue-maker'
-    elif abs(entry_sm - entry_lm) > 1e-9:
+    elif entry_sm != entry_lm:
         maker_side, reason = ('short' if entry_sm < entry_lm else 'long'), 'lower-fee'
     else:
         maker_side, reason = 'short', 'default-short'
@@ -133,9 +133,9 @@ def pick_maker_role(short_venue, long_venue, short_sym, long_sym, fee_lookup, ex
             sym in fee_lookup['bySymbol'] or ex in fee_lookup['byVenue']
             for sym, ex in ((short_sym, sv), (long_sym, lv))
         ),
-        'entryFeeBp': round(entry_fee, 4),
-        'rtMakerExitFeeBp': round(2.0 * entry_fee, 4),
-        'rtBothTakerFeeBp': round(entry_fee + st + lt, 4),
+        'entryFeeBp': entry_fee,
+        'rtMakerExitFeeBp': 2 * entry_fee,
+        'rtBothTakerFeeBp': entry_fee + st + lt,
         'hasSpecialFee': s_spec or l_spec,
         'makerLatencyMs': maker_lat,
         'hedgeLatencyMs': hedge_lat,

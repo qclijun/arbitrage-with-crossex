@@ -58,22 +58,27 @@ def _required(positions, new, sides, size, qty):
     return required
 
 
-def assess_margin(account, positions, old, new, sides, size, qty, reserve):
+def assess_margin(account, positions, old, new, sides, size, qty, target_size, target_qty, reserve):
     """Peak assumes new IM is reserved before the old position releases collateral."""
     old_min = minimum_im(old, size, sides)
-    new_min = minimum_im(new, size, sides)
+    new_min = minimum_im(new, target_size, sides)
     released = _release(positions, old, sides, qty)
-    required = _required(positions, new, sides, size, qty if len(sides) == 1 else None)
+    required = _required(positions, new, sides, target_size, target_qty)
     result = {
         'minimumImDeltaUsd': new_min - old_min if old_min and new_min else None,
         'releasedImUsd': released, 'requiredImUsd': required,
         'marginStatus': 'UNKNOWN', 'imBeforeUsd': account.get('initialMargin'),
         'bufferBeforeUsd': account.get('bufferToWarn115Usd'), 'entryReserveUsd': reserve,
     }
-    if None in (released, required, account.get('marginBalance'), account.get('initialMargin')):
+    available = account.get('availableMargin')
+    remaining = dec(available) - required - reserve if available is not None and required is not None else None
+    result.update(availableBeforeUsd=available, availableAfterReserveUsd=remaining)
+    if None in (account.get('marginBalance'), account.get('initialMargin')):
         return result
     im, eq = dec(account['initialMargin']), dec(account['marginBalance'])
-    if im <= 0 or im < released:
+    if im > 0:
+        result.update(coverageBefore=eq / im, bufferBeforeUsd=eq - WARN * im)
+    if None in (released, required) or im <= 0 or im < released:
         return result
     peak = im + required
     after = peak - released
@@ -81,7 +86,11 @@ def assess_margin(account, positions, old, new, sides, size, qty, reserve):
     after_buffer = eq - reserve - WARN * after
     peak_buffer = eq - reserve - WARN * peak
     status = 'IMPROVING' if after_buffer > before_buffer else 'PASS'
-    if before_buffer <= 0 and after_buffer > before_buffer:
+    if remaining is None:
+        status = 'UNKNOWN'
+    elif remaining < 0:
+        status = 'BLOCKED'
+    elif before_buffer <= 0 and after_buffer > before_buffer:
         status = 'RISK_REDUCTION_ONLY'
     elif after_buffer <= 0 or peak_buffer <= 0:
         status = 'BLOCKED'

@@ -26,7 +26,7 @@ def pair(coin='BTC', cost=10):
 
 def setup_report(*rows):
     return {
-        'account': {'risk': {'status': 'OK', 'counts': {'UNKNOWN': 0}}, 'bufferToWarn115Usd': 300,
+        'account': {'risk': {'status': 'OK', 'counts': {'UNKNOWN': 0}}, 'availableMargin': '500', 'bufferToWarn115Usd': 300,
                     'interestRatesAvailable': True,
                     'interestBuckets': [{'venue': v, 'coin': 'USDC', 'equity': 100, 'borrow': 0,
                                          'rateAprPct': 10} for v in ('A', 'B')]},
@@ -84,22 +84,26 @@ class EconomicsTest(unittest.TestCase):
 
     def test_partial_rotation_compares_both_exits_and_skips_self(self):
         old, new = pair('ETH'), pair()
-        old.update(apr30d=0, shortMaxLeverage=20)
+        old.update(apr30d=0, shortMaxLeverage=20, shortSymbol='a', longSymbol='b')
+        new.update(shortSymbol='c', longSymbol='d')
+        new['role']['makerSide'] = 'short'
+        books = {k: {'mid': '100', 'bestBid': '100', 'bestAsk': '100'} for k in 'abcd'}
+        rules = {k: {'lotSize': '1'} for k in 'abcd'}
         new['book']['liveEntrySpreadBp'] = 1  # fees 10 minus entry 1 minus exit (-1)
         d = setup_report(old, new)
-        source = dict(old, notionalUsd=3500, reducibleUsd=1000)
+        source = dict(old, referencePrice=100, notionalUsd=3500, reducibleUsd=1000)
         d['rotationSources'].append(source)
-        enrich_report(d, [old, new], 30)
+        enrich_report(d, [old, new], 30, books=books, rules=rules)
         result, = source['comparisons']
         self.assertEqual(result['notionalUsd'], 1000)
         self.assertEqual(result['minimumImDeltaUsd'], -30)
         self.assertEqual(result['periods']['30'], {'holdUsd': D('-0.6'), 'switchUsd': 4, 'deltaUsd': D('4.6')})
         self.assertLess(result['periods']['7']['deltaUsd'], D('0.01'))
         old['book']['liveCloseBothTakerBp'] = None
-        enrich_report(d, [old, new], 30)
+        enrich_report(d, [old, new], 30, books=books, rules=rules)
         self.assertEqual(source['comparisons'][0]['periods'], {})
         source['reducibleUsd'] = 0
-        enrich_report(d, [old, new], 30)
+        enrich_report(d, [old, new], 30, books=books, rules=rules)
         self.assertIn('reducible', source['comparisons'][0]['missing'])
 
     def test_missing_inputs_never_create_free_credit(self):

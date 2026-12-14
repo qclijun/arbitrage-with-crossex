@@ -1,0 +1,81 @@
+"""End-to-end scenarios for the rotation comparison boundary."""
+import unittest
+from decimal import Decimal as D
+
+from test_recommend_rotation import pos
+from test_recommend_economics import pair, setup_report
+from screen_economics import enrich_report
+
+
+class LimitsTest(unittest.TestCase):
+    def setUp(self):
+        self.old = dict(pair('ETH'), shortSymbol='a', longSymbol='b', apr30d=0)
+        self.new = dict(pair(), shortSymbol='c', longSymbol='d')
+        self.new['role']['makerSide'] = 'short'
+        self.report = setup_report(self.new)
+        self.report['account'].update(initialMargin='1000', marginBalance='1500')
+        self.source = dict(self.old, referencePrice='100', notionalUsd='3000', reducibleUsd='1002')
+        self.report['rotationSources'] = [self.source]
+        self.positions = [pos(k, (-30 if k in 'ac' else 30), 100, 30) for k in 'abcd']
+        self.rules = {k: {'lotSize': '1', 'minSize': '11'} for k in 'abcd'}
+        self.books = {k: {'bestBid': '100', 'bestAsk': '100', 'mid': '100'} for k in 'abcd'}
+
+    def compare(self):
+        enrich_report(self.report, [self.old, self.new], 30, {'positions': self.positions},
+                      self.books, self.rules)
+        return self.source['comparisons'][0]
+
+    def test_full_replacement_respects_all_four_orders(self):
+        self.assertEqual(self.compare()['periods'], {})
+        for rule in self.rules.values():
+            rule['minSize'] = '1'
+        self.assertEqual(self.compare()['sourceQty'], 10)
+        self.rules['c']['maxLimitSize'] = '8'
+        self.rules['d']['maxMarketSize'] = '7'
+        self.rules['b']['maxMarketSize'] = '6'
+        r = self.compare()
+        self.assertEqual((r['sourceQty'], r['targetQty']), (6, 6))
+        self.rules['a']['minNotional'] = '601'
+        self.assertEqual(self.compare()['periods'], {})
+        self.rules['a']['minNotional'] = '0'
+        self.rules['d']['minNotional'] = '601'
+        self.assertEqual(self.compare()['category'], 'UNKNOWN')
+        self.rules.pop('c')
+        self.assertEqual(self.compare()['periods'], {})
+
+    def test_different_prices_use_separate_rounded_notionals(self):
+        for rule in self.rules.values():
+            rule['minSize'] = '1'
+        for symbol in 'cd':
+            self.books[symbol] = {'mid': '300', 'bestBid': '300', 'bestAsk': '300'}
+        r = self.compare()
+        self.assertEqual((r['sourceQty'], r['targetQty']), (10, 3))
+        self.assertEqual((r['notionalUsd'], r['targetNotionalUsd']), (1000, 900))
+        self.assertEqual(r['dailyDeltaUsd'], D('0.18'))
+
+    def test_missing_mid_never_removes_slippage_reserve(self):
+        self.source.update(reducibleUsd='990')
+        self.new.update(shortSymbol='a', shortVenue='A', coin='ETH', longVenue='B2')
+        self.report['account']['interestBuckets'].append(
+            dict(self.report['account']['interestBuckets'][0], venue='B2'))
+        self.rules = {k: {'lotSize': '0.01'} for k in 'bd'}
+        self.books['d'].update(mid='99.95', bestBid='99.9')
+        expected = self.compare()['entryReserveUsd']
+        self.books['d'].pop('mid')
+        self.assertEqual(self.compare()['entryReserveUsd'], expected)
+        self.books['d'].pop('bestBid')
+        self.assertEqual(self.compare()['category'], 'UNKNOWN')
+
+    def test_small_fee_difference_survives_role_selection_and_costs(self):
+        from screen_sources import build_fee_lookup, pick_maker_role
+        from screen_scoring import score_and_classify
+        rows = []
+        for fee in ('0.000100004', '0.000100001'):
+            lookup = build_fee_lookup([{'exchangeType': venue, 'futureMakerFee': fee,
+                                        'futureTakerFee': '0.0002'} for venue in ('A', 'B')])
+            role = pick_maker_role('A', 'B', 'a', 'b', lookup, {})
+            rows.append(dict(pair(), id=fee, role=role))
+        scored = score_and_classify(rows, {})['all']
+        self.assertEqual(scored[0]['role']['entryFeeBp'], D('3.00004'))
+        self.assertEqual(scored[1]['role']['entryFeeBp'], D('3.00001'))
+        self.assertEqual(scored[0]['costs']['rtBasisAwareMakerExitBp'], D('7.00008'))
