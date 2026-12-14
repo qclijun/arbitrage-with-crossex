@@ -35,6 +35,18 @@ export function createOpeningQuotePoll<T>(priorAgeMs: (value: T) => number = () 
     reads.get(venue)?.delete(pairId);
   };
 
+  // Inspect a completed read before a quantity change or expiry replaces it.
+  // Only poll supplies a quote for pricing, after enforcing its key and TTL.
+  const published = (venue: VenuePort, pairId: string, now: number) => {
+    const read = reads.get(venue)?.get(pairId);
+    const receipt = read?.receipt;
+    if (!read || !receipt || !('value' in receipt)) return null;
+    return {
+      key: read.key, startedAt: read.startedAt, receiptAt: receipt.at,
+      value: receipt.value, fresh: !expired(receipt, now),
+    };
+  };
+
   const poll = async (
     venue: VenuePort,
     clock: Clock,
@@ -100,5 +112,5 @@ export function createOpeningQuotePoll<T>(priorAgeMs: (value: T) => number = () 
     };
   };
 
-  return { forget, poll };
+  return { forget, poll, published };
 }

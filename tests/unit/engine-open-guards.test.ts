@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { HEDGE_BOOK_RETRY_REASON, WAITING_HEDGE_BOOK_REASON } from '../../src/engine/decide-context';
 import { commands, tickPair } from '../../src/engine/loop';
 import { startLoopScheduler } from '../../src/engine/loop-schedule';
-import { TUNING } from '../../src/engine/types';
+import { TUNING, type PairRow } from '../../src/engine/types';
 import { A_CONTRACT, B_CONTRACT, mkWorld, type World } from './engine-sim';
 
 const worlds: World[] = [];
@@ -11,7 +11,7 @@ afterEach(() => {
   for (const w of worlds.splice(0)) w.store.close();
 });
 
-function world(policy: 'best' | 'touch' | 'fixed' = 'best') {
+function world(policy: PairRow['pricePolicy'] = 'best') {
   const w = mkWorld({ pricePolicy: policy, a: { tick: '0.1' }, deadlineInMs: null });
   worlds.push(w);
   const tick = (elapsed = 0) => {
@@ -33,14 +33,18 @@ async function restingMaker() {
   return { ...w, id };
 }
 
+function unavailable(w: World) {
+  w.venue.books.delete(B_CONTRACT);
+  Object.assign(w.venue, { entryQuoteFailure: () => ({
+    category: 'http', stage: 'book', httpStatus: 429, errorCode: 'ERR_BAD_REQUEST', elapsedMs: 100,
+  }) });
+}
+
 describe('resting hedge depth across partial fills', () => {
   it.each([false, true])('preserves the 429 count through a hedge (optimized=%s)', async optimized => {
     const w = await restingMaker();
     w.deps.skipUnrelatedMakerWait = optimized;
-    w.venue.books.delete(B_CONTRACT);
-    Object.assign(w.venue, { entryQuoteFailure: () => ({
-      category: 'http', stage: 'book', httpStatus: 429, errorCode: 'ERR_BAD_REQUEST', elapsedMs: 10,
-    }) });
+    unavailable(w);
     expect(await w.tick()).toMatchObject({ reason: HEDGE_BOOK_RETRY_REASON });
     expect(await w.tick(500)).toMatchObject({ reason: HEDGE_BOOK_RETRY_REASON });
     w.venue.fill(w.id, '0.05');
@@ -104,19 +108,31 @@ it('does not read touch during backoff with default switches', async () => {
   expect(touch).toHaveBeenCalledTimes(1);
 });
 
-it.each([200, 400])('counts %dms spent on a later pair toward the retry deadline', async slowMs => {
+it.each([
+  { slowMs: 200, initial: 'backoff' },
+  { slowMs: 400, initial: 'backoff' },
+  { slowMs: 200, initial: 'reject:POC_FILL_IMMEDIATELY' },
+  { slowMs: 400, initial: 'reject:POC_FILL_IMMEDIATELY' },
+  { slowMs: 400, initial: 'insta-cancel-bare' },
+] as const)('honors the deadline after $initial and a later $slowMs ms deal', async ({ slowMs, initial }) => {
   vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
   const w = world();
   const start = Date.now();
   const times: number[] = [];
   const abort = new AbortController();
-  w.store.updatePair(w.pairId, { makerNotBefore: start + 300 });
+  if (initial === 'backoff') {
+    w.store.updatePair(w.pairId, { makerNotBefore: start + 300 });
+  } else {
+    w.venue.books.set(A_CONTRACT, { bid: '2500', ask: '2500.2' });
+    w.venue.nextCreate = [initial];
+  }
   const pair = w.store.getPair(w.pairId)!;
   vi.spyOn(w.store, 'listPairs').mockReturnValue([pair, { ...pair, id: 'slow' }]);
-  startLoopScheduler({ ...w.deps, clock: { now: () => Date.now() } }, async (_, id) => {
+  startLoopScheduler({ ...w.deps, clock: { now: () => Date.now() } }, async (deps, id) => {
     if (id === pair.id) {
       times.push(Date.now() - start);
-      return { type: 'idle', reason: 'maker backoff' };
+      if (initial === 'backoff') return { type: 'idle', reason: 'maker backoff' };
+      return tickPair(deps, id);
     }
     await new Promise(resolve => setTimeout(resolve, slowMs));
     return { type: 'idle', reason: 'done' };
@@ -125,10 +141,102 @@ it.each([200, 400])('counts %dms spent on a later pair toward the retry deadline
     const due = Math.max(300, slowMs);
     // A stale backoff result on the retry must not re-arm the already spent deadline.
     await vi.advanceTimersByTimeAsync(due + slowMs + 2);
+    expect(w.store.getPair(w.pairId)?.makerNotBefore).toBe(start + 300);
+    if (initial !== 'backoff') expect(w.venue.createCalls).toHaveLength(2);
     expect(times).toHaveLength(2);
     expect(times[1]).toBeGreaterThanOrEqual(due);
     expect(times[1]).toBeLessThanOrEqual(due + 1);
   } finally {
     abort.abort();
   }
+});
+
+describe('published resting depth before the next order observation', () => {
+  function delayedDepth(w: World) {
+    let release!: (price: string | null) => void;
+    const read = new Promise<string | null>(resolve => { release = resolve; });
+    const spy = vi.spyOn(w.venue, 'takerQuote').mockReturnValueOnce(read);
+    return async (elapsed: number, price: string | null) => {
+      w.clock.advance(elapsed);
+      release(price);
+      await new Promise<void>(resolve => setImmediate(resolve));
+      return spy;
+    };
+  }
+
+  it.each([2, 3])('counts published 429 #%i even when a partial fill needs the tick', async n => {
+    const w = await restingMaker();
+    unavailable(w);
+    for (let i = 1; i < n; i++) {
+      expect(await w.tick(500)).toMatchObject({ reason: HEDGE_BOOK_RETRY_REASON });
+    }
+    const publish = delayedDepth(w);
+    expect(await w.tick(500)).toMatchObject({ reason: WAITING_HEDGE_BOOK_REASON });
+    const reads = await publish(100, null);
+    w.venue.fill(w.id, '0.05');
+    expect(await w.tick(1)).toMatchObject({ type: 'place', leg: 'B', qty: '0.05' });
+    if (n === 2) {
+      expect(await w.tick(498)).toMatchObject({ reason: HEDGE_BOOK_RETRY_REASON });
+      expect(reads).toHaveBeenCalledTimes(1);
+    }
+    expect(await w.tick(1)).toMatchObject({ type: 'cancel', reprice: 'entry-floor' });
+    expect(reads).toHaveBeenCalledTimes(n === 2 ? 2 : 1);
+    if (n === 2) expect(reads.mock.calls[1][2]).toBe('0.102');
+  });
+
+  it.each([false, true])('accepts a timely recovery observed after the deadline (partial=%s)', async partial => {
+    const w = await restingMaker();
+    unavailable(w);
+    const fail = delayedDepth(w);
+    expect(await w.tick()).toMatchObject({ reason: WAITING_HEDGE_BOOK_REASON });
+    await fail(2000, null);
+    expect(await w.tick(50)).toMatchObject({ reason: HEDGE_BOOK_RETRY_REASON });
+    if (partial) {
+      w.venue.fill(w.id, '0.05');
+      expect(await w.tick(100)).toMatchObject({ type: 'place', leg: 'B', qty: '0.05' });
+    }
+    const recover = delayedDepth(w);
+    expect(await w.tick(partial ? 400 : 500)).toMatchObject({ reason: WAITING_HEDGE_BOOK_REASON });
+    await recover(2150, '2501'); // +4700, receipt age 400ms at the decision
+    expect(await w.tick(400)).toMatchObject({ reason: 'maker resting' });
+    expect(w.store.getPair(w.pairId)?.entryFloorRepriceCount).toBe(0);
+    expect(await w.tick(100)).toMatchObject({ reason: 'maker resting' });
+  });
+
+  it.each([
+    [4700, 400, '2499'], // valid receipt, actual floor breach
+    [4100, 1000, '2501'], // quote TTL elapsed
+    [5001, 100, '2501'], // arrived after the outage limit
+  ] as const)('still cancels at receipt %ims, age %ims, price %s', async (at, age, price) => {
+    const w = await restingMaker();
+    const publish = delayedDepth(w);
+    expect(await w.tick()).toMatchObject({ reason: WAITING_HEDGE_BOOK_REASON });
+    const reads = await publish(at, price);
+    expect(await w.tick(age)).toMatchObject({ type: 'cancel', reprice: 'entry-floor' });
+    expect(reads).toHaveBeenCalledTimes(1);
+  });
+});
+
+it('waits for a new touch when the cooldown ends during hedge sizing', async () => {
+  const w = mkWorld({ pricePolicy: 'touch', b: { minNotional: '10' }, deadlineInMs: null });
+  worlds.push(w);
+  const tick = () => tickPair(w.deps, w.pairId);
+  expect(await tick()).toMatchObject({ type: 'place', price: '2500' });
+  w.venue.fill(w.venue.liveOrder(A_CONTRACT)!.clientText, '0.001');
+  w.store.updatePair(w.pairId, { limitPrice: '2499' });
+  expect(await tick()).toMatchObject({ type: 'cancel' });
+  w.venue.touchA = '2499';
+  w.venue.nextCreate = ['reject:POC_FILL_IMMEDIATELY'];
+  expect(await tick()).toMatchObject({ type: 'place', price: '2499' });
+  w.clock.advance(TUNING.POC_BACKOFF_MS - 50);
+  w.venue.touchA = '2488';
+  vi.spyOn(w.venue, 'refPrice').mockImplementationOnce(async () => {
+    w.clock.advance(200);
+    return '2500';
+  });
+  const touch = vi.spyOn(w.venue, 'touch');
+  expect(await tick()).toMatchObject({ type: 'idle', reason: 'maker backoff' });
+  expect(touch).not.toHaveBeenCalled();
+  expect(await tick()).toMatchObject({ type: 'place', price: '2488' });
+  expect(touch).toHaveBeenCalledTimes(1);
 });

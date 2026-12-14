@@ -572,7 +572,7 @@ function decideCore(pair: PairRow, p: Projection, now: number, ctx: DecideCtx, d
       if (isOpeningTargetSettled(pair, p)) {
         return finishIfSettled(pair, p, 'target reached', hedgeSized);
       }
-      if (inMakerBackoff(pair, p, now)) {
+      if (ctx.makerBackoff || inMakerBackoff(pair, p, now)) {
         return { type: 'idle', reason: 'maker backoff' };
       }
       if (deferMaker) return null;

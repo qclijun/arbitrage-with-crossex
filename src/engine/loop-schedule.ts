@@ -90,13 +90,13 @@ export function startLoopScheduler(
         const checkStartedAt = deps.clock.now();
         const action = await tickPair(tickDeps, pairId);
         if (action.type !== 'idle') acted = true;
-        else {
-          if (makerFastPoll(deps.makerFastPoll, deps.store, pairId)) makerOpen = true;
-          if (action.reason === 'maker backoff') {
-            const pair = deps.store.getPair(pairId);
-            if (pair && pair.makerNotBefore > checkStartedAt) {
-              earliestRetryAt = Math.min(earliestRetryAt, pair.makerNotBefore);
-            }
+        else if (makerFastPoll(deps.makerFastPoll, deps.store, pairId)) makerOpen = true;
+        // A synchronous reject or insta-cancel sets the cooldown during the place tick.
+        if ((action.type === 'place' && action.kind === 'maker') ||
+            (action.type === 'idle' && action.reason === 'maker backoff')) {
+          const pair = deps.store.getPair(pairId);
+          if (pair && pair.makerNotBefore > checkStartedAt) {
+            earliestRetryAt = Math.min(earliestRetryAt, pair.makerNotBefore);
           }
         }
       } catch (err) {

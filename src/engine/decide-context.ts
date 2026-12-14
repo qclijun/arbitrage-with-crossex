@@ -35,6 +35,8 @@ export interface DecideCtx {
   entryQuoteDeferred?: boolean;
   /** Cancel request already acked by venue and still within settle observation window. */
   cancelAckPending?: boolean;
+  /** This tick skipped maker pricing during cooldown. Later IO may outlive it. */
+  makerBackoff?: boolean;
   /** Opening maker best-quote read in flight; no fresh maker quote yet. */
   makerQuotePending?: boolean;
   entryQuoteBFailure?: EntryQuoteFailure | null;

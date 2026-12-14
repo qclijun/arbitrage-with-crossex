@@ -875,13 +875,14 @@ async function tickPairCore(deps: LoopDeps, pairId: string): Promise<Action> {
     proj.makerOrder?.state === 'OPEN' &&
     proj.makerOrder.cancelRequested === 1 &&
     isCancelAckWaiting(deps.venue, proj.makerOrder.clientId, deps.clock.now());
+  const makerBackoff = (needTouch || needBest) && inMakerBackoff(pair, proj, deps.clock.now());
   const skipMaker = optimized && (needTouch || needBest || needRefA || needEntryQuote) && decideBeforeMakerPrices(pair, proj, deps.clock.now(), {
     touchA: null, bestA: null, bookOutageObservedAt: null,
     refB: knownRefB === undefined ? '0' : knownRefB, refA: '0',
     maxClip: pair.maxClip ?? tuning(deps).MAX_CLIP,
     cancelAckPending,
   }) !== null;
-  const fetchTouch = needTouch && !skipMaker && !inMakerBackoff(pair, proj, deps.clock.now());
+  const fetchTouch = needTouch && !skipMaker && !makerBackoff;
   const fetchBest = needBest && !skipMaker;
   const fetchRefA = needRefA && !skipMaker;
 
@@ -895,7 +896,7 @@ async function tickPairCore(deps: LoopDeps, pairId: string): Promise<Action> {
     refB,
     maxClip: pair.maxClip ?? tuning(deps).MAX_CLIP,
     cancelAckPending,
-  }, fetchRefA, needEntryQuote && !skipMaker);
+  }, fetchRefA, needEntryQuote && !skipMaker && !makerBackoff);
   // Never mix pre-await prices with a Stop/Convert/quote-mode edit committed during IO.
   const changedAfterPrices = changedPriceIntent(deps, pair);
   if (changedAfterPrices) return changedAfterPrices;
@@ -907,6 +908,7 @@ async function tickPairCore(deps: LoopDeps, pairId: string): Promise<Action> {
     touchA,
     bestA: makerQuote?.bestA ?? null,
     makerQuotePending: makerQuote?.makerQuotePending,
+    makerBackoff: makerBackoff || makerQuote?.skipped === 'maker-backoff',
     bookOutageObservedAt: outageObservedAt,
     cancelAckPending,
     // '0' (unused) when no hedge is owed; a real fetch only when one is.
