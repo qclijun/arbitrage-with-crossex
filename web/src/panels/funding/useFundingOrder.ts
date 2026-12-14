@@ -171,10 +171,7 @@ export function useFundingOrder(opts: {
         if ('receipt' in late) {
           submissions.settled(body.intentId, { receipt: late.receipt });
         } else if (definitive(late.error)) {
-          submissions.settled(body.intentId, {
-            refused: true,
-            notice: `Intent ${body.intentId} was not accepted (${late.error.message}); you may preview again.`,
-          });
+          submissions.settled(body.intentId, { refused: true, reason: late.error.message });
         }
       });
       submissions.settled(body.intentId, { receipt });

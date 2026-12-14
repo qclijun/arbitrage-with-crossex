@@ -22,6 +22,10 @@ function statusFor(classified: ClassifiedError, err: unknown): number {
   }
 }
 
+export function httpStatusFor(err: unknown, classify: (err: unknown) => ClassifiedError = classifyGateError): number {
+  return statusFor(classify(err), err);
+}
+
 export function sendError(
   err: unknown,
   req: FastifyRequest,

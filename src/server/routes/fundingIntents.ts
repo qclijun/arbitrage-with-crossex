@@ -25,7 +25,7 @@ import { reconcileContract } from '../../engine/slice-reconcile';
 import { SliceRefusal } from '../../engine/slices';
 import type { AppDeps } from '../app';
 import { TTL } from '../cache';
-import { refuse } from '../errorReply';
+import { httpStatusFor, refuse } from '../errorReply';
 import { fingerprintOf, parseAcceptBody, receipt, writeIntent, type AcceptBody } from '../funding/accept';
 import { gatherEvidence, raceAbort, type FundingPorts } from '../funding/evidence';
 import { executionTimes, type ExecutionTime } from '../funding/execution-time';
@@ -105,29 +105,33 @@ export function fundingIntentRoutes(deps: AppDeps) {
     const no = (reply: FastifyReply, label: string, message: string, extra?: Record<string, unknown>) =>
       refuse(reply, { code: 409, category: 'validation', label, message, retryable: extra !== undefined }, extra);
 
-    /** 409 with a fresh preview of the same request, to confirm instead. */
-    const refuseWithNewPreview = async (reply: FastifyReply, label: string, message: string, request: PreviewRequest, next?: Preview) =>
-      no(reply, label, message, { preview: await view(next ?? await preview(request), { cachedOnly: true }) });
-
     app.post('/funding/preview', async (req, reply) => reply.ok(await view(await preview(parsePreviewRequest(req.body)))));
 
     app.post('/funding/intents', async (req, reply) => {
       const startedMs = performance.now();
       let evidenceMs: number | null = null;
       let evidenceTimedOut = false;
-      let intentId = 'unknown';
+      let intentId: string | null = null;
       const warnIfNeeded = (status: number, label: string) => {
         const elapsedMs = performance.now() - startedMs;
         if (status < 400 && elapsedMs < SLOW_INTENT_LOG_MS) return;
         const ev = evidenceMs !== null ? ` (evidence=${Math.round(evidenceMs)}ms${evidenceTimedOut ? ',timed-out' : ''})` : '';
-        console.warn(`funding intent ${intentId} -> ${status} (${label}) in ${Math.round(elapsedMs)}ms${ev}`);
+        console.warn(`funding intent ${intentId ?? '<unparsed>'} -> ${status} (${label}) in ${Math.round(elapsedMs)}ms${ev}`);
       };
       const refuseNo = (label: string, message: string) => {
         warnIfNeeded(409, label);
         return no(reply, label, message);
       };
+      /** 409 with a fresh preview of the same request, to confirm instead. */
       const refuseFresh = async (label: string, message: string, request: PreviewRequest, next?: Preview) => {
-        const res = await refuseWithNewPreview(reply, label, message, request, next);
+        let replacement = next;
+        if (!replacement) {
+          const round = await previewTimed(request);
+          evidenceMs = round.elapsedMs;
+          evidenceTimedOut = round.timedOut;
+          replacement = round.preview;
+        }
+        const res = no(reply, label, message, { preview: await view(replacement, { cachedOnly: true }) });
         warnIfNeeded(409, label);
         return res;
       };
@@ -203,7 +207,7 @@ export function fundingIntentRoutes(deps: AppDeps) {
         warnIfNeeded(202, 'accepted');
         return reply.code(202).ok(receipt(store, outcome.intent));
       } catch (err) {
-        const status = err instanceof CoreError && err.category === 'not-configured' ? 503 : err instanceof CoreError ? 400 : 500;
+        const status = httpStatusFor(err);
         const label = err instanceof Error ? err.name : 'error';
         warnIfNeeded(status, label);
         throw err;

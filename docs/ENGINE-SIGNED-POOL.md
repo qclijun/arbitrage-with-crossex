@@ -21,8 +21,8 @@ UI、其他签名消费者、Spot/Futures、候选凭据验证、unsigned CrossE
 继续沿用原客户端/已有盘口池。唯一例外是资金费率预览/接受的只读证据
 （`src/server/funding/reads.ts`）：服务器经 `createFundingReadPool()`
 （`src/server/funding/read-pool.ts`）另建一个 `EngineTransport` 实例，与引擎池互不共享，
-启动时显式 `configure({maxSockets: 8})`。每一代签名连接上限因此是引擎池 N 加此池 8（按当前配置
-为 4 + 8 = 12）；凭据切换时退役中的旧一代可与新一代短暂重叠（见“路由、失败与账号归属”一节末段），所以 12 不是切换
+启动时显式 `configure({maxSockets: 16})`（原为 8，2026-12-15 用户批准调至 16，使后台 10 秒刷新的 7 路并发与用户确认开仓的 7 路并发及 `historyOrders` 互不排队）。每一代签名连接上限因此是引擎池 N 加此池 16（按当前配置
+为 4 + 16 = 20）；凭据切换时退役中的旧一代可与新一代短暂重叠（见“路由、失败与账号归属”一节末段），所以 20 不是切换
 期间的硬总数。两池各有 `stats()`，没有合计。凭据提交与关闭由 `createSignedTransports()`
 （`src/server/signed-transports.ts`）对两池一并执行。
 它不受本文“默认关闭”“候选起点为 1”的约束——那两条针对串行的引擎写者；预览每次
@@ -80,7 +80,7 @@ session 的连接/队列/在途计数，并显式列出退役数与各池上限�
 yarn typecheck
 yarn vitest run --project server tests/server/engine-signed-pool.test.ts tests/server/engine-pool-lifecycle.test.ts
 yarn vitest run --project server tests/server/engine-pool-connection.test.ts
-# 两池的凭据退役与关闭接线、资金费率只读池（8 路）与逐读借用
+# 两池的凭据退役与关闭接线、资金费率只读池（16 路）与逐读借用
 yarn vitest run --project server tests/server/signed-transports.test.ts
 yarn vitest run --project unit tests/unit/funding-reads.test.ts
 ```

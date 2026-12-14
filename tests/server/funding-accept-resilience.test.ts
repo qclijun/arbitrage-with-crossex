@@ -119,4 +119,21 @@ describe('funding acceptance resilience', () => {
     expect(msg).toContain('409');
     expect(msg).toContain('admission-refused');
   });
+
+  it('records evidence elapsed ms in the warning when pre-recheck preview-expired triggers an evidence round', async () => {
+    w = fundingWorld({ evidenceTimeoutMs: 50 });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const preview = await w.preview();
+    w.clock.advance(60_000);
+
+    const res = await w.accept(confirm(preview, 'intent-warn-expired'));
+    expect(res.status).toBe(409);
+    expect(res.body.error.label).toBe('preview-expired');
+    expect(warn).toHaveBeenCalledTimes(1);
+    const msg = String(warn.mock.calls[0]?.[0]);
+    expect(msg).toContain('intent-warn-expired');
+    expect(msg).toContain('409');
+    expect(msg).toContain('preview-expired');
+    expect(msg).toMatch(/evidence=\d+ms/);
+  });
 });

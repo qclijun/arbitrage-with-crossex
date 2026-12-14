@@ -169,6 +169,7 @@ describe('durable funding submissions', () => {
       releasePost = () => resolve(HttpResponse.json({
         ok: false,
         error: { category: 'validation', label: 'admission-refused', message: 'positions could not be read', retryable: false },
+        preview: fundingPreview({ previewId: null, blockers: [{ code: 'positions-unknown', message: 'positions could not be read' }] }),
       }, { status: 409 }));
     }));
     server.use(http.get('/api/funding/intents/:id', () => notFound({ possible: true, until: fundingPreview().expiresAt })));
@@ -218,5 +219,27 @@ describe('durable funding submissions', () => {
     expect(await screen.findByText(/no known result yet/)).toBeInTheDocument();
     releasePost();
     expect(await screen.findByText(/Accepted as intent/)).toBeInTheDocument();
+  });
+
+  it('does not let a late OPENING 202 receipt regress a deal already resolved as DONE by lookup', async () => {
+    servePreviews(fundingPreview());
+    let releasePost!: () => void;
+    serveAccept((body) => new Promise<Response>((resolve) => {
+      releasePost = () => resolve(HttpResponse.json(env(fundingReceipt(body.intentId, { mode: 'OPENING', aFilled: '0', bFilled: '0' })), { status: 202 }));
+    }));
+    server.use(http.get('/api/funding/intents/:id', ({ params }) =>
+      HttpResponse.json(env(fundingReceipt(String(params.id), { mode: 'DONE', aFilled: '0.01', bFilled: '0.01' })))));
+    renderForm({ acceptTimeoutMs: 40 });
+    await fill();
+    await previewAndHold();
+    const deal = await screen.findByRole('table', { name: 'Deal' });
+    expect(deal).toHaveTextContent('DONE');
+    expect(deal).toHaveTextContent('Maker leg filled0.01');
+
+    releasePost();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(deal).toHaveTextContent('DONE');
+    expect(deal).not.toHaveTextContent('OPENING');
+    expect(deal).toHaveTextContent('Maker leg filled0.01');
   });
 });

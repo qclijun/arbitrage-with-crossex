@@ -99,7 +99,8 @@ code allowed to mutate state or call venue-mutating endpoints.
   localStorage, one key per intent, before its one send (`panels/funding/submissions.ts`;
   not sent if the record fails) and resolved only by its id (`FundingSubmissions.tsx`): a lost answer
   stays unknown, blocking new opens, until `GET /api/funding/intents/:id?previewId=`
-  returns the receipt or proves the preview can never be accepted.
+  returns the receipt or proves the preview can never be accepted, or the original `POST`
+  returns a late definitive `4xx` (other than `intent-conflict`) or `202` receipt (never resending).
 
 ### Layers
 

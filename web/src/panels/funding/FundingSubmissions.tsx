@@ -32,12 +32,15 @@ interface SubmissionsApi {
   /** Durably record the intent; any answer but null says why it was not recorded and must not be sent. */
   record: (candidateId: string, body: FundingAcceptBody) => string | null;
   /** The single send's outcome. A refusal must be one the server made before writing anything. */
-  settled: (intentId: string, outcome: { receipt: FundingReceipt } | { refused: true; notice?: string } | { unknown: true }) => void;
+  settled: (intentId: string, outcome: { receipt: FundingReceipt } | { refused: true; reason?: string } | { unknown: true }) => void;
   /** Forget a finished receipt; the ledger keeps it. */
   dismiss: (intentId: string) => void;
 }
 
 const Ctx = createContext<SubmissionsApi | null>(null);
+
+const refusedNotice = (id: string, reason: string, permanent = false) =>
+  `Intent ${id} was not accepted (${reason})${permanent ? ' and can no longer be' : ''}; you may preview again.`;
 
 const lookupKey = (intentId: string) => ['funding', 'submission', intentId];
 
@@ -113,7 +116,7 @@ export function FundingSubmissionsProvider({ children }: { children: ReactNode }
     lookups.forEach((q, i) => {
       if (q.data?.kind !== 'never') return;
       const id = records[i].body.intentId;
-      release(records[i], `Intent ${id} was not accepted (${q.data.reason}) and can no longer be; you may preview again.`);
+      release(records[i], refusedNotice(id, q.data.reason, true));
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when a lookup first proves "never"
   }, [neverIds]);
@@ -158,8 +161,10 @@ export function FundingSubmissionsProvider({ children }: { children: ReactNode }
   const settled = useCallback<SubmissionsApi['settled']>((intentId, outcome) => {
     const sent = current.current.find((s) => s.record.body.intentId === intentId);
     if ('refused' in outcome) {
-      if (sent && sent.state.kind !== 'accepted') release(sent.record, outcome.notice);
-    } else if ('receipt' in outcome) {
+      if (sent && sent.state.kind !== 'accepted') {
+        release(sent.record, outcome.reason ? refusedNotice(intentId, outcome.reason) : undefined);
+      }
+    } else if ('receipt' in outcome && sent?.state.kind !== 'accepted') {
       const accepted: IntentLookup = { kind: 'accepted', receipt: outcome.receipt };
       client.setQueryData(lookupKey(intentId), accepted);
     }
