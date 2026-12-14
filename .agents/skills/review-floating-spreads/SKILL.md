@@ -1,6 +1,6 @@
 ---
 name: review-floating-spreads
-description: 只读列出当前所有两腿 pair 的利差：有 Boros 覆盖的按入场锁定的利差算（含到期与覆盖量），没有 Boros 的按现在、24h、7d、30d 的已结算资金费利差算。用于看哪些 pair 已经锁定、锁了多少、浮动的那几对利差有没有收窄或反转。
+description: 只读列出当前所有两腿 pair 的利差：有 Boros 覆盖的按入场锁定的利差算（含到期与覆盖量），没有 Boros 的按现在、24h、7d、30d 的已结算资金费利差算。用于看哪些 pair 已经锁定、锁了多少、浮动的那几对利差有没有收窄或反转；再次查看/相比上次时先报变化摘要。
 ---
 
 # 两腿 pair 的利差
@@ -19,6 +19,7 @@ description: 只读列出当前所有两腿 pair 的利差：有 Boros 覆盖的
 python3 .agents/skills/review-floating-spreads/spreads.py
 python3 .agents/skills/review-floating-spreads/spreads.py --coin ETH --coin DOGE
 python3 .agents/skills/review-floating-spreads/spreads.py --address 0x… --hours 24,168 --json
+python3 .agents/skills/review-floating-spreads/spreads.py --json --out /tmp/spreads-last.json  # 落盘供下次对比
 ```
 
 约 30–60 秒：每个 (场所, 币) 只取一次已结算历史；锁定段不取历史。退出码 0 为覆盖完整，2 为有缺口，1 为读不到切片账本。`warnings` 中的归属提示不算缺口。
@@ -48,6 +49,7 @@ Boros 覆盖从 `/api/asset-view/<address>` 读；地址默认取 `data/risk-mon
 - **锁定段**：报锁定利差、每个到期日、覆盖量与 pair 总量。不同到期日是独立 tranche，不能合并成一个持续到最晚日期的平均利率。这里折名义；Position 页头部的更高数字是同一 carry 折保证金。
 - **浮动段**：并列 `now`、24h、7d、30d。`now` 偏离窗口只说明当期偏离，不能单独证明趋势；结合多个窗口和结算节奏判断。任一窗口为负的 pair 单独点出。
 - **量**：分别报两段名义与名义加权利差，以及浮动段 USD/天。两段不能相加成一个利差；合计覆盖不完整时必须保留缺口说明。
+- **再次查看（与上一次运行对比）**：先给 delta 摘要——`now` 变号或 |Δ|≥1pp 的行逐行点名（旧值→新值）、两时点合计（`now`/24h/7d/30d 与 USD/天）并列、锁定段说明有无变化；其余行只点名变化最大的一两行或说与上次同量级。跨过结算点（尤其 8h 结算的 00:00/08:00 UTC）时注明 `now` 已换周期，两时点不能当同一序列连读；上次有 `--out` 落盘就读那份 JSON 的 `legs` 做腿级对比，没有则用上次的合计与行值。完成判据：变号或 ≥1pp 的行无一遗漏且带旧→新值，随后仍附完整两段表。
 
 完成判据：两段表格与判断齐备，数字带窗口名和 as-of，口径一句话交代清楚。
 
