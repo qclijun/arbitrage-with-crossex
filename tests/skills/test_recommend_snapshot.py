@@ -98,3 +98,16 @@ class SnapshotTest(unittest.TestCase):
         self.assertIn('BTC', text)
         self.assertIn('GAPS', text)
         self.assertLessEqual(len(text.splitlines()), 8)
+
+    def test_rejects_bool_version_and_preserves_bool_wire_fields(self):
+        import screen_cash
+        import screen_snapshot
+
+        self.capture()
+        obj = json.loads(self.path.read_text())
+        obj['version'] = True
+        obj['sha256'] = screen_snapshot._digest(obj['inputs'])
+        self.path.write_text(json.dumps(obj))
+        with patch.object(screen, 'api', side_effect=AssertionError), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(screen.main(['--snapshot-in', str(self.path)]), 1)
+        self.assertIs(screen_cash.wire({'flagUsd': True})['flagUsd'], True)

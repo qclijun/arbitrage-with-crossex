@@ -14,19 +14,23 @@ def midpoint(book):
     return (bid + ask) / 2 if 0 < bid <= ask else Decimal(0)
 
 
+def _apply_caps(price, cap, orders):
+    for rule, key in orders:
+        if rule.get(key) is not None:
+            cap = min(cap, price * dec(rule[key]))
+    return cap
+
+
 def shared_size(source, old, new, side, cap, rules):
     """Trade only units permitted on both changed legs, never round a cap up."""
     price = dec(source.get('referencePrice') or 0)
     if price <= 0:
         return None
-    limits = [rules.get(row.get(side + 'Symbol')) or {} for row in (old, new)]
-    return _lot_size(price, cap, [(r, 'maxMarketSize') for r in limits])
+    orders = [(rules.get(row.get(side + 'Symbol')) or {}, 'maxMarketSize') for row in (old, new)]
+    return _lot_size(price, _apply_caps(price, cap, orders), orders)
 
 
 def _lot_size(price, cap, orders):
-    for rule, key in orders:
-        if rule.get(key) is not None:
-            cap = min(cap, price * dec(rule[key]))
     steps = [dec(rule.get('lotSize') or 0) for rule, _ in orders]
     if min(steps) <= 0:
         return None
@@ -43,8 +47,9 @@ def full_sizes(source, old, new, cap, books, rules):
     maker = new['role'].get('makerSide')
     if maker not in SIDES:
         return None
-    target = books.get(new.get('shortSymbol')) or {}
-    prices.append(midpoint(target))
+    target_price = (midpoint(books.get(new.get('shortSymbol')) or {})
+                    or midpoint(books.get(new.get('longSymbol')) or {}))
+    prices.append(target_price)
     if min(prices) <= 0:
         return None
 
@@ -59,10 +64,9 @@ def full_sizes(source, old, new, cap, books, rules):
             touch = dec((books.get(symbol) or {}).get('bestAsk' if ask else 'bestBid') or 0)
             if touch <= 0:
                 return None
-            if rule.get(key) is not None:
-                cap = min(cap, reference * dec(rule[key]))
             orders.append((rule, key))
             touches.append(touch)
+        cap = _apply_caps(reference, cap, orders)
         pairs.append((reference, orders, touches))
 
     sizes = []

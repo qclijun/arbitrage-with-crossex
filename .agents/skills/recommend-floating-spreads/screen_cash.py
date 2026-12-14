@@ -27,7 +27,8 @@ _MONEY_FIELDS = {
 
 def wire(value, field=''):
     """Keep monetary amounts as decimal strings at the JSON boundary."""
-    if isinstance(value, (int, float)) and (field in _MONEY_FIELDS or field.endswith(('Usd', 'Qty', 'DepthUsd24h'))):
+    if (isinstance(value, (int, float)) and not isinstance(value, bool)
+            and (field in _MONEY_FIELDS or field.endswith(('Usd', 'Qty', 'DepthUsd24h')))):
         value = dec(value)
     if isinstance(value, Decimal):
         return format(value, 'f')

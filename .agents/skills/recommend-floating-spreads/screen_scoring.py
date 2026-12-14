@@ -14,7 +14,7 @@ def pair_key(obj):
 def _payback(cost_bp, apr_pct):
     if cost_bp is None or apr_pct is None or apr_pct <= 0.0:
         return None
-    return dec(cost_bp) * 365 / (dec(apr_pct) * 100)
+    return max(Decimal(0), dec(cost_bp)) * 365 / (dec(apr_pct) * 100)
 
 
 def score_and_classify(candidates, account_ctx, notional_usd=2000.0):

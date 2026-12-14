@@ -73,6 +73,8 @@ def assess_margin(account, positions, old, new, sides, size, qty, target_size, t
     available = account.get('availableMargin')
     remaining = dec(available) - required - reserve if available is not None and required is not None else None
     result.update(availableBeforeUsd=available, availableAfterReserveUsd=remaining)
+    if remaining is not None and remaining < 0:
+        result['marginStatus'] = 'BLOCKED'
     if None in (account.get('marginBalance'), account.get('initialMargin')):
         return result
     im, eq = dec(account['initialMargin']), dec(account['marginBalance'])

@@ -79,3 +79,32 @@ class LimitsTest(unittest.TestCase):
         self.assertEqual(scored[0]['role']['entryFeeBp'], D('3.00004'))
         self.assertEqual(scored[1]['role']['entryFeeBp'], D('3.00001'))
         self.assertEqual(scored[0]['costs']['rtBasisAwareMakerExitBp'], D('7.00008'))
+
+    def test_negative_payback_clamps_to_zero_and_tie_breaks_by_apr(self):
+        from screen_scoring import score_and_classify
+        rows = []
+        for cid, entry_bp, apr_val in (('neg-10', 10, 10), ('zero-20', 5, 20)):
+            row = dict(pair(cid), apr30d=apr_val, apr7d=apr_val, apr24h=apr_val, aprNow=apr_val,
+                       stability={'totalDays30': 30, 'posDays30': 30, 'minDaily30': 0.0})
+            row['role'] = dict(row['role'], rtMakerExitFeeBp=5, rtBothTakerFeeBp=8)
+            row['book'] = dict(row['book'], liveEntrySpreadBp=entry_bp, closeMakerExit7dMedBp=0,
+                               closeBothTaker7dMedBp=0, minTop5DepthUsd24h=10000, canWalkRatio24h=1.0)
+            rows.append(row)
+        recommended = score_and_classify(rows, {})['recommended']
+        self.assertEqual([r['id'] for r in recommended], ['zero-20', 'neg-10'])
+        self.assertEqual([r['costs']['paybackConservativeDays'] for r in recommended], [0, 0])
+
+    def test_full_sizes_falls_back_to_long_midpoint_when_short_mid_missing(self):
+        for rule in self.rules.values():
+            rule['minSize'] = '1'
+        self.new['role']['makerSide'] = 'long'
+        self.books['c'].pop('mid')
+        self.books['c'].pop('bestAsk')
+        r = self.compare()
+        self.assertEqual(r['targetQty'], 10)
+        self.assertNotEqual(r['category'], 'UNKNOWN')
+        self.books['d'].pop('mid')
+        self.books['d'].pop('bestAsk')
+        r = self.compare()
+        self.assertEqual(r['periods'], {})
+        self.assertEqual(r['category'], 'UNKNOWN')

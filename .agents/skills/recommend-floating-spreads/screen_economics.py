@@ -21,9 +21,10 @@ def _estimates(row, account, size, days):
     role, costs = row['role'], row['costs']
     buffer = account.get('bufferToWarn115Usd')
     after = cash_left = None
-    if im and buffer is not None and role['feesVerified']:
+    if im and role['feesVerified']:
         fee = size * dec(role['entryFeeBp']) / 10000
-        after = dec(buffer) - WARN * im - fee
+        if buffer is not None:
+            after = dec(buffer) - WARN * im - fee
         if account.get('availableMargin') is not None:
             cash_left = dec(account['availableMargin']) - im - max(0, fee)
     book = row.get('book') or {}

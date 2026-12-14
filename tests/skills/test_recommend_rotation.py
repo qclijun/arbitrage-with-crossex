@@ -201,3 +201,15 @@ class RotationTest(unittest.TestCase):
         self.assertEqual(r['releasedImUsd'], D('49.5'))
         self.rules['b']['minNotional'] = '496'
         self.assertEqual(self.compare()['periods'], {})
+
+    def test_negative_available_blocks_even_when_margin_balance_missing(self):
+        self.data['account']['availableMargin'] = '1'
+        self.data['account']['marginBalance'] = None
+        result = self.compare()
+        self.assertLess(result['availableAfterReserveUsd'], 0)
+        self.assertEqual(result['marginStatus'], 'BLOCKED')
+        self.assertEqual(result['category'], 'BLOCKED')
+        self.data['account']['risk']['counts']['UNKNOWN'] = 1
+        result = self.compare()
+        self.assertEqual(result['category'], 'UNKNOWN')
+        self.assertLess(result['availableAfterReserveUsd'], 0)

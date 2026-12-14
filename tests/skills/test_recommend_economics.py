@@ -200,3 +200,30 @@ class EconomicsTest(unittest.TestCase):
         self.assertEqual(report['gaps'], [])
         self.assertEqual(report['recommended'][0]['economics']['efficiencyRank'], 1)
         self.assertIn('14d efficiency', screen.format_report(report))
+
+    def test_new_entry_available_margin_boundary_and_buffer_independence(self):
+        r = pair()
+        d = setup_report(r)
+        d['account']['bufferToWarn115Usd'] = None
+        d['account']['availableMargin'] = '10'
+        enrich_report(d, [r], 30)
+        e = r['economics']
+        self.assertEqual(e['availableAfterEntryUsd'], D('-131'))
+        self.assertIsNone(e['bufferAfterEntryUsd'])
+        self.assertIsNone(e['efficiencyRank'])
+
+        d['account']['bufferToWarn115Usd'] = 300
+        d['account']['availableMargin'] = '141'
+        enrich_report(d, [r], 30)
+        self.assertEqual(r['economics']['availableAfterEntryUsd'], 0)
+        self.assertEqual(r['economics']['efficiencyRank'], 1)
+
+        d['account']['availableMargin'] = '140.99'
+        enrich_report(d, [r], 30)
+        self.assertEqual(r['economics']['availableAfterEntryUsd'], D('-0.01'))
+        self.assertIsNone(r['economics']['efficiencyRank'])
+
+        d['account']['availableMargin'] = None
+        enrich_report(d, [r], 30)
+        self.assertIsNone(r['economics']['availableAfterEntryUsd'])
+        self.assertIsNone(r['economics']['efficiencyRank'])

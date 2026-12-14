@@ -26,7 +26,7 @@ Why: in 1.7.5 a held Boros single that covered only part of a perp unit turned t
 - Match surrounding strict TypeScript style: two spaces, single quotes, semicolons. Add offline unit/server tests for behavior changes.
 - Verify on demand by scope (see [development](docs/agents/development.md#build-test-and-development-commands)): run `yarn verify:fast` (`tsc --noEmit` + token budget) and targeted `vitest run <files>` (plus `yarn --cwd web typecheck` and targeted `yarn test:web -- <files>` only when `web/` or shared API types change); run the subsystem test glob before commit, and reserve full `yarn verify` / `yarn --cwd web build` for cross-cutting changes or releases.
 - Keep committed text files under 5,000 estimated tokens; the `.githooks/pre-commit` guard enforces it on staged files and `yarn verify` on the whole tree. Split oversized files rather than raising `.token-budget.json` — see [development](docs/agents/development.md#file-size-budget).
-- Python tools under `scripts/` and `.agents/skills/*/` are standard-library-only and read-only; `yarn verify` does not cover them. Run the relevant `tests/monitor`, `tests/screening`, `tests/latency` or `tests/skills` unittest suite.
+- Python tools under `scripts/` and `.agents/skills/*/` are standard-library-only and read-only toward venues, engine state, and repo databases (opt-in local snapshot export writes only to an explicit path outside the repo); `yarn verify` does not cover them. Run the relevant `tests/monitor`, `tests/screening`, `tests/latency` or `tests/skills` unittest suite.
 - Server tests use `app.inject()` with real HTTP blocked; never `listen()`.
 
 ## Read when relevant

@@ -86,7 +86,8 @@ def evaluate(inputs, horizon=None, top=None):
 def replay(path, horizon=None, top=None):
     try:
         envelope = json.loads(Path(path).read_bytes())
-        if envelope['version'] != VERSION or envelope['sha256'] != _digest(envelope['inputs']):
+        if (type(envelope['version']) is not int or envelope['version'] != VERSION
+                or envelope['sha256'] != _digest(envelope['inputs'])):
             raise ValueError('snapshot version or checksum mismatch')
         report = evaluate(envelope['inputs'], horizon, top)
     except (KeyError, TypeError, ValueError, ArithmeticError, AttributeError, IndexError) as exc:
