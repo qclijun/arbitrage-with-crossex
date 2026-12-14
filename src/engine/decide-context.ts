@@ -2,6 +2,8 @@ import type { EntryQuoteFailure } from './types';
 
 export const WAITING_MAKER_BOOK_REASON = 'waiting for maker book';
 export const WAITING_HEDGE_BOOK_REASON = 'waiting for hedge book';
+export const WAITING_CANCEL_SETTLE_REASON = 'waiting for cancel to settle';
+export const HEDGE_BOOK_RETRY_REASON = 'hedge book unavailable — retrying';
 
 /** Read-only market inputs supplied by the loop to the pure decision boundary. */
 export interface DecideCtx {
@@ -29,6 +31,10 @@ export interface DecideCtx {
   entryQuoteB?: string | null;
   /** Opening depth read in flight; no new floor observation yet. */
   entryQuotePending?: boolean;
+  /** Resting hedge-book read intentionally deferred (healthy throttle or transient retry backoff). */
+  entryQuoteDeferred?: boolean;
+  /** Cancel request already acked by venue and still within settle observation window. */
+  cancelAckPending?: boolean;
   /** Opening maker best-quote read in flight; no fresh maker quote yet. */
   makerQuotePending?: boolean;
   entryQuoteBFailure?: EntryQuoteFailure | null;

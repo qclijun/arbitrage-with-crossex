@@ -419,6 +419,16 @@ export interface Tuning {
   BOOK_OUTAGE_CANCEL_MS: number;
   /** Max age a gateway-NEW order may still count as unrested on a bare CANCELLED. */
   UNRESTED_NEW_MAX_MS: number;
+  /** Healthy resting hedge-book poll interval (ms) during OPENING. */
+  RESTING_HEDGE_BOOK_CHECK_MS: number;
+  /** Retry backoff (ms) after a transient hedge-book failure while resting. */
+  HEDGE_BOOK_RETRY_BACKOFF_MS: number;
+  /** Consecutive transient hedge-book failures before canceling a resting maker. */
+  HEDGE_BOOK_FAIL_CANCEL_COUNT: number;
+  /** Max continuous hedge-book outage (ms) before canceling a resting maker. */
+  HEDGE_BOOK_OUTAGE_CANCEL_MS: number;
+  /** Observation window (ms) after cancel ok before retrying an OPEN order. */
+  CANCEL_SETTLE_WAIT_MS: number;
 }
 
 export const TUNING: Tuning = {
@@ -443,4 +453,9 @@ export const TUNING: Tuning = {
   RESTING_BOOK_CHECK_MS: 5_000,
   BOOK_OUTAGE_CANCEL_MS: 30_000,
   UNRESTED_NEW_MAX_MS: 5_000,
+  RESTING_HEDGE_BOOK_CHECK_MS: 2_500,
+  HEDGE_BOOK_RETRY_BACKOFF_MS: 500,
+  HEDGE_BOOK_FAIL_CANCEL_COUNT: 3,
+  HEDGE_BOOK_OUTAGE_CANCEL_MS: 5_000,
+  CANCEL_SETTLE_WAIT_MS: 1_000,
 };

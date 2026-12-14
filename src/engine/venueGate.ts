@@ -115,7 +115,7 @@ export function gateVenue(getClients: () => Clients,
   // adds no value but can stall the whole loop on a slow venue. 1s keeps prices
   // fresh enough for sizing/pegging while making back-to-back ticks cheap.
   const PRICE_TTL_MS = 1_000;
-  const priceCache = new Map<string, { at: number; receivedAt: number; storedMono: number; value: string | null }>();
+  const priceCache = new Map<string, { at: number; receivedAt: number; storedMono: number; value: string }>();
   const priceInflight = new Map<string, Promise<string | null>>();
   const entryQuoteFailures = new Map<string, VenueBookFailure | null>();
   // No two-sided book: fall back to the held position's mark, so a close can still size.
@@ -131,7 +131,7 @@ export function gateVenue(getClients: () => Clients,
     const nowMs = Date.now();
     if (hit && nowMs - hit.at < PRICE_TTL_MS) {
       recordObservation(evidence, 'cache', { contract, cacheKey: key, cacheHit: true, cacheWrittenUtcMs: hit.receivedAt,
-        cacheResidenceMs: performance.now() - hit.storedMono, outcome: hit.value === null ? 'unknown' : 'ok' });
+        cacheResidenceMs: performance.now() - hit.storedMono, outcome: 'ok' });
       return hit.value;
     }
     const existing = priceInflight.get(key);
@@ -139,7 +139,7 @@ export function gateVenue(getClients: () => Clients,
     const request = (async () => {
       const value = await fetch();
       const receivedAt = Date.now();
-      priceCache.set(key, { at: nowMs, receivedAt, storedMono: performance.now(), value });
+      if (value !== null) priceCache.set(key, { at: receivedAt, receivedAt, storedMono: performance.now(), value });
       recordObservation(evidence, 'cache', { contract, cacheKey: key, cacheHit: false, cacheWrittenUtcMs: receivedAt,
         receivedUtcMs: receivedAt, cacheResidenceMs: 0, outcome: value === null ? 'unknown' : 'ok' });
       return value;

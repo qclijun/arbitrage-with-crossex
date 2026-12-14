@@ -5,6 +5,8 @@ export interface HedgeQuote {
   entryQuoteB: string | null;
   entryQuoteBFailure?: EntryQuoteFailure | null;
   entryQuoteAgeMs?: number;
+  entryQuoteStartedAt?: number;
+  entryQuoteReceiptAt?: number;
   markEntryQuoteUsed?: () => void;
   consumeEntryQuote?: () => void;
   entryQuotePending?: never;
@@ -13,6 +15,8 @@ export interface HedgeQuote {
 export type OpeningQuote = HedgeQuote | {
   entryQuoteB: null;
   entryQuotePending: true;
+  entryQuoteStartedAt?: number;
+  entryQuoteReceiptAt?: never;
   entryQuoteBFailure?: never;
   entryQuoteAgeMs?: never;
   markEntryQuoteUsed?: never;
@@ -35,10 +39,10 @@ export async function pollOpeningQuote(
   control?: QuotePollControl,
 ): Promise<OpeningQuote> {
   const result = await entryPoll.poll(venue, clock, pairId, `${clientId ?? ''}\0${qty}`, fetch, control);
-  if (result.pending) return { entryQuoteB: null, entryQuotePending: true };
+  if (result.pending) return { entryQuoteB: null, entryQuotePending: true, entryQuoteStartedAt: result.startedAt };
   const quote = result.value;
   const aged = quote.entryQuoteAgeMs === undefined
     ? quote
     : { ...quote, entryQuoteAgeMs: quote.entryQuoteAgeMs + result.checkedAt - result.receiptAt };
-  return { ...aged, consumeEntryQuote: result.consume };
+  return { ...aged, entryQuoteStartedAt: result.startedAt, entryQuoteReceiptAt: result.receiptAt, consumeEntryQuote: result.consume };
 }

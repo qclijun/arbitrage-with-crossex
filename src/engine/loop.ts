@@ -1,6 +1,8 @@
+import { forgetCancelAck, isCancelAckWaiting, markCancelAcked } from './cancel-wait';
 import { entrySpreadBp, openingQuoteQty } from './entry-spread';
 import { recordEntrySpreadSnapshot } from './entry-spread-observation';
 import { forgetEntryQuotes, readEntryPrices } from './entry-quotes';
+import { forgetOpeningHedgeGuard } from './opening-hedge-guard';
 import { WAITING_HEDGE_BOOK_REASON, WAITING_MAKER_BOOK_REASON, type DecideCtx } from './decide-context';
 import { forgetOpeningMakerQuote, gradeMakerBookOutage, readOpeningMakerQuote } from './opening-maker-quote';
 /**
@@ -228,6 +230,7 @@ function applySnapshot(deps: LoopDeps, pair: PairRow, o: OrderRow, snap: OrderSn
 
   // Terminal side effects on the PAIR (backoffs/streaks) — committed levels.
   if (patch.state === 'CLOSED') {
+    forgetCancelAck(deps.venue, o.clientId);
     const reason = patch.closeReason!;
     if (o.leg === 'A') {
       const executed = fx(patch.cumQty ?? o.cumQty);
@@ -352,9 +355,11 @@ function bumpClipWall(deps: LoopDeps, pair: PairRow, now: number): void {
  * for "completing the remainder at market", not "giving up". */
 function bumpPostOnlyWall(deps: LoopDeps, pair: PairRow, now: number): void {
   const n = pair.postOnlyRejects + 1;
+  const cap = tuning(deps).POC_BACKOFF_MS;
+  const backoffMs = Math.min(cap, n === 1 ? 300 : n === 2 ? 800 : cap);
   deps.store.updatePair(pair.id, {
     postOnlyRejects: n,
-    makerNotBefore: now + tuning(deps).POC_BACKOFF_MS,
+    makerNotBefore: now + backoffMs,
   });
   if (n >= tuning(deps).MAX_POST_ONLY_REJECTS) {
     deps.store.alert(
@@ -442,6 +447,7 @@ async function resolvePending(deps: LoopDeps, pair: PairRow, o: OrderRow): Promi
       quarantinedStatus: null,
       resolvedAt: now,
     });
+    forgetCancelAck(deps.venue, o.clientId);
     return;
   }
   deps.store.alert(
@@ -599,7 +605,10 @@ async function performPlace(
 }
 
 async function performCancel(deps: LoopDeps, pair: PairRow, o: OrderRow, reprice?: RepriceBudget): Promise<void> {
-  if (o.leg === 'A' && o.kind === 'maker') forgetOpeningMakerQuote(deps.venue, pair.id);
+  if (o.leg === 'A' && o.kind === 'maker') {
+    forgetOpeningMakerQuote(deps.venue, pair.id);
+    forgetOpeningHedgeGuard(deps.venue, pair.id);
+  }
   const ref = { venueOrderId: o.venueOrderId ?? undefined, clientText: o.clientId };
   let request: ReturnType<VenuePort['cancel']>;
   if (reprice && !o.cancelRequested) {
@@ -620,6 +629,8 @@ async function performCancel(deps: LoopDeps, pair: PairRow, o: OrderRow, reprice
   // (no further fills can land), an unknown outcome is irrelevant — the loop
   // keeps observing the order until the venue reports a terminal cum.
   const outcome = await request;
+  if (outcome.kind === 'ok') markCancelAcked(deps.venue, o.clientId, deps.clock.now() + tuning(deps).CANCEL_SETTLE_WAIT_MS);
+  else forgetCancelAck(deps.venue, o.clientId);
 
   // THE WAY OUT OF A QUARANTINE. An unclassifiable status freezes the pair, and
   // quarantine only clears when a LATER read returns a status we know — which a
@@ -652,6 +663,7 @@ async function performCancel(deps: LoopDeps, pair: PairRow, o: OrderRow, reprice
     quarantinedStatus: null,
     resolvedAt: deps.clock.now(),
   });
+  forgetCancelAck(deps.venue, o.clientId);
   deps.store.alert(
     'warn',
     pair.id,
@@ -756,6 +768,7 @@ async function tickPairCore(deps: LoopDeps, pairId: string): Promise<Action> {
     forgetEntryQuotes(deps.venue, pairId);
     forgetOpeningMakerQuote(deps.venue, pairId);
     forgetHedgeWait(deps.store, pairId);
+    for (const o of deps.store.listOrders(pairId)) forgetCancelAck(deps.venue, o.clientId);
     return { type: 'idle', reason: 'done' };
   }
 
@@ -855,10 +868,15 @@ async function tickPairCore(deps: LoopDeps, pairId: string): Promise<Action> {
   const makerQuoteQty = openingQuoteQty(pair, proj);
   const needEntryQuote = !frozen && (pair.mode === 'OPENING' || pair.mode === 'CONVERTING') &&
     pair.entryFloorBp != null && pair.b !== null && fx(makerQuoteQty) > 0n;
+  const cancelAckPending =
+    proj.makerOrder?.state === 'OPEN' &&
+    proj.makerOrder.cancelRequested === 1 &&
+    isCancelAckWaiting(deps.venue, proj.makerOrder.clientId, deps.clock.now());
   const skipMaker = optimized && (needTouch || needBest || needRefA || needEntryQuote) && decideBeforeMakerPrices(pair, proj, deps.clock.now(), {
     touchA: null, bestA: null, bookOutageObservedAt: null,
     refB: knownRefB === undefined ? '0' : knownRefB, refA: '0',
     maxClip: pair.maxClip ?? tuning(deps).MAX_CLIP,
+    cancelAckPending,
   }) !== null;
   const fetchTouch = needTouch && !skipMaker;
   const fetchBest = needBest && !skipMaker;
@@ -873,6 +891,7 @@ async function tickPairCore(deps: LoopDeps, pairId: string): Promise<Action> {
   const { entryQuoteQty, entryQuoteAgeMs, markEntryQuoteUsed, consumeEntryQuote, entryQuoteSkipped, ...entryPrices } = await readEntryPrices(deps, pair, proj, {
     refB,
     maxClip: pair.maxClip ?? tuning(deps).MAX_CLIP,
+    cancelAckPending,
   }, fetchRefA, needEntryQuote && !skipMaker);
   // Never mix pre-await prices with a Stop/Convert/quote-mode edit committed during IO.
   const changedAfterPrices = changedPriceIntent(deps, pair);
@@ -886,6 +905,7 @@ async function tickPairCore(deps: LoopDeps, pairId: string): Promise<Action> {
     bestA: makerQuote?.bestA ?? null,
     makerQuotePending: makerQuote?.makerQuotePending,
     bookOutageObservedAt: outageObservedAt,
+    cancelAckPending,
     // '0' (unused) when no hedge is owed; a real fetch only when one is.
     refB,
     maxClip: pair.maxClip ?? tuning(deps).MAX_CLIP,
@@ -943,7 +963,10 @@ async function tickPairCore(deps: LoopDeps, pairId: string): Promise<Action> {
       forgetEntryQuotes(deps.venue, pairId);
       forgetOpeningMakerQuote(deps.venue, pairId);
     }
-    if (mode === 'DONE') forgetHedgeWait(deps.store, pairId);
+    if (mode === 'DONE') {
+      forgetHedgeWait(deps.store, pairId);
+      for (const o of deps.store.listOrders(pairId)) forgetCancelAck(deps.venue, o.clientId);
+    }
   }
   return action;
 }

@@ -58,4 +58,34 @@ describe('quantity depth taker quote', () => {
     expect(await venue.takerQuote('BINANCE_FUTURE_ETH_USDT', 'BUY', '1', undefined, true)).toBe('105');
     expect(await venue.takerQuote('BINANCE_FUTURE_ETH_USDT', 'BUY', '1')).toBe('105');
   });
+
+  it('anchors the 1 s cache TTL at receipt time so slow responses remain reusable', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'performance'] });
+    try {
+      vi.mocked(fetchVenueBook).mockClear();
+      const venue = gateVenue(() => ({}) as Clients);
+      vi.mocked(fetchVenueBook).mockImplementationOnce(
+        () => new Promise(resolve => setTimeout(() => resolve({ bids: [[99, 1]], asks: [[101, 1]], ts: 0 }), 900)),
+      );
+      const first = venue.takerQuote('BINANCE_FUTURE_ETH_USDT', 'BUY', '1');
+      await vi.advanceTimersByTimeAsync(900); // receivedAt = 900
+      expect(await first).toBe('101');
+      await vi.advanceTimersByTimeAsync(200); // t=1_100: 200ms after receipt, 1_100ms after start
+      expect(await venue.takerQuote('BINANCE_FUTURE_ETH_USDT', 'BUY', '1')).toBe('101');
+      expect(fetchVenueBook).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('never caches null responses so transient book failures retry immediately', async () => {
+    vi.mocked(fetchVenueBook).mockClear();
+    const venue = gateVenue(() => ({}) as Clients);
+    vi.mocked(fetchVenueBook)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ bids: [[99, 1]], asks: [[101, 1]], ts: 0 });
+    expect(await venue.takerQuote('DERIBIT_FUTURE_BTC_USDC', 'BUY', '1')).toBeNull();
+    expect(await venue.takerQuote('DERIBIT_FUTURE_BTC_USDC', 'BUY', '1')).toBe('101');
+    expect(fetchVenueBook).toHaveBeenCalledTimes(2);
+  });
 });

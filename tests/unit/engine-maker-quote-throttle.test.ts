@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { decideBeforeMakerPrices, project } from '../../src/engine/decide';
+import { HEDGE_BOOK_RETRY_REASON } from '../../src/engine/decide-context';
 import { ENTRY_MAKER_PAUSE_REASON } from '../../src/engine/entry-spread';
 import { readEntrySpreadSnapshot } from '../../src/engine/entry-spread-observation';
 import { tickPair } from '../../src/engine/loop';
@@ -277,7 +278,7 @@ describe('best resting maker-leg health-check throttling inside REPRICE_MIN_INTE
     expect(Number(cancelSnap?.spreadBp)).toBeLessThan(0);
     expect(cancelSnap?.pauseReason).toBe(ENTRY_MAKER_PAUSE_REASON);
 
-    // Hedge book failure on a throttled tick still records quoteFailure cleanly.
+    // Hedge book throttle & 429 transient grace: t=2_000 stays throttled, t=3_500..4_000 retries with quoteFailure, 3rd 429 cancels.
     const wFailB = mkWorld({ pricePolicy: 'best', a: { tick: '0.1' }, deadlineInMs: null });
     worlds.push(wFailB);
     wFailB.store.updatePair(wFailB.pairId, { entryFloorBp: '0' });
@@ -287,7 +288,22 @@ describe('best resting maker-leg health-check throttling inside REPRICE_MIN_INTE
     await tickPair(wFailB.deps, wFailB.pairId); // t=1_000 baseline
     wFailB.venue.books.delete(B_CONTRACT);
     Object.assign(wFailB.venue, { entryQuoteFailure: () => ({ category: 'http', stage: 'book', httpStatus: 429 }) });
-    wFailB.clock.advance(1_000);
+    const takerSpyFail = vi.spyOn(wFailB.venue, 'takerQuote');
+    wFailB.clock.advance(1_000); // t=2_000 inside 2_500ms resting hedge throttle
+    expect(await tickPair(wFailB.deps, wFailB.pairId)).toEqual({ type: 'idle', reason: 'maker resting' });
+    expect(takerSpyFail).not.toHaveBeenCalled();
+
+    wFailB.clock.advance(1_500); // t=3_500 -> 1st 429 enters transient grace & records failure
+    expect(await tickPair(wFailB.deps, wFailB.pairId)).toEqual({ type: 'idle', reason: HEDGE_BOOK_RETRY_REASON });
+    expect(readEntrySpreadSnapshot(wFailB.store, wFailB.store.getPair(wFailB.pairId)!)).toMatchObject({
+      spreadBp: null,
+      quoteFailure: { category: 'http', stage: 'book', httpStatus: 429 },
+    });
+
+    wFailB.clock.advance(TUNING.HEDGE_BOOK_RETRY_BACKOFF_MS); // t=4_000 -> 2nd 429 still within grace
+    expect(await tickPair(wFailB.deps, wFailB.pairId)).toEqual({ type: 'idle', reason: HEDGE_BOOK_RETRY_REASON });
+
+    wFailB.clock.advance(TUNING.HEDGE_BOOK_RETRY_BACKOFF_MS); // t=4_500 -> 3rd 429 triggers protective cancel
     expect(await tickPair(wFailB.deps, wFailB.pairId)).toMatchObject({ type: 'cancel', reprice: 'entry-floor' });
     expect(readEntrySpreadSnapshot(wFailB.store, wFailB.store.getPair(wFailB.pairId)!)).toMatchObject({
       spreadBp: null,

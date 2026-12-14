@@ -4,7 +4,7 @@ import { observeCall, type ObservationContext } from './observation';
 import { createOpeningQuotePoll } from './opening-quote-poll';
 import { TUNING, type Clock, type OrderRow, type PairRow, type Projection, type VenuePort } from './types';
 
-export type OpeningMakerQuoteSkipReason = 'cancel-requested' | 'repeg-cooldown' | 'resting-throttled';
+export type OpeningMakerQuoteSkipReason = 'cancel-requested' | 'repeg-cooldown' | 'resting-throttled' | 'maker-backoff';
 
 export type OpeningMakerQuote =
   | { bestA: string | null; makerQuotePending?: false; skipped?: never; makerQuoteStartedAt: number; consumeMakerQuote: () => void }
@@ -68,6 +68,14 @@ export async function readOpeningMakerQuote(
   const key = makerQuoteKey(pair, m);
   if (!resting) {
     healthyChecks.get(deps.venue)?.delete(pair.id);
+    const budgetsExhausted =
+      (pair.pricePolicy === 'best' && pair.postOnlyRejects >= TUNING.MAX_POST_ONLY_REJECTS) ||
+      pair.pocRejects >= TUNING.MAX_POC_REJECTS ||
+      (pair.entryFloorBp != null && pair.b !== null && pair.entryFloorRepriceCount >= TUNING.MAX_ENTRY_FLOOR_REPRICE_CYCLES);
+    if (now < pair.makerNotBefore && !budgetsExhausted) {
+      forgetOpeningMakerQuote(deps.venue, pair.id);
+      return { bestA: null, skipped: 'maker-backoff' };
+    }
   } else if (m.cancelRequested) {
     forgetOpeningMakerQuote(deps.venue, pair.id);
     return { bestA: null, skipped: 'cancel-requested' };

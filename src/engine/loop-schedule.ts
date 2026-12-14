@@ -78,6 +78,8 @@ export function startLoopScheduler(
     if (fullPass) flagSleep();
     let acted = false;
     let makerOpen = false;
+    let minBackoffWaitMs = Infinity;
+    const fast = deps.tuning?.FAST_TICK_MS ?? TUNING.FAST_TICK_MS;
     const checked = new Set<string>();
 
     const checkPair = async (pairId: string): Promise<void> => {
@@ -87,7 +89,15 @@ export function startLoopScheduler(
       try {
         const action = await tickPair(tickDeps, pairId);
         if (action.type !== 'idle') acted = true;
-        else if (makerFastPoll(deps.makerFastPoll, deps.store, pairId)) makerOpen = true;
+        else {
+          if (makerFastPoll(deps.makerFastPoll, deps.store, pairId)) makerOpen = true;
+          if (action.reason === 'maker backoff') {
+            const pair = deps.store.getPair(pairId);
+            if (pair && pair.makerNotBefore > deps.clock.now()) {
+              minBackoffWaitMs = Math.min(minBackoffWaitMs, Math.max(fast, pair.makerNotBefore - deps.clock.now()));
+            }
+          }
+        }
       } catch (err) {
         if (opts?.signal?.aborted) return;
         try {
@@ -119,14 +129,17 @@ export function startLoopScheduler(
     } finally {
       running = false;
       if (opts?.signal?.aborted) return;
-      const fast = deps.tuning?.FAST_TICK_MS ?? TUNING.FAST_TICK_MS;
       if (wakeQueued) {
         wakeQueued = false;
         arm(0);
       } else if (fullPass) {
-        arm(acted ? fast : makerOpen ? deps.makerFastPollMs ?? fast : deps.tuning?.TICK_MS ?? TUNING.TICK_MS);
-      } else if (acted && deps.clock.now() + fast < (scheduledAt ?? Infinity)) {
-        arm(fast);
+        const baseDelay = acted ? fast : makerOpen ? deps.makerFastPollMs ?? fast : deps.tuning?.TICK_MS ?? TUNING.TICK_MS;
+        arm(Math.min(baseDelay, minBackoffWaitMs));
+      } else {
+        const nextWake = acted ? fast : minBackoffWaitMs;
+        if (nextWake < Infinity && deps.clock.now() + nextWake < (scheduledAt ?? Infinity)) {
+          arm(nextWake);
+        }
       }
       scheduleReady();
     }

@@ -5,7 +5,13 @@
  * submission protocol in loop.ts is the whole correctness review surface.
  */
 import { ENTRY_MAKER_PAUSE_REASON, ENTRY_TAKER_PAUSE_REASON, entrySpreadBelowFloor, makerIntentPrice, openingQuoteQty } from './entry-spread';
-import { WAITING_HEDGE_BOOK_REASON, WAITING_MAKER_BOOK_REASON, type DecideCtx } from './decide-context';
+import {
+  HEDGE_BOOK_RETRY_REASON,
+  WAITING_CANCEL_SETTLE_REASON,
+  WAITING_HEDGE_BOOK_REASON,
+  WAITING_MAKER_BOOK_REASON,
+  type DecideCtx,
+} from './decide-context';
 export type { DecideCtx } from './decide-context';
 import { classifyGateError } from '../core/errors';
 import { roundToStep, sigFigsDirectional, stripZeros } from '../core/numbers';
@@ -326,6 +332,10 @@ function decideCore(pair: PairRow, p: Projection, now: number, ctx: DecideCtx, d
   if (leverage) return leverage;
 
   const m = p.makerOrder;
+  const cancelOrWait = (o: OrderRow): Action =>
+    o.cancelRequested && ctx.cancelAckPending
+      ? { type: 'idle', reason: WAITING_CANCEL_SETTLE_REASON }
+      : { type: 'cancel', order: o };
 
   // A maker cancel is ALWAYS safe — risk-reducing, idempotent, and needs no
   // sizing math — so it must NOT wait out the in-doubt freeze below. A Stop /
@@ -454,11 +464,11 @@ function decideCore(pair: PairRow, p: Projection, now: number, ctx: DecideCtx, d
   switch (pair.mode) {
     case 'HALTED':
       // Stop acquiring exposure that cannot be hedged: the maker must not rest.
-      if (m && m.state === 'OPEN') return { type: 'cancel', order: m };
+      if (m && m.state === 'OPEN') return cancelOrWait(m);
       return { type: 'idle', reason: 'halted — awaiting operator' };
 
     case 'STOPPING': {
-      if (m && m.state === 'OPEN') return { type: 'cancel', order: m };
+      if (m && m.state === 'OPEN') return cancelOrWait(m);
       if (hedgeGaveUp && pair.b) {
         if (!p.allSettled) return { type: 'idle', reason: 'waiting for orders to settle' };
         const why = `hedge leg refused ${p.hedgeReduceOnlyRefusals} times — its position may already be closed`;
@@ -476,7 +486,7 @@ function decideCore(pair: PairRow, p: Projection, now: number, ctx: DecideCtx, d
     }
 
     case 'CONVERTING': {
-      if (m && m.state === 'OPEN') return { type: 'cancel', order: m };
+      if (m && m.state === 'OPEN') return cancelOrWait(m);
       // A-leg failure budget: repeated zero-progress clip terminals (definite
       // rejects — e.g. REDUCE_ONLY when the position vanished, margin walls —
       // or persistent banded whiffs) must TERMINATE the deal honestly, not
@@ -540,30 +550,42 @@ function decideCore(pair: PairRow, p: Projection, now: number, ctx: DecideCtx, d
       // filled to target while nothing hedged it. loop.ts counts the stall so
       // HALTED stays reachable.
       if (hedgeOwed && hedgeSized === null) {
-        if (m && m.state === 'OPEN') return { type: 'cancel', order: m };
+        if (m && m.state === 'OPEN') return cancelOrWait(m);
         return { type: 'idle', reason: 'acquisition paused: hedge owed but cannot be sized (no reference price)' };
       }
       if (hedgeOwed && now < pair.hedgeNotBefore) {
-        if (m && m.state === 'OPEN') return { type: 'cancel', order: m };
+        if (m && m.state === 'OPEN') return cancelOrWait(m);
         return { type: 'idle', reason: 'acquisition paused: hedge failed, waiting out its backoff' };
       }
       if ((pair.entryFloorBp != null || needsBestMakerQuote(pair)) && m?.state === 'OPEN' && m.cancelRequested) {
-        return { type: 'cancel', order: m };
+        return cancelOrWait(m);
       }
       if (isOpeningTargetSettled(pair, p)) {
         return finishIfSettled(pair, p, 'target reached', hedgeSized);
+      }
+      const noLiveMaker = !m || m.state !== 'OPEN';
+      if (
+        noLiveMaker &&
+        now < pair.makerNotBefore &&
+        fx(p.residualA) > FX_ZERO &&
+        !(pair.pricePolicy === 'best' && pair.postOnlyRejects >= TUNING.MAX_POST_ONLY_REJECTS) &&
+        pair.pocRejects < TUNING.MAX_POC_REJECTS &&
+        !(pair.entryFloorBp != null && pair.b && pair.entryFloorRepriceCount >= TUNING.MAX_ENTRY_FLOOR_REPRICE_CYCLES)
+      ) {
+        return { type: 'idle', reason: 'maker backoff' };
       }
       if (deferMaker) return null;
       const makerPrice = makerIntentPrice(pair, ctx, now);
       const entryBlocked = pair.entryFloorBp != null && pair.b && fx(openingQuoteQty(pair, p)) > FX_ZERO &&
         entrySpreadBelowFloor(pair.a.side, makerPrice, ctx.entryQuoteB, pair.entryFloorBp);
       const restingEntryBlocked = !ctx.entryQuotePending && pair.entryFloorBp != null && pair.b && m?.state === 'OPEN' &&
+        !ctx.entryQuoteDeferred &&
         entrySpreadBelowFloor(pair.a.side, m.price, ctx.entryQuoteB, pair.entryFloorBp);
       if (restingEntryBlocked && m?.state === 'OPEN') return { type: 'cancel', order: m, reprice: 'entry-floor' };
       if (m && m.state === 'OPEN') {
         // Re-peg is an intent edit: live maker price ≠ intent price → converge.
         if (pair.limitPrice !== null && m.price !== pair.limitPrice) {
-          return { type: 'cancel', order: m };
+          return cancelOrWait(m);
         }
         // ---- book-outage pause (ticket 04) --------------------------------
         // A 'best' deal whose book is CURTAILED neither places nor reprices.
@@ -618,7 +640,10 @@ function decideCore(pair: PairRow, p: Projection, now: number, ctx: DecideCtx, d
           }
         }
         if (isRepegDue(pair, m, now, ctx.bestA)) return { type: 'cancel', order: m };
-        return { type: 'idle', reason: 'maker resting' };
+        return {
+          type: 'idle',
+          reason: ctx.entryQuoteDeferred && ctx.entryQuoteBFailure ? HEDGE_BOOK_RETRY_REASON : 'maker resting',
+        };
       }
       // No live maker (fresh pair, POC reject, insta-cancel, or post-repeg-cancel).
       // 'best' takes the fresh bare same-side best and NOTHING else: unlike
@@ -692,7 +717,6 @@ function decideCore(pair: PairRow, p: Projection, now: number, ctx: DecideCtx, d
       if (pair.entryFloorBp != null && pair.b && m?.cancelRequested && now - pair.lastMakerPlacementAt < TUNING.ENTRY_FLOOR_RECOVERY_MS) {
         return { type: 'idle', reason: 'entry spread recovery: reprice interval' };
       }
-      if (now < pair.makerNotBefore) return { type: 'idle', reason: 'maker backoff' };
       if (price === null || residual === null) {
         return { type: 'idle', reason: 'no price available — never place blind' };
       }
