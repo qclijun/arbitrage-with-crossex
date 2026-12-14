@@ -17,16 +17,32 @@ export const FINAL_MODES = new Set(['DONE']);
 export const previewFunding = (req: FundingPreviewRequest) => postJson<FundingPreview>('/funding/preview', req);
 
 /** An acceptance with no answer by then is given up on and looked up instead (ticket 14). */
-export const ACCEPT_TIMEOUT_MS = 15_000;
+export const ACCEPT_TIMEOUT_MS = 25_000;
 
-/** One send of the acceptance; no answer in time is a lost answer, not a refusal. */
-export async function acceptFunding(body: FundingAcceptBody, timeoutMs = ACCEPT_TIMEOUT_MS): Promise<FundingReceipt> {
+export type LateAcceptOutcome = { receipt: FundingReceipt } | { error: unknown };
+
+/** One send of the acceptance; no answer in time is a lost answer, not a refusal.
+ * If the underlying request still completes after timing out, `onLate` receives its answer. */
+export async function acceptFunding(
+  body: FundingAcceptBody,
+  timeoutMs = ACCEPT_TIMEOUT_MS,
+  onLate?: (outcome: LateAcceptOutcome) => void,
+): Promise<FundingReceipt> {
+  let timedOut = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  const req = postJson<FundingReceipt>('/funding/intents', body);
   const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new ApiError({ category: 'network', message: `no answer within ${timeoutMs / 1000} s`, retryable: false })), timeoutMs);
+    timer = setTimeout(() => {
+      timedOut = true;
+      reject(new ApiError({ category: 'network', message: `no answer within ${timeoutMs / 1000} s`, retryable: false }));
+    }, timeoutMs);
   });
+  void req.then(
+    (receipt) => { if (timedOut) onLate?.({ receipt }); },
+    (error) => { if (timedOut) onLate?.({ error }); },
+  );
   try {
-    return await Promise.race([postJson<FundingReceipt>('/funding/intents', body), timeout]);
+    return await Promise.race([req, timeout]);
   } finally {
     clearTimeout(timer);
   }

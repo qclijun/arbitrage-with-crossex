@@ -14,6 +14,9 @@ import { contentHash, type PreviewRequest } from './request';
 export const PREVIEW_TTL_MS = 60_000;
 /** Acceptance must still finish within 10 s of starting its fresh evidence round. */
 export const EVIDENCE_TTL_MS = 10_000;
+/** Hard wall-clock deadline for one evidence round, strictly below EVIDENCE_TTL_MS
+ * so a hung Gate read cannot push POST /api/funding/intents past client timeout. */
+export const EVIDENCE_READ_TIMEOUT_MS = 9_000;
 const RETAIN_MS = 120_000;
 
 export interface Preview {

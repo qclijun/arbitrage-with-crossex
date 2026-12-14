@@ -12,7 +12,8 @@ afterEach(() => nock.cleanAll());
 /** Production's engine-config.json signedPool.maxConnections (2026-11-08). */
 const ENGINE_SOCKETS = 4;
 
-it('funding reads use their own 8-socket pool; a credential commit retires both pools and close shuts both', async () => {
+it('funding reads use their own 16-socket pool; a credential commit retires both pools and close shuts both', async () => {
+  expect(FUNDING_READ_SOCKETS).toBe(16);
   gate().persist().get('/api/v4/crossex/accounts').query(true).reply(200, { user_id: 1 });
   let clients = makeClients({ key: TEST_KEY, secret: TEST_SECRET });
   const transports = createSignedTransports(() => clients, () => undefined);

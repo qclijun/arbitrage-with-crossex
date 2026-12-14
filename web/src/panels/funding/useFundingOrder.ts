@@ -167,7 +167,16 @@ export function useFundingOrder(opts: {
     setStage({ kind: 'sending', preview, deadline, intentId: body.intentId });
     const sentAt = now();
     try {
-      const receipt = await acceptFunding(body, acceptTimeoutMs);
+      const receipt = await acceptFunding(body, acceptTimeoutMs, (late) => {
+        if ('receipt' in late) {
+          submissions.settled(body.intentId, { receipt: late.receipt });
+        } else if (definitive(late.error)) {
+          submissions.settled(body.intentId, {
+            refused: true,
+            notice: `Intent ${body.intentId} was not accepted (${late.error.message}); you may preview again.`,
+          });
+        }
+      });
       submissions.settled(body.intentId, { receipt });
       setStage({ kind: 'draft' });
     } catch (err) {

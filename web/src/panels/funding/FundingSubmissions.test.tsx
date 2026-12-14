@@ -6,6 +6,7 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ACCEPT_TIMEOUT_MS } from '../../api/fundingIntents';
 import { fill, previewAndHold, renderForm, seedSubmission, servePreviews, storedSubmissions } from '../../test/fundingOrderForm';
 import { fundingPreview, fundingReceipt } from '../../test/fundingPreview';
 import { env, server } from '../../test/server';
@@ -155,5 +156,67 @@ describe('durable funding submissions', () => {
     fireEvent.pointerDown(screen.getByRole('button', { name: 'Hold to open' }));
     expect(await screen.findByText(/Not sent: intent intent-other-tab has no known result yet/)).toBeInTheDocument();
     expect(posts).toEqual([]);
+  });
+
+  it('sets default accept timeout above the server evidence deadline', () => {
+    expect(ACCEPT_TIMEOUT_MS).toBe(25_000);
+  });
+
+  it('releases the intent and shows a notice when a definitive 409 arrives after acceptTimeoutMs', async () => {
+    servePreviews(fundingPreview());
+    let releasePost!: () => void;
+    serveAccept(() => new Promise<Response>((resolve) => {
+      releasePost = () => resolve(HttpResponse.json({
+        ok: false,
+        error: { category: 'validation', label: 'admission-refused', message: 'positions could not be read', retryable: false },
+      }, { status: 409 }));
+    }));
+    server.use(http.get('/api/funding/intents/:id', () => notFound({ possible: true, until: fundingPreview().expiresAt })));
+    renderForm({ acceptTimeoutMs: 40 });
+    await fill();
+    await previewAndHold();
+    expect(await screen.findByText(/no known result yet/)).toBeInTheDocument();
+    releasePost();
+    expect(await screen.findByText(/was not accepted.*positions could not be read/)).toBeInTheDocument();
+    expect(storedSubmissions()).toEqual({});
+    expect(screen.getByRole('button', { name: 'Preview' })).toBeEnabled();
+  });
+
+  it.each([
+    ['500 error', () => HttpResponse.json({ ok: false, error: { category: 'unknown', message: 'boom', retryable: false } }, { status: 500 })],
+    ['409 intent-conflict', () => HttpResponse.json({
+      ok: false, error: { category: 'validation', label: 'intent-conflict', message: 'already accepted differently', retryable: false },
+    }, { status: 409 })],
+  ])('keeps blocking when a late %s arrives after acceptTimeoutMs', async (_name, reply) => {
+    servePreviews(fundingPreview());
+    let releasePost!: () => void;
+    serveAccept(() => new Promise<Response>((resolve) => {
+      releasePost = () => resolve(reply());
+    }));
+    server.use(http.get('/api/funding/intents/:id', () => notFound({ possible: true, until: fundingPreview().expiresAt })));
+    renderForm({ acceptTimeoutMs: 40 });
+    await fill();
+    await previewAndHold();
+    expect(await screen.findByText(/no known result yet/)).toBeInTheDocument();
+    releasePost();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.getByText(/no known result yet/)).toBeInTheDocument();
+    expect(Object.keys(storedSubmissions())).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'Preview' })).not.toBeInTheDocument();
+  });
+
+  it('transitions directly to the receipt when a late 202 arrives after acceptTimeoutMs', async () => {
+    servePreviews(fundingPreview());
+    let releasePost!: () => void;
+    serveAccept((body) => new Promise<Response>((resolve) => {
+      releasePost = () => resolve(HttpResponse.json(env(fundingReceipt(body.intentId, { mode: 'DONE' })), { status: 202 }));
+    }));
+    server.use(http.get('/api/funding/intents/:id', () => notFound({ possible: true, until: fundingPreview().expiresAt })));
+    renderForm({ acceptTimeoutMs: 40 });
+    await fill();
+    await previewAndHold();
+    expect(await screen.findByText(/no known result yet/)).toBeInTheDocument();
+    releasePost();
+    expect(await screen.findByText(/Accepted as intent/)).toBeInTheDocument();
   });
 });

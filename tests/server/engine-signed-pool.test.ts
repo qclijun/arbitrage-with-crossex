@@ -1,6 +1,6 @@
 import { afterEach, expect, it } from 'vitest';
 import { makeClients } from '../../src/core/clients';
-import { EngineTransport } from '../../src/core/engine-transport';
+import { EngineTransport, withRequestSignal } from '../../src/core/engine-transport';
 import { gateVenue } from '../../src/engine/venueGate';
 import { gate, orderBody, TEST_KEY, TEST_SECRET } from './helpers/gate-nock';
 
@@ -132,4 +132,42 @@ it('keeps failed client acquisition ambiguous without placing or falling back', 
   expect(await venue.getOrder({ clientText: 'tUnknownA1' })).toMatchObject({ kind: 'error' });
   expect(await venue.sweepForOrder('OKX_ETH_USDT', 'tUnknownA1', 0)).toEqual({ covered: false });
   expect(owner.stats().maxSockets).toBeNull();
+});
+
+it('withRequestSignal attaches AbortSignal to EngineTransport reads and aborts in-flight requests without affecting outside calls', async () => {
+  const clients = makeClients({ key: TEST_KEY, secret: TEST_SECRET });
+  const createClient = clients.engineClient!;
+  const seenSignals: Array<AbortSignal | undefined> = [];
+  let onEntered!: () => void;
+  const entered = new Promise<void>((resolve) => { onEntered = resolve; });
+  clients.engineClient = (http) => {
+    http.defaults.adapter = async (config) => {
+      const sig = config.signal as AbortSignal | undefined;
+      seenSignals.push(sig);
+      if (!sig) return { data: JSON.stringify({ user_id: 7 }), status: 200, statusText: 'OK', headers: {}, config };
+      onEntered();
+      return new Promise((_, reject) => {
+        const abort = () => reject(Object.assign(new Error('canceled'), { code: 'ERR_CANCELED' }));
+        if (sig.aborted) return abort();
+        sig.addEventListener('abort', abort, { once: true });
+      });
+    };
+    return createClient(http);
+  };
+  const owner = new EngineTransport(() => clients);
+  owners.push(owner);
+  owner.configure({ maxSockets: 4 });
+
+  expect((await owner.use((c) => c.getCrossexAccount())).body).toMatchObject({ userId: 7 });
+  expect(seenSignals[0]).toBeUndefined();
+
+  const controller = new AbortController();
+  const pending = withRequestSignal(controller.signal, () => owner.use((c) => c.getCrossexAccount()));
+  await entered;
+  controller.abort();
+  await expect(pending).rejects.toMatchObject({ code: 'ERR_CANCELED' });
+  expect(seenSignals[1]).toBe(controller.signal);
+
+  expect((await owner.use((c) => c.getCrossexAccount())).body).toMatchObject({ userId: 7 });
+  expect(seenSignals[2]).toBeUndefined();
 });

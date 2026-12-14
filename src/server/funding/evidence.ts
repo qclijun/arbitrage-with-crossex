@@ -49,9 +49,29 @@ export interface FundingEvidence {
   spreadHistory?: SpreadHistory | null;
 }
 
-const orNull = <T>(p: Promise<T>): Promise<T | null> => p.catch(() => null);
+/** Reject immediately when `signal` aborts while silencing late rejection of `p`. */
+export function raceAbort<T>(p: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return p;
+  if (signal.aborted) {
+    p.catch(() => {});
+    return Promise.reject(signal.reason ?? new Error('aborted'));
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => {
+      p.catch(() => {});
+      reject(signal.reason ?? new Error('aborted'));
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    p.then(
+      (v) => { signal.removeEventListener('abort', onAbort); resolve(v); },
+      (err) => { signal.removeEventListener('abort', onAbort); reject(err); },
+    );
+  });
+}
 
-export async function gatherEvidence(ports: FundingPorts, req: PreviewRequest, now: () => number): Promise<FundingEvidence> {
+const orNull = <T>(p: Promise<T>, signal?: AbortSignal): Promise<T | null> => raceAbort(p, signal).catch(() => null);
+
+export async function gatherEvidence(ports: FundingPorts, req: PreviewRequest, now: () => number, signal?: AbortSignal): Promise<FundingEvidence> {
   const readAt = now();
   const symbols = [req.short.symbol, req.long.symbol];
   const { reads } = ports;
@@ -62,14 +82,14 @@ export async function gatherEvidence(ports: FundingPorts, req: PreviewRequest, n
     long: { venue: req.long.venue, contractId: req.long.contractId },
   }, readAt);
   const [rules, leverageMax, leverage, costs, account, positions, openOrders] = await Promise.all([
-    orNull(reads.rules(symbols)),
-    orNull(reads.leverageMax(symbols)),
-    orNull(reads.leverage(symbols)),
-    readCostEvidence({ now: () => readAt, listFees: () => reads.fees(), fetchBook: reads.book },
+    orNull(reads.rules(symbols), signal),
+    orNull(reads.leverageMax(symbols), signal),
+    orNull(reads.leverage(symbols), signal),
+    readCostEvidence({ now: () => readAt, listFees: () => raceAbort(reads.fees(), signal), fetchBook: (ex, b, q) => raceAbort(reads.book(ex, b, q), signal) },
       { short: req.short.symbol, long: req.long.symbol }),
-    orNull(reads.account()),
-    orNull(reads.positions().then(signedPositions)),
-    orNull(reads.openOrders().then(openOrderContracts)),
+    orNull(reads.account(), signal),
+    orNull(reads.positions().then(signedPositions), signal),
+    orNull(reads.openOrders().then(openOrderContracts), signal),
   ]);
   const { readAt: _r, ...legCosts } = costs;
   const fx = stableParityRates(symbols.map((s) => parseSymbol(s).quote), currencyOf(req), readAt);

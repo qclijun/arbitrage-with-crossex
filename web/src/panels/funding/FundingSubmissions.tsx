@@ -32,7 +32,7 @@ interface SubmissionsApi {
   /** Durably record the intent; any answer but null says why it was not recorded and must not be sent. */
   record: (candidateId: string, body: FundingAcceptBody) => string | null;
   /** The single send's outcome. A refusal must be one the server made before writing anything. */
-  settled: (intentId: string, outcome: { receipt: FundingReceipt } | { refused: true } | { unknown: true }) => void;
+  settled: (intentId: string, outcome: { receipt: FundingReceipt } | { refused: true; notice?: string } | { unknown: true }) => void;
   /** Forget a finished receipt; the ledger keeps it. */
   dismiss: (intentId: string) => void;
 }
@@ -158,12 +158,13 @@ export function FundingSubmissionsProvider({ children }: { children: ReactNode }
   const settled = useCallback<SubmissionsApi['settled']>((intentId, outcome) => {
     const sent = current.current.find((s) => s.record.body.intentId === intentId);
     if ('refused' in outcome) {
-      if (sent) release(sent.record);
+      if (sent && sent.state.kind !== 'accepted') release(sent.record, outcome.notice);
     } else if ('receipt' in outcome) {
       const accepted: IntentLookup = { kind: 'accepted', receipt: outcome.receipt };
       client.setQueryData(lookupKey(intentId), accepted);
     }
     setInFlight((s) => {
+      if (!s.has(intentId)) return s;
       const next = new Set(s);
       next.delete(intentId);
       return next;

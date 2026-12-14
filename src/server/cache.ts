@@ -32,6 +32,8 @@ export const TTL = {
   trades: 5_000,
   /** History-orders page used only to label trades. */
   historyOrders: 30_000,
+  /** Venue IOC fill durations (`funding:executionTimes`) paginate up to 10 pages and are display-only. */
+  executionTimes: 300_000,
   /** Boros backend reads (markets, collaterals, txn history) — settlement
    * cadence is hourly at the fastest; 30s keeps the card feeling live. */
   boros: 30_000,

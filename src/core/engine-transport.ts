@@ -1,5 +1,6 @@
 /** Signed keep-alive transport: the engine's, and a separate instance for the funding reads
  * (src/server/funding/read-pool.ts). Selection is explicit; no production enablement here. */
+import { AsyncLocalStorage } from 'node:async_hooks';
 import https from 'node:https';
 import axios, { type AxiosProxyConfig } from 'axios';
 import { HttpsProxyAgent } from 'https-proxy-agent';
@@ -8,6 +9,13 @@ import { GATE_HTTP_TIMEOUT_MS, keepAliveAgentOptions, proxyRouteOf, type Clients
 
 export interface EnginePoolOptions { maxSockets: number; proxyOnly?: boolean }
 export type WithEngineClient = <T>(fn: (client: CrossExApi) => Promise<T>) => Promise<T>;
+
+const requestSignals = new AsyncLocalStorage<AbortSignal>();
+
+/** Run `fn` with an AbortSignal attached to every EngineTransport Axios call inside it. */
+export function withRequestSignal<T>(signal: AbortSignal, fn: () => Promise<T>): Promise<T> {
+  return requestSignals.run(signal, fn);
+}
 
 class Session {
   private readonly agent: https.Agent;
@@ -26,12 +34,20 @@ class Session {
     this.agent = route ? new HttpsProxyAgent(route, options) : new https.Agent(options);
     try {
       if (!clients.engineClient) throw new Error('Engine transport factory unavailable');
-      this.client = clients.engineClient(axios.create({
+      const http = axios.create({
         // Same SDK timeout; coverage of queue/CONNECT/TLS is not an E2E guarantee.
         timeout: GATE_HTTP_TIMEOUT_MS, proxy: false, httpsAgent: this.agent,
         // A signed redirect must not send KEY/SIGN to another origin.
         maxRedirects: 0,
-      }));
+      });
+      http.interceptors.request.use((config) => {
+        const signal = requestSignals.getStore();
+        if (signal) {
+          config.signal = config.signal ? AbortSignal.any([config.signal as AbortSignal, signal]) : signal;
+        }
+        return config;
+      });
+      this.client = clients.engineClient(http);
     } catch (err) { this.agent.destroy(); throw err; }
   }
 
