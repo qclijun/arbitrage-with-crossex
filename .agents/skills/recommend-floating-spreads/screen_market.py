@@ -71,6 +71,25 @@ def _daily_series_30d(s_rows, l_rows, sv, lv, cutoff_ms):
     }
 
 
+def settlement_boundary(cutoff):
+    interval = DAY_MS // 3  # 00:00, 08:00 and 16:00 UTC
+    return cutoff // interval * interval if cutoff else None
+
+
+def _daily_rate(rows, venue, cutoff):
+    """Seven consecutive days ending at a common UTC settlement boundary."""
+    if not rows or cutoff is None:
+        return None
+    window = [(ts, rate, hours) for (ts, rate, *_), hours in zip(rows, _infer_row_intervals(rows, venue))
+              if cutoff - 7 * DAY_MS < ts <= cutoff]
+    previous = cutoff - 7 * DAY_MS
+    for ts, _, hours in window:
+        if ts - previous != hours * 3600000:
+            return None
+        previous = ts
+    return sum(rate for _, rate, _ in window) / 7 if previous == cutoff else None
+
+
 def analyze_funding_stability(db_path, pair_specs, cutoff_ms):
     """Batch-read funding-history.sqlite once and compute 90d/30d stability per pair."""
     path = Path(db_path)
@@ -79,6 +98,7 @@ def analyze_funding_stability(db_path, pair_specs, cutoff_ms):
 
     out = {}
     leg_cache = {}
+    common = settlement_boundary(cutoff_ms)
     with closing(sqlite3.connect(f'file:{path}?mode=ro', uri=True)) as con:
         cur = con.cursor()
         by_vc = {(v, c): (int(lid), int(cut)) for lid, v, c, cut in cur.execute('SELECT id, venue, contract_id, cutoff FROM legs')}
@@ -108,6 +128,9 @@ def analyze_funding_stability(db_path, pair_specs, cutoff_ms):
             out[pid] = {
                 'status': 'ok',
                 'cutoffMs': eff_cut,
+                'stressCutoffMs': common,
+                'shortDailyRate7d': _daily_rate(s_rows, sv_u, common),
+                'longDailyRate7d': _daily_rate(l_rows, lv_u, common),
                 'posDays90': stab90['positiveDays'],
                 'totalDays90': stab90['totalDays'],
                 'medianDaily90': round(stab90['medianDailyApr'], 2) if stab90['medianDailyApr'] is not None else None,
@@ -230,8 +253,9 @@ def analyze_book_liquidity(db_path, pair_specs, now_ms, live_books, notional_usd
         _, open7, _, basis7, close_tt7, close_mk7 = _pair_book_window(s_7, l_7, maker_side, notional_usd)
 
         live_s, live_l = (live_books or {}).get(s_sym), (live_books or {}).get(l_sym)
-        live_entry = None
+        live_entry = live_close = None
         if live_s and live_l and live_s.get('bestAsk') and live_l.get('bestAsk') and live_s.get('bestBid') and live_l.get('bestBid'):
+            live_close = (float(live_l['bestBid']) / float(live_s['bestAsk']) - 1) * 1e4
             if maker_side == 'short':
                 sp, lp = float(live_s['bestAsk']), float(live_l['bestAsk'])
                 live_entry = (sp - lp) / lp * 1e4
@@ -249,6 +273,7 @@ def analyze_book_liquidity(db_path, pair_specs, now_ms, live_books, notional_usd
         depths = [d for d in (sc['medTop5DepthUsd24h'], lc['medTop5DepthUsd24h']) if d is not None]
         out[pid] = {
             'bookStatus': 'ok' if m24 >= 10 else 'insufficient',
+            'liveCloseBothTakerBp': round(live_close, 2) if live_close is not None else None,
             'liveEntrySpreadBp': round(live_entry, 2) if live_entry is not None else None,
             'entrySpread24hMedBp': med24,
             'entrySpread24hP10Bp': p10_24,

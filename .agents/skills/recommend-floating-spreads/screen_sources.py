@@ -33,13 +33,13 @@ def build_fee_lookup(fees_data):
         ex = str(row.get('exchangeType') or '').upper()
         if not ex:
             continue
-        by_venue[ex] = (
-            float(row.get('futureMakerFee') or 0.0) * 1e4,
-            float(row.get('futureTakerFee') or 0.0) * 1e4,
-        )
+        if row.get('futureMakerFee') is not None and row.get('futureTakerFee') is not None:
+            by_venue[ex] = (
+                float(row['futureMakerFee']) * 1e4, float(row['futureTakerFee']) * 1e4,
+            )
         for sp in row.get('specialFeeList') or []:
             sym = str(sp.get('symbol') or '').upper()
-            if sym:
+            if sym and sp.get('makerFeeRate') is not None and sp.get('takerFeeRate') is not None:
                 by_symbol[sym] = (
                     float(sp.get('makerFeeRate') or 0.0) * 1e4,
                     float(sp.get('takerFeeRate') or 0.0) * 1e4,
@@ -124,6 +124,13 @@ def pick_maker_role(short_venue, long_venue, short_sym, long_sym, fee_lookup, ex
         'makerVenue': maker_v,
         'hedgeVenue': hedge_v,
         'makerReason': reason,
+        'shortEntryFeeBp': sm if maker_side == 'short' else st,
+        'longEntryFeeBp': lt if maker_side == 'short' else lm,
+        'shortTakerFeeBp': st, 'longTakerFeeBp': lt,
+        'feesVerified': all(
+            sym in fee_lookup['bySymbol'] or ex in fee_lookup['byVenue']
+            for sym, ex in ((short_sym, sv), (long_sym, lv))
+        ),
         'entryFeeBp': round(entry_fee, 4),
         'rtMakerExitFeeBp': round(2.0 * entry_fee, 4),
         'rtBothTakerFeeBp': round(entry_fee + st + lt, 4),
@@ -163,6 +170,9 @@ def _extract_held_pairs(slices_data, positions_data):
         coin, sv, sq, lv, lq = sp[2].upper(), sp[0].upper(), sp[3].upper(), lp[0].upper(), lp[3].upper()
         px = price_by_sym.get(sc) or price_by_sym.get(lc) or 0.0
         key = (coin, sv, sq, lv, lq)
+        reducible = s.get('reducible') or {}
+        free = [float((reducible.get(side) or {}).get('reducible') or 0) for side in ('short', 'long')]
+        grouped[key]['freeUsd'] = grouped[key].get('freeUsd', 0) + max(0, min(qty, *free)) * px
         grouped[key]['qty'] += qty
         grouped[key]['notionalUsd'] += qty * px
         grouped[key]['sliceCount'] += 1
@@ -178,7 +188,7 @@ def _extract_held_pairs(slices_data, positions_data):
     return [
         {
             'coin': k[0], 'shortVenue': k[1], 'shortQuote': k[2], 'longVenue': k[3], 'longQuote': k[4],
-            'candidateId': v['candidateId'],
+            'candidateId': v['candidateId'], 'reducibleUsd': round(v['freeUsd'], 2),
             'qty': round(v['qty'], 6), 'notionalUsd': round(v['notionalUsd'], 2), 'sliceCount': v['sliceCount'],
         }
         for k, v in sorted(grouped.items(), key=lambda item: -item[1]['notionalUsd'])
@@ -203,6 +213,10 @@ def summarize_account_context(interest_data, positions_data, risk_summary, slice
             eq, borrow = float(b.get('equity') or 0.0), float(b.get('borrow') or 0.0)
             rate_apr = float(b.get('ratePerYear') or 0.0) * 100.0
             daily_int = float(b.get('interestPerDayUsd') or 0.0)
+            if any(b.get(k) is None for k in ('equity', 'borrow', 'ratePerYear')):
+                buckets_ok = False
+                interest_err = f'incomplete bucket {venue}/{coin}'
+                break
             item = {
                 'venue': venue, 'coin': coin, 'equity': round(eq, 2), 'borrow': round(borrow, 2),
                 'rateAprPct': round(rate_apr, 2), 'interestPerDayUsd': round(daily_int, 4),
