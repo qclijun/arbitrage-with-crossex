@@ -273,8 +273,9 @@ export interface VenuePort {
    * the directional tick snap and the Hyperliquid 5-sig-fig cap both apply in
    * the safe direction (BUY down, SELL up). null when the book is unavailable
    * OR degenerate (one-sided, crossed, non-positive levels) — the caller then
-   * places nothing rather than quoting off a broken book. */
-  bestQuote(contract: string, side: Side, tick: string, evidence?: ObservationContext): Promise<string | null>;
+   * places nothing rather than quoting off a broken book. On a post-only retry,
+   * maxRequestAgeMs bounds the age from request start, including in-flight reads. */
+  bestQuote(contract: string, side: Side, tick: string, evidence?: ObservationContext, maxRequestAgeMs?: number): Promise<string | null>;
   /** Reference price for min-notional checks; null when unavailable. Four-leg
    * deals require a valid positive, uncrossed two-sided book. */
   /** Full-quantity taker VWAP, null for unavailable/insufficient depth. `fresh` skips the price memo. */

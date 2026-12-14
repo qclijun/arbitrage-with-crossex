@@ -1,5 +1,5 @@
 import type { Store } from './db';
-import { canBestAutoReprice, canTouchAutoRepeg, needsBestMakerQuote } from './decide';
+import { canBestAutoReprice, canTouchAutoRepeg, inMakerBackoff, needsBestMakerQuote } from './decide';
 import { observeCall, type ObservationContext } from './observation';
 import { createOpeningQuotePoll } from './opening-quote-poll';
 import { TUNING, type Clock, type OrderRow, type PairRow, type Projection, type VenuePort } from './types';
@@ -50,6 +50,7 @@ function makerQuoteKey(pair: PairRow, makerOrder: OrderRow | null): string {
     pair.a.contract,
     pair.a.side,
     pair.a.tick,
+    pair.makerNotBefore,
     makerOrder?.clientId ?? '',
     makerOrder?.state ?? '',
   ].join('\0');
@@ -68,11 +69,7 @@ export async function readOpeningMakerQuote(
   const key = makerQuoteKey(pair, m);
   if (!resting) {
     healthyChecks.get(deps.venue)?.delete(pair.id);
-    const budgetsExhausted =
-      (pair.pricePolicy === 'best' && pair.postOnlyRejects >= TUNING.MAX_POST_ONLY_REJECTS) ||
-      pair.pocRejects >= TUNING.MAX_POC_REJECTS ||
-      (pair.entryFloorBp != null && pair.b !== null && pair.entryFloorRepriceCount >= TUNING.MAX_ENTRY_FLOOR_REPRICE_CYCLES);
-    if (now < pair.makerNotBefore && !budgetsExhausted) {
+    if (inMakerBackoff(pair, proj, now)) {
       forgetOpeningMakerQuote(deps.venue, pair.id);
       return { bestA: null, skipped: 'maker-backoff' };
     }
@@ -105,6 +102,9 @@ export async function readOpeningMakerQuote(
       return false;
     }
   };
+  // Reuse only reads started after the rejection cooldown, even within the venue's 1s TTL.
+  const maxRequestAgeMs = !resting && pair.pricePolicy === 'best' && pair.postOnlyRejects > 0
+    ? Math.max(0, now - pair.makerNotBefore) : undefined;
   const result = await makerPoll.poll(
     deps.venue,
     deps.clock,
@@ -114,7 +114,7 @@ export async function readOpeningMakerQuote(
       deps.evidence,
       'bestQuote',
       { leg: 'A', contract: pair.a.contract },
-      () => deps.venue.bestQuote(pair.a.contract, pair.a.side, pair.a.tick, deps.evidence),
+      () => deps.venue.bestQuote(pair.a.contract, pair.a.side, pair.a.tick, deps.evidence, maxRequestAgeMs),
     ),
     { wake: deps.wakeOnMakerQuote, isCurrent },
   );

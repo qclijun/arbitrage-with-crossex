@@ -7,7 +7,7 @@ import { depthQuote } from './depth-quote';
  * error, timeout, ANY 5xx, unmatched label — is UNKNOWN (per Binance's own
  * doctrine: "execution status is UNKNOWN and could have been a success").
  */
-import { performance } from 'node:perf_hooks';
+import { createVenuePriceCache } from './venue-price-cache';
 import { type ObservationContext, observeCall, recordObservation } from './observation';
 import { CrossexLeverageRequest, CrossexOrderRequest } from 'gate-api';
 import type { Clients } from '../core/clients';
@@ -110,13 +110,7 @@ function numToDec(px: unknown): string | null {
 export function gateVenue(getClients: () => Clients,
   withClient: WithEngineClient = async fn => fn(getClients().crossEx)): VenuePort {
 
-  // Short-TTL memo for the slow public book fetches (esp. Hyperliquid): the loop
-  // may re-tick every ~150ms while actively hedging, and a fresh book that often
-  // adds no value but can stall the whole loop on a slow venue. 1s keeps prices
-  // fresh enough for sizing/pegging while making back-to-back ticks cheap.
-  const PRICE_TTL_MS = 1_000;
-  const priceCache = new Map<string, { at: number; receivedAt: number; storedMono: number; value: string }>();
-  const priceInflight = new Map<string, Promise<string | null>>();
+  const cachedPrice = createVenuePriceCache();
   const entryQuoteFailures = new Map<string, VenueBookFailure | null>();
   // No two-sided book: fall back to the held position's mark, so a close can still size.
   const heldMark = async (contract: string): Promise<string | null> =>
@@ -126,29 +120,6 @@ export function gateVenue(getClients: () => Clients,
       const mark = Number(held?.markPrice);
       return mark > 0 ? numToDec(mark) : null;
     });
-  const cachedPrice = async (key: string, contract: string, fetch: () => Promise<string | null>, evidence?: ObservationContext, fresh = false): Promise<string | null> => {
-    const hit = fresh ? undefined : priceCache.get(key);
-    const nowMs = Date.now();
-    if (hit && nowMs - hit.at < PRICE_TTL_MS) {
-      recordObservation(evidence, 'cache', { contract, cacheKey: key, cacheHit: true, cacheWrittenUtcMs: hit.receivedAt,
-        cacheResidenceMs: performance.now() - hit.storedMono, outcome: 'ok' });
-      return hit.value;
-    }
-    const existing = priceInflight.get(key);
-    if (existing) return existing;
-    const request = (async () => {
-      const value = await fetch();
-      const receivedAt = Date.now();
-      if (value !== null) priceCache.set(key, { at: receivedAt, receivedAt, storedMono: performance.now(), value });
-      recordObservation(evidence, 'cache', { contract, cacheKey: key, cacheHit: false, cacheWrittenUtcMs: receivedAt,
-        receivedUtcMs: receivedAt, cacheResidenceMs: 0, outcome: value === null ? 'unknown' : 'ok' });
-      return value;
-    })();
-    priceInflight.set(key, request);
-    try { return await request; }
-    finally { if (priceInflight.get(key) === request) priceInflight.delete(key); }
-  };
-
   const getByVenueId = async (client: CrossExApi, venueOrderId: string, evidence?: ObservationContext): Promise<ReadOutcome> => {
     try {
       const { body } = await observeCall(evidence, 'sdk-order-read', { order: venueOrderId }, () => client.getCrossexOrder(venueOrderId));
@@ -316,7 +287,7 @@ export function gateVenue(getClients: () => Clients,
       }, evidence);
     },
 
-    async bestQuote(contract: string, side: Side, tick: string, evidence?: ObservationContext): Promise<string | null> {
+    async bestQuote(contract: string, side: Side, tick: string, evidence?: ObservationContext, maxRequestAgeMs?: number): Promise<string | null> {
       // Deliberately a SEPARATE cache key from `touch`: same raw levels, but the
       // 'best' price is the bare best (no one-gap offset), and the two policies
       // may coexist on the same contract across deals.
@@ -332,7 +303,7 @@ export function gateVenue(getClients: () => Clients,
       } catch {
         return null;
       }
-      }, evidence);
+      }, evidence, { maxRequestAgeMs });
     },
 
     async takerQuote(contract: string, side: Side, qty: string, evidence?: ObservationContext, fresh = false): Promise<string | null> {
@@ -347,7 +318,7 @@ export function gateVenue(getClients: () => Clients,
           entryQuoteFailures.set(key, { category: 'unexpected', stage: 'book', httpStatus: null, errorCode: null, elapsedMs: 0 });
           return null;
         }
-      }, evidence, fresh);
+      }, evidence, { fresh });
     },
 
     entryQuoteFailure(contract, side, qty) {

@@ -25,6 +25,7 @@ import {
   POC_REASON,
   decide,
   decideBeforeMakerPrices,
+  inMakerBackoff,
   isOpeningTargetSettled,
   needsBestMakerQuote,
   project,
@@ -629,8 +630,10 @@ async function performCancel(deps: LoopDeps, pair: PairRow, o: OrderRow, reprice
   // (no further fills can land), an unknown outcome is irrelevant — the loop
   // keeps observing the order until the venue reports a terminal cum.
   const outcome = await request;
-  if (outcome.kind === 'ok') markCancelAcked(deps.venue, o.clientId, deps.clock.now() + tuning(deps).CANCEL_SETTLE_WAIT_MS);
-  else forgetCancelAck(deps.venue, o.clientId);
+  // A not-found cancel can race a PENDING create or gateway NEW. Re-cancel once it lands.
+  if (outcome.kind === 'ok' && o.state === 'OPEN' && o.venueAck === 2) {
+    markCancelAcked(deps.venue, o.clientId, deps.clock.now() + tuning(deps).CANCEL_SETTLE_WAIT_MS);
+  } else forgetCancelAck(deps.venue, o.clientId);
 
   // THE WAY OUT OF A QUARANTINE. An unclassifiable status freezes the pair, and
   // quarantine only clears when a LATER read returns a status we know — which a
@@ -878,7 +881,7 @@ async function tickPairCore(deps: LoopDeps, pairId: string): Promise<Action> {
     maxClip: pair.maxClip ?? tuning(deps).MAX_CLIP,
     cancelAckPending,
   }) !== null;
-  const fetchTouch = needTouch && !skipMaker;
+  const fetchTouch = needTouch && !skipMaker && !inMakerBackoff(pair, proj, deps.clock.now());
   const fetchBest = needBest && !skipMaker;
   const fetchRefA = needRefA && !skipMaker;
 

@@ -78,7 +78,7 @@ export function startLoopScheduler(
     if (fullPass) flagSleep();
     let acted = false;
     let makerOpen = false;
-    let minBackoffWaitMs = Infinity;
+    let earliestRetryAt = Infinity;
     const fast = deps.tuning?.FAST_TICK_MS ?? TUNING.FAST_TICK_MS;
     const checked = new Set<string>();
 
@@ -87,14 +87,15 @@ export function startLoopScheduler(
       ready.delete(pairId);
       checked.add(pairId);
       try {
+        const checkStartedAt = deps.clock.now();
         const action = await tickPair(tickDeps, pairId);
         if (action.type !== 'idle') acted = true;
         else {
           if (makerFastPoll(deps.makerFastPoll, deps.store, pairId)) makerOpen = true;
           if (action.reason === 'maker backoff') {
             const pair = deps.store.getPair(pairId);
-            if (pair && pair.makerNotBefore > deps.clock.now()) {
-              minBackoffWaitMs = Math.min(minBackoffWaitMs, Math.max(fast, pair.makerNotBefore - deps.clock.now()));
+            if (pair && pair.makerNotBefore > checkStartedAt) {
+              earliestRetryAt = Math.min(earliestRetryAt, pair.makerNotBefore);
             }
           }
         }
@@ -132,14 +133,13 @@ export function startLoopScheduler(
       if (wakeQueued) {
         wakeQueued = false;
         arm(0);
-      } else if (fullPass) {
-        const baseDelay = acted ? fast : makerOpen ? deps.makerFastPollMs ?? fast : deps.tuning?.TICK_MS ?? TUNING.TICK_MS;
-        arm(Math.min(baseDelay, minBackoffWaitMs));
       } else {
-        const nextWake = acted ? fast : minBackoffWaitMs;
-        if (nextWake < Infinity && deps.clock.now() + nextWake < (scheduledAt ?? Infinity)) {
-          arm(nextWake);
-        }
+        // Later deals and claim reads may already have consumed this cooldown.
+        const now = deps.clock.now();
+        const idleDelay = makerOpen ? deps.makerFastPollMs ?? fast : deps.tuning?.TICK_MS ?? TUNING.TICK_MS;
+        const baseDelay = acted ? fast : fullPass ? idleDelay : Infinity;
+        const nextAt = Math.min(now + baseDelay, earliestRetryAt);
+        if (fullPass || nextAt < (scheduledAt ?? Infinity)) arm(Math.max(0, nextAt - now));
       }
       scheduleReady();
     }

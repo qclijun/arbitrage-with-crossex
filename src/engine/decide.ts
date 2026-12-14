@@ -315,6 +315,15 @@ export function isOpeningTargetSettled(pair: PairRow, p: Projection): boolean {
   );
 }
 
+/** Keep budget exhaustion and completed orders actionable during a maker cooldown. */
+export function inMakerBackoff(pair: PairRow, p: Projection, now: number): boolean {
+  return pair.mode === 'OPENING' && p.makerOrder?.state !== 'OPEN' &&
+    now < pair.makerNotBefore && fx(p.residualA) > FX_ZERO &&
+    !(pair.pricePolicy === 'best' && pair.postOnlyRejects >= TUNING.MAX_POST_ONLY_REJECTS) &&
+    pair.pocRejects < TUNING.MAX_POC_REJECTS &&
+    !(pair.entryFloorBp != null && pair.b && pair.entryFloorRepriceCount >= TUNING.MAX_ENTRY_FLOOR_REPRICE_CYCLES);
+}
+
 /** Full decision: all required prices have been attempted. */
 export function decide(pair: PairRow, p: Projection, now: number, ctx: DecideCtx): Action {
   return decideCore(pair, p, now, ctx, false)!;
@@ -563,15 +572,7 @@ function decideCore(pair: PairRow, p: Projection, now: number, ctx: DecideCtx, d
       if (isOpeningTargetSettled(pair, p)) {
         return finishIfSettled(pair, p, 'target reached', hedgeSized);
       }
-      const noLiveMaker = !m || m.state !== 'OPEN';
-      if (
-        noLiveMaker &&
-        now < pair.makerNotBefore &&
-        fx(p.residualA) > FX_ZERO &&
-        !(pair.pricePolicy === 'best' && pair.postOnlyRejects >= TUNING.MAX_POST_ONLY_REJECTS) &&
-        pair.pocRejects < TUNING.MAX_POC_REJECTS &&
-        !(pair.entryFloorBp != null && pair.b && pair.entryFloorRepriceCount >= TUNING.MAX_ENTRY_FLOOR_REPRICE_CYCLES)
-      ) {
+      if (inMakerBackoff(pair, p, now)) {
         return { type: 'idle', reason: 'maker backoff' };
       }
       if (deferMaker) return null;

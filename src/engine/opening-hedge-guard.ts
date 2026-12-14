@@ -1,5 +1,13 @@
 import type { EntryQuoteFailure, Tuning, VenuePort } from './types';
 
+interface RestingOrder {
+  venue: VenuePort;
+  pairId: string;
+  clientId: string;
+  makerPrice: string | null;
+  qty: string;
+}
+
 interface HedgeGuardState {
   clientId: string;
   key: string;
@@ -31,21 +39,12 @@ export function isTransientHedgeBookFailure(failure: EntryQuoteFailure | null | 
   return false;
 }
 
-function getSyncedState(
-  venue: VenuePort, pairId: string, clientId: string, makerPrice: string | null, qty: string, create: boolean,
-): HedgeGuardState | undefined {
+function getSyncedState({ venue, pairId, clientId, makerPrice, qty }: RestingOrder): HedgeGuardState {
   let byPair = guards.get(venue);
-  if (!byPair) {
-    if (!create) return undefined;
-    guards.set(venue, byPair = new Map());
-  }
+  if (!byPair) guards.set(venue, byPair = new Map());
   const key = keyOf(clientId, makerPrice, qty);
   let state = byPair.get(pairId);
   if (!state || state.clientId !== clientId) {
-    if (!create) {
-      if (state) byPair.delete(pairId);
-      return undefined;
-    }
     state = {
       clientId, key, healthyCheckedAt: null, failCount: 0,
       outageStartedAt: null, retryNotBefore: 0, lastFailure: null,
@@ -63,11 +62,10 @@ function getSyncedState(
 }
 
 export function checkOpeningHedgeGuard(
-  venue: VenuePort, pairId: string, clientId: string, makerPrice: string | null, qty: string, now: number,
+  order: RestingOrder, now: number,
   tuning: Pick<Tuning, 'RESTING_HEDGE_BOOK_CHECK_MS' | 'HEDGE_BOOK_OUTAGE_CANCEL_MS'>,
 ): HedgeGuardCheck {
-  const state = getSyncedState(venue, pairId, clientId, makerPrice, qty, false);
-  if (!state) return { kind: 'fetch' };
+  const state = getSyncedState(order);
   if (state.outageStartedAt !== null) {
     if (now - state.outageStartedAt >= tuning.HEDGE_BOOK_OUTAGE_CANCEL_MS) {
       return { kind: 'outage-expired', failure: state.lastFailure };
@@ -84,6 +82,9 @@ export function checkOpeningHedgeGuard(
   ) {
     return { kind: 'throttled' };
   }
+  // Start before IO: even a first read that never publishes must hit the deadline.
+  // A usable receipt clears it; retries and changes in remaining size keep it.
+  state.outageStartedAt = now;
   return { kind: 'fetch' };
 }
 
@@ -107,23 +108,16 @@ export function clearOpeningHedgeOutage(venue: VenuePort, pairId: string): void 
   state.lastFailure = null;
 }
 
-export function recordOpeningHedgeSuccess(
-  venue: VenuePort, pairId: string, clientId: string, makerPrice: string | null, qty: string, receiptAt: number,
-): void {
-  const state = getSyncedState(venue, pairId, clientId, makerPrice, qty, true)!;
-  state.healthyCheckedAt = receiptAt;
-  state.failCount = 0;
-  state.outageStartedAt = null;
-  state.retryNotBefore = 0;
-  state.lastFailure = null;
+export function recordOpeningHedgeSuccess(order: RestingOrder, receiptAt: number): void {
+  getSyncedState(order).healthyCheckedAt = receiptAt;
 }
 
 export function recordOpeningHedgeFailure(
-  venue: VenuePort, pairId: string, clientId: string, makerPrice: string | null, qty: string,
+  order: RestingOrder,
   startedAt: number, now: number, failure: EntryQuoteFailure | null,
   tuning: Pick<Tuning, 'HEDGE_BOOK_FAIL_CANCEL_COUNT' | 'HEDGE_BOOK_OUTAGE_CANCEL_MS' | 'HEDGE_BOOK_RETRY_BACKOFF_MS'>,
 ): { grace: boolean } {
-  const state = getSyncedState(venue, pairId, clientId, makerPrice, qty, true)!;
+  const state = getSyncedState(order);
   state.healthyCheckedAt = null;
   state.failCount += 1;
   if (state.outageStartedAt === null) state.outageStartedAt = startedAt;

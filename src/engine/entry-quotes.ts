@@ -27,9 +27,13 @@ interface EntryQuoteDeps {
   tuning?: Partial<Tuning>;
 }
 
-export function forgetEntryQuotes(venue: VenuePort, pairId: string): void {
+function discardQuotes(venue: VenuePort, pairId: string): void {
   forgetOpeningQuote(venue, pairId);
   forgetHedgeQuote(venue, pairId);
+}
+
+export function forgetEntryQuotes(venue: VenuePort, pairId: string): void {
+  discardQuotes(venue, pairId);
   forgetOpeningHedgeGuard(venue, pairId);
 }
 
@@ -60,14 +64,14 @@ export async function readEntryPrices(
       () => deps.venue.takerQuote(spec.contract, spec.side, entryQuoteQty, deps.evidence, fresh));
   };
   const entryQuoteA = read && pair.mode === 'CONVERTING' ? await quote('A') : null;
-  if (!read) {
-    forgetEntryQuotes(deps.venue, pair.id);
-    return { refA, entryQuoteQty, entryQuoteA, entryQuoteB: null, entryQuoteSkipped: true };
-  }
   const opening = pair.mode === 'OPENING';
-  if (!opening) {
-    forgetOpeningQuote(deps.venue, pair.id);
-    forgetOpeningHedgeGuard(deps.venue, pair.id);
+  const m = p.makerOrder;
+  const resting = opening && m?.state === 'OPEN' && !m.cancelRequested;
+  if (!read) {
+    // A hedge tick invalidates the old quantity's quote, not the resting order's outage.
+    if (resting && pair.entryFloorBp != null) discardQuotes(deps.venue, pair.id);
+    else forgetEntryQuotes(deps.venue, pair.id);
+    return { refA, entryQuoteQty, entryQuoteA, entryQuoteB: null, entryQuoteSkipped: true };
   }
   const isCurrent = (): boolean => {
     try {
@@ -88,27 +92,20 @@ export async function readEntryPrices(
         ? deps.venue.entryQuoteFailure?.(pair.b!.contract, pair.b!.side, entryQuoteQty) ?? null : null,
     };
   };
-  if (!opening || deps.backgroundEntryQuote) {
+  if (!resting || deps.backgroundEntryQuote) {
+    forgetOpeningHedgeGuard(deps.venue, pair.id);
+    if (!opening) forgetOpeningQuote(deps.venue, pair.id);
     const hedge = opening
       ? await pollOpeningQuote(
-        deps.venue, deps.clock, pair.id, p.makerOrder?.clientId ?? null, entryQuoteQty, hedgeQuote,
+        deps.venue, deps.clock, pair.id, m?.clientId ?? null, entryQuoteQty, hedgeQuote,
         { wake: deps.wakeOnEntryQuote, isCurrent },
       )
       : await hedgeQuote();
     return { refA, entryQuoteQty, entryQuoteA, entryQuoteSkipped: false, ...stripTiming(hedge) };
   }
-  const m = p.makerOrder;
-  const resting = m !== null && m.state === 'OPEN' && !m.cancelRequested;
-  if (!resting) {
-    forgetOpeningHedgeGuard(deps.venue, pair.id);
-    const hedge = await pollOpeningQuote(
-      deps.venue, deps.clock, pair.id, m?.clientId ?? null, entryQuoteQty, hedgeQuote,
-      { wake: deps.wakeOnEntryQuote, isCurrent },
-    );
-    return { refA, entryQuoteQty, entryQuoteA, entryQuoteSkipped: false, ...stripTiming(hedge) };
-  }
   const t = { ...TUNING, ...deps.tuning };
-  const guard = checkOpeningHedgeGuard(deps.venue, pair.id, m.clientId, m.price, entryQuoteQty, deps.clock.now(), t);
+  const order = { venue: deps.venue, pairId: pair.id, clientId: m.clientId, makerPrice: m.price, qty: entryQuoteQty };
+  const guard = checkOpeningHedgeGuard(order, deps.clock.now(), t);
   if (guard.kind === 'throttled') {
     return { refA, entryQuoteQty, entryQuoteA, entryQuoteB: null, entryQuoteSkipped: true, entryQuoteDeferred: true };
   }
@@ -118,26 +115,21 @@ export async function readEntryPrices(
       entryQuoteSkipped: true, entryQuoteDeferred: true,
     };
   }
-  if (guard.kind === 'outage-expired') {
+  const expired = (failure: HedgeQuote['entryQuoteBFailure']) => {
     forgetOpeningQuote(deps.venue, pair.id);
     return {
-      refA, entryQuoteQty, entryQuoteA, entryQuoteB: null, entryQuoteBFailure: guard.failure,
+      refA, entryQuoteQty, entryQuoteA, entryQuoteB: null, entryQuoteBFailure: failure,
       entryQuoteSkipped: false, entryQuoteDeferred: false,
     };
-  }
+  };
+  if (guard.kind === 'outage-expired') return expired(guard.failure);
   const hedge = await pollOpeningQuote(
     deps.venue, deps.clock, pair.id, m.clientId, entryQuoteQty, hedgeQuote,
     { wake: deps.wakeOnEntryQuote, isCurrent },
   );
   if (hedge.entryQuotePending) {
     const exp = hasOpeningHedgeOutageExpired(deps.venue, pair.id, deps.clock.now(), t);
-    if (exp.expired) {
-      forgetOpeningQuote(deps.venue, pair.id);
-      return {
-        refA, entryQuoteQty, entryQuoteA, entryQuoteB: null, entryQuoteBFailure: exp.failure,
-        entryQuoteSkipped: false, entryQuoteDeferred: false,
-      };
-    }
+    if (exp.expired) return expired(exp.failure);
     return { refA, entryQuoteQty, entryQuoteA, entryQuoteSkipped: false, ...stripTiming(hedge) };
   }
   if (hedge.entryQuoteB !== null) {
@@ -148,14 +140,13 @@ export async function readEntryPrices(
       refA, entryQuoteQty, entryQuoteA, entryQuoteSkipped: false, ...stripTiming(hedge),
       consumeEntryQuote: () => {
         rawConsume?.();
-        recordOpeningHedgeSuccess(deps.venue, pair.id, m.clientId, m.price, entryQuoteQty, receiptAt);
+        recordOpeningHedgeSuccess(order, receiptAt);
       },
     };
   }
   hedge.consumeEntryQuote?.();
   const { grace } = recordOpeningHedgeFailure(
-    deps.venue, pair.id, m.clientId, m.price, entryQuoteQty,
-    hedge.entryQuoteStartedAt ?? deps.clock.now(), deps.clock.now(),
+    order, hedge.entryQuoteStartedAt ?? deps.clock.now(), deps.clock.now(),
     hedge.entryQuoteBFailure ?? null, t,
   );
   return {
