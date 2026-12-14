@@ -110,10 +110,15 @@ RISK_TIMEOUT_SEC = 40
 def _risk_summary_from_report(rj):
     if not isinstance(rj, dict) or not isinstance(rj.get('checks'), list) or not rj['checks']:
         raise ValueError('risk report missing checks')
-    counts = rj.get('counts') or {}
+    # Recompute counts from the checks themselves (as sanitize does); never
+    # trust the payload's own counts field.
+    counts = {s: 0 for s in ('CRITICAL', 'WARNING', 'UNKNOWN', 'OK', 'PAUSED')}
+    for chk in rj['checks']:
+        if isinstance(chk, dict) and chk.get('status') in counts:
+            counts[chk['status']] += 1
     status = rj.get('status')
     if status is None:
-        # The terminal endpoint carries counts/complete/errors, no status;
+        # The terminal endpoint carries complete/errors, no status;
         # derive it exactly as scripts/risk_report.sanitize does.
         status = next((s for s in ('CRITICAL', 'WARNING', 'UNKNOWN') if counts.get(s)), 'OK')
         if status == 'OK' and (rj.get('complete') is False or rj.get('errors')):

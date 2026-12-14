@@ -28,6 +28,67 @@ def model_inputs(header, bases, picks, positions, rules, horizon):
     })
 
 
+def _gap_kind(text):
+    """Classify a gap message into a structured kind code (no free text)."""
+    m = re.search(r'has (\d+) UNKNOWN', text)
+    if m:
+        return f'unknown-checks-{m.group(1)}'
+    m = re.search(r'HTTP Error (\d+)', text)
+    if m:
+        return f'http-{m.group(1)}'
+    m = re.search(r'exit=(\d+)', text)
+    if m:
+        return f'exit-{m.group(1)}'
+    m = re.search(r'missing for (\d+)', text)
+    if m:
+        return f'missing-{m.group(1)}'
+    m = re.search(r'incomplete for (\d+)', text)
+    if m:
+        return f'incomplete-{m.group(1)}'
+    m = re.search(r'state=([A-Za-z0-9_-]+)', text)
+    if m:
+        return f"state-{m.group(1).lower()}"
+    if 'timed out' in text or 'timeout' in text.lower():
+        return 'timeout'
+    if 'invalid json' in text:
+        return 'invalid-json'
+    if 'status UNKNOWN' in text:
+        return 'unknown-status'
+    if 'cutoff behind' in text:
+        return 'cutoff-behind'
+    if 'restored' in text:
+        return 'restored'
+    if 'not found' in text:
+        return 'not-found'
+    if 'stale' in text:
+        return 'stale'
+    if 'UNKNOWN' in text:
+        return 'unknown'
+    return 'unavailable'
+
+
+def _gap_scope(text):
+    """Gap scope with venue/symbol detail preserved (local prefixes intact)."""
+    if text.startswith('risk_report'):
+        return 'risk_report'
+    m = re.match(r'((?:books|symbols):[^:]+):', text)
+    if m:
+        return m.group(1)
+    m = re.match(r'((?:selected|rotation-unpriced):[^:]+:[^:]+)[: ]', text)
+    if m:
+        return m.group(1)
+    if re.match(r'(?:selected|rotation-unpriced):[^:]+:[^:]+$', text):
+        return text
+    m = re.match(r'feed ([^:]+):', text)
+    if m:
+        return f'feed:{m.group(1)}'
+    for prefix in ('funding-history', 'book-samples'):
+        if text.startswith(prefix):
+            return prefix
+    head = text.split(': ', 1)[0]
+    return head if ': ' in text else head.split(' ', 1)[0]
+
+
 def _gap_code(gap):
     """Structured reason code for a gap: scope + kind, never the free text.
 
@@ -36,39 +97,7 @@ def _gap_code(gap):
     remote error bodies, paths and any other free-form text.
     """
     text = str(gap)
-    scope = text.split(':', 1)[0].split(' ', 1)[0]
-    if scope.startswith('risk_report'):
-        m = re.search(r'exit=(\d+)', text)
-        if m:
-            code = f'exit-{m.group(1)}'
-        elif 'timed out' in text or 'timeout' in text.lower():
-            code = 'timeout'
-        elif 'invalid json' in text:
-            code = 'invalid-json'
-        elif 'status UNKNOWN' in text:
-            code = 'unknown-status'
-        else:
-            m = re.search(r'has (\d+) UNKNOWN', text)
-            code = f'unknown-checks-{m.group(1)}' if m else 'unavailable'
-        return f'risk_report: {code}'
-    # books:<SYMBOL>: HTTP Error 502: ... / symbols:<SYMBOL>: ...
-    m = re.match(r'((?:books|symbols|selected|rotation-unpriced):[^:]*):', text)
-    if m:
-        scope = m.group(1)
-    m = re.search(r'HTTP Error (\d+)', text)
-    if m:
-        code = f'http-{m.group(1)}'
-    elif 'timed out' in text or 'timeout' in text.lower():
-        code = 'timeout'
-    elif 'not found' in text:
-        code = 'not-found'
-    elif 'stale' in text:
-        code = 'stale'
-    elif 'UNKNOWN' in text:
-        code = 'unknown'
-    else:
-        code = 'unavailable'
-    return f'{scope}: {code}'
+    return f'{_gap_scope(text)}: {_gap_kind(text)}'
 
 
 def _redacted(inputs):

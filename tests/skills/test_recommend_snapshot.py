@@ -168,6 +168,23 @@ class RiskReaderTest(unittest.TestCase):
         self.assertEqual(summary['status'], 'WARNING')
         self.assertIsNone(gap)
 
+    def test_counts_recomputed_from_checks_not_payload(self):
+        report = _risk_endpoint_report()
+        report['counts'] = {'CRITICAL': 0, 'WARNING': 0, 'UNKNOWN': 7, 'OK': 0, 'PAUSED': 0}
+        with patch.object(screen, 'api', return_value=report):
+            summary, gap = screen._default_risk_reader()
+        self.assertEqual(summary['counts'], {'CRITICAL': 0, 'WARNING': 1, 'UNKNOWN': 0, 'OK': 0, 'PAUSED': 0})
+        self.assertIsNone(gap)
+
+    def test_unknown_check_in_checks_yields_gap_despite_payload_counts(self):
+        report = _risk_endpoint_report()
+        report['counts'] = {'CRITICAL': 0, 'WARNING': 0, 'UNKNOWN': 0, 'OK': 23, 'PAUSED': 0}
+        report['checks'][0]['status'] = 'UNKNOWN'
+        with patch.object(screen, 'api', return_value=report):
+            summary, gap = screen._default_risk_reader()
+        self.assertEqual(summary['status'], 'UNKNOWN')
+        self.assertEqual(gap, 'risk_report has 1 UNKNOWN checks')
+
 
 class GapCodeTest(unittest.TestCase):
     def test_codes_keep_scope_and_kind_without_free_text(self):
@@ -183,7 +200,17 @@ class GapCodeTest(unittest.TestCase):
             'risk_report invalid json: Expecting value': 'risk_report: invalid-json',
             'risk_report has 3 UNKNOWN checks': 'risk_report: unknown-checks-3',
             'risk_report status UNKNOWN (incomplete)': 'risk_report: unknown-status',
-            'feed LIGHTER: timeout': 'feed: timeout',
+            'feed LIGHTER: timeout': 'feed:LIGHTER: timeout',
+            'history state=degraded': 'history: state-degraded',
+            'history cutoff behind current UTC hour': 'history: cutoff-behind',
+            'history restored (pending re-verification)': 'history: restored',
+            'funding-history missing for 3 candidate(s)': 'funding-history: missing-3',
+            'funding-history.sqlite not found': 'funding-history: not-found',
+            'book-samples incomplete for 2 sampled candidate(s)': 'book-samples: incomplete-2',
+            'book-samples.sqlite not found': 'book-samples: not-found',
+            'selected:BTC:LIGHTER/BINANCE: HTTP Error 502: Bad Gateway': 'selected:BTC:LIGHTER/BINANCE: http-502',
+            'rotation-unpriced:BTC:LIGHTER/BINANCE': 'rotation-unpriced:BTC:LIGHTER/BINANCE: unavailable',
+            'account/interest rates: Rate list served stale': 'account/interest rates: stale',
         }
         for raw, expected in cases.items():
             self.assertEqual(screen_snapshot._gap_code(raw), expected, raw)

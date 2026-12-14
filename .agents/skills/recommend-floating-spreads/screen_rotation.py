@@ -31,13 +31,13 @@ def _replace_leg(old, new, side, qty, size, rules):
             return None
         if rule.get('maxMarketSize') is not None and qty > dec(rule['maxMarketSize']):
             return None
-        ba = (row.get('book') or {}).get(side + 'BidAskBp')
-        if ba is None:
+        bid_ask_bp = (row.get('book') or {}).get(side + 'BidAskBp')
+        if bid_ask_bp is None:
             return None
         fee = size * dec(row['role'][side + 'TakerFeeBp']) / 10000
         trades.append((row, side, fee, 0))
         fees += fee
-        spread += size * dec(ba) / 20000
+        spread += size * dec(bid_ask_bp) / 20000
     cost = fees + spread
     return cost, trades, max(cost, fees, Decimal(0))
 
