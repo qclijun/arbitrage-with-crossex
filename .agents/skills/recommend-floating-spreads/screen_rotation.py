@@ -1,7 +1,7 @@
 """Compare holding and replacing the same matched size at a common exit date."""
 
 from decimal import Decimal
-from screen_limits import full_sizes, midpoint, shared_size
+from screen_limits import full_sizes, shared_size
 
 from screen_cash import HORIZONS, SIDES, apr, borrow, dec
 from screen_margin import assess_margin, position_map
@@ -15,28 +15,31 @@ def _matches(old, new, side):
     return all(old[k] == new[k] for k in ('coin', side + 'Venue', side + 'Quote'))
 
 
-def _replace_leg(old, new, side, qty, books, rules):
-    """Sell the outgoing long and buy its replacement, or the reverse for shorts."""
+def _replace_leg(old, new, side, qty, size, rules):
+    """Close the old changed leg and open its replacement at median pricing.
+
+    Value is taken at the held pair's reference price (already in `size`);
+    each traded leg pays its taker fee plus half of that leg's 24h median
+    bid-ask spread from sampled books. No live quotes are read.
+    """
     trades = []
-    cash = Decimal(0)
-    reserve = Decimal(0)
-    for row, closing in ((old, True), (new, False)):
+    fees = spread = Decimal(0)
+    for row in (old, new):
         symbol = row.get(side + 'Symbol')
-        book = books.get(symbol) or {}
         rule = rules.get(symbol) or {}
-        buy = (side == 'short') == closing
-        price = dec(book.get('bestAsk' if buy else 'bestBid') or 0)
-        mid = midpoint(book)
-        value = price * qty
-        if mid <= 0 or price <= 0 or value < dec(rule.get('minNotional') or 0):
+        if size < dec(rule.get('minNotional') or 0):
             return None
         if rule.get('maxMarketSize') is not None and qty > dec(rule['maxMarketSize']):
             return None
-        fee = value * dec(row['role'][side + 'TakerFeeBp']) / 10000
+        ba = (row.get('book') or {}).get(side + 'BidAskBp')
+        if ba is None:
+            return None
+        fee = size * dec(row['role'][side + 'TakerFeeBp']) / 10000
         trades.append((row, side, fee, 0))
-        cash += fee + (value if buy else -value)
-        reserve += max(0, fee) + abs(price - mid) * qty
-    return cash, trades, reserve
+        fees += fee
+        spread += size * dec(ba) / 20000
+    cost = fees + spread
+    return cost, trades, max(cost, fees, Decimal(0))
 
 
 def _exit(row, size):
@@ -47,18 +50,21 @@ def _exit(row, size):
 
 
 def _full(old, new, size, target_size):
-    live = (old.get('book') or {}).get('liveCloseBothTakerBp')
-    entry = (new.get('book') or {}).get('liveEntrySpreadBp')
-    if live is None or entry is None:
+    # Median pricing only: old pair's 7d median both-taker close spread and
+    # new pair's 24h median entry spread, each requiring sampled-book ok.
+    old_book, new_book = old.get('book') or {}, new.get('book') or {}
+    close = old_book.get('closeBothTaker7dMedBp')
+    entry = new_book.get('entrySpread24hMedBp')
+    if close is None or entry is None or old_book.get('bookStatus') != 'ok' or new_book.get('bookStatus') != 'ok':
         return None
     trades = [(row, side, amount * dec(row['role'][side + fee]) / 10000, 0)
               for row, fee, amount in ((old, 'TakerFeeBp', size), (new, 'EntryFeeBp', target_size)) for side in SIDES]
     fees = sum(t[2] for t in trades)
-    cost = fees - (size * dec(live) + target_size * dec(entry)) / 10000
+    cost = fees - (size * dec(close) + target_size * dec(entry)) / 10000
     return cost, trades, max(cost, fees, 0)
 
 
-def _compare(source, old, new, account, cap, positions, books, rules):
+def _compare(source, old, new, account, cap, positions, rules):
     shared = [side for side in SIDES if _matches(old, new, side)]
     sides = [side for side in SIDES if side not in shared]
     result = {'targetId': new['id'], 'periods': {}, 'marginStatus': 'UNKNOWN',
@@ -78,11 +84,11 @@ def _compare(source, old, new, account, cap, positions, books, rules):
         if not qty:
             return {**result, 'missing': 'shared lot or size'}
         size = qty * dec(source['referencePrice'])
-        change = _replace_leg(old, new, sides[0], qty, books, rules)
+        change = _replace_leg(old, new, sides[0], qty, size, rules)
         result['retainedSymbol'] = old[retained + 'Symbol']
         target_qty, target_size = qty, size
     else:
-        sizes = full_sizes(source, old, new, cap, books, rules)
+        sizes = full_sizes(source, old, new, cap, rules)
         if not sizes:
             return {**result, 'missing': 'order limits or prices'}
         qty, size, target_qty, target_size = sizes
@@ -114,7 +120,7 @@ def _compare(source, old, new, account, cap, positions, books, rules):
     return result
 
 
-def compare_rotations(report, rows, positions_data, books, rules):
+def compare_rotations(report, rows, positions_data, rules):
     by_key = {pair_key(r): r for r in rows}
     positions = position_map(positions_data)
     h = str(report['horizonDays'])
@@ -130,7 +136,7 @@ def compare_rotations(report, rows, positions_data, books, rules):
                 x = {'targetId': new['id'], 'periods': {}, 'missing': 'source', 'executionVerified': False,
                      'marginStatus': 'UNKNOWN'}
             else:
-                x = _compare(source, old, new, report['account'], cap, positions, books, rules)
+                x = _compare(source, old, new, report['account'], cap, positions, rules)
             if not report['accountComparison']:
                 x['marginStatus'] = 'UNKNOWN'
                 x['safetyGap'] = 'account or market evidence'

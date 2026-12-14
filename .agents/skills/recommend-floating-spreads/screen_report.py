@@ -15,7 +15,7 @@ def _fmt_row_table(rows, limit, include_disq=False):
     lines = []
     hdr = (
         f"{'PAIR':32} | {'rk30/7':>6} | {'90d':>7} {'30d':>7} {'7d':>7} {'24h':>7} {'now':>7} "
-        f"| {'+d/30':>5} {'minD':>6} | {'MKR(ms)':>10} {'RTmk/tt':>10} | {'Lv/24h(bp)':>11} {'Dep5($)':>7} "
+        f"| {'+d/30':>5} {'minD':>6} | {'MKR(ms)':>10} {'RTmk/tt':>10} | {'24hMed(bp)':>11} {'Dep5($)':>7} "
         f"| {'PB30/7':>8} {'Lv':>3} | TAGS"
     )
     lines.append(hdr)
@@ -30,7 +30,7 @@ def _fmt_row_table(rows, limit, include_disq=False):
         mk_s = f"{dec(c['effectiveMakerExitBp']):.1f}" if c.get('effectiveMakerExitBp') is not None else 'N/A'
         tt_s = f"{dec(c['effectiveBothTakerBp']):.1f}" if c.get('effectiveBothTakerBp') is not None else 'N/A'
         rt_s = f'{mk_s}/{tt_s}'
-        sp_s = f"{_fmt_bp(bk.get('liveEntrySpreadBp'))}/{_fmt_bp(bk.get('entrySpread24hMedBp'))}"
+        sp_s = _fmt_bp(bk.get('entrySpread24hMedBp'))
         dep = f"{dec(bk['minTop5DepthUsd24h'])/1000:5.1f}k" if bk.get('minTop5DepthUsd24h') is not None else '   N/A'
         pb = '/'.join(f'{dec(v):.1f}' if v is not None else '-'
                       for v in (c['paybackMakerExit30d'], c['paybackMakerExit7d']))

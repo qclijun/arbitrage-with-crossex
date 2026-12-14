@@ -148,27 +148,22 @@ def _decode_book(raw):
     return json.loads(bs), json.loads(as_)
 
 
-def _contract_book_stats(rows_24h, live_quote):
-    depths, ba_vals = [], []
+def _contract_book_stats(rows_24h):
+    depths, ba_vals, mids = [], [], []
     for m in sorted(rows_24h):
         sb, sa = _decode_book(rows_24h[m])
         if not sb or not sa:
             continue
         b0, a0 = float(sb[0][0]), float(sa[0][0])
         mid = (b0 + a0) / 2.0
+        mids.append(mid)
         ba_vals.append((a0 - b0) / mid * 1e4)
         db = sum(float(p) * float(q) for p, q in sb)
         da = sum(float(p) * float(q) for p, q in sa)
         depths.append(min(db, da))
-    live_ba = None
-    if live_quote and live_quote.get('bestBid') and live_quote.get('bestAsk'):
-        bb, ba = float(live_quote['bestBid']), float(live_quote['bestAsk'])
-        if (bb + ba) > 0:
-            live_ba = (ba - bb) / ((bb + ba) / 2.0) * 1e4
-    elif ba_vals:
-        live_ba = ba_vals[-1]
     return {
-        'liveBidAskBp': round(live_ba, 2) if live_ba is not None else None,
+        'medBidAskBp': round(statistics.median(ba_vals), 2) if ba_vals else None,
+        'medMidUsd': round(statistics.median(mids), 6) if mids else None,
         'medTop5DepthUsd24h': round(statistics.median(depths), 2) if depths else None,
     }
 
@@ -213,8 +208,8 @@ def _pair_book_window(s_map, l_map, maker_side, notional_usd):
     return matched, open_vals, walk_slips, mid_basis, close_tt, close_mk
 
 
-def analyze_book_liquidity(db_path, pair_specs, now_ms, live_books, notional_usd=2000.0):
-    """Compute live/24h/7d entry spreads, depth, and close basis per pair."""
+def analyze_book_liquidity(db_path, pair_specs, now_ms, notional_usd=2000.0):
+    """Compute 24h-median entry spreads, depth and close basis per pair from sampled books."""
     path = Path(db_path)
     if not path.exists():
         return {pid: {'bookStatus': 'missing', 'reason': 'book-samples.sqlite not found'} for pid, *_ in pair_specs}
@@ -238,7 +233,7 @@ def analyze_book_liquidity(db_path, pair_specs, now_ms, live_books, notional_usd
                         {m: raw for m, raw in rows.items() if m % 10 == 0},
                     )
                 if (key, sym) not in c_stats:
-                    c_stats[(key, sym)] = _contract_book_stats(samples_cache[key][0], (live_books or {}).get(sym))
+                    c_stats[(key, sym)] = _contract_book_stats(samples_cache[key][0])
 
     out = {}
     for pid, base, sv, sq, s_sym, lv, lq, l_sym, maker_side in pair_specs:
@@ -253,17 +248,6 @@ def analyze_book_liquidity(db_path, pair_specs, now_ms, live_books, notional_usd
         m24, open24, slips24, _, _, _ = _pair_book_window(s_24, l_24, maker_side, notional_usd)
         _, open7, _, basis7, close_tt7, close_mk7 = _pair_book_window(s_7, l_7, maker_side, notional_usd)
 
-        live_s, live_l = (live_books or {}).get(s_sym), (live_books or {}).get(l_sym)
-        live_entry = live_close = None
-        if live_s and live_l and live_s.get('bestAsk') and live_l.get('bestAsk') and live_s.get('bestBid') and live_l.get('bestBid'):
-            live_close = (dec(live_l['bestBid']) / dec(live_s['bestAsk']) - 1) * 10000
-            if maker_side == 'short':
-                sp, lp = dec(live_s['bestAsk']), dec(live_l['bestAsk'])
-                live_entry = (sp - lp) / lp * 10000
-            else:
-                sp, lp = dec(live_s['bestBid']), dec(live_l['bestBid'])
-                live_entry = (sp - lp) / sp * 10000
-
         s24_sorted = sorted(open24)
         can_walk_ratio = (len(open24) / m24) if m24 else 0.0
         med24 = round(statistics.median(s24_sorted), 2) if len(s24_sorted) >= 10 else None
@@ -274,8 +258,6 @@ def analyze_book_liquidity(db_path, pair_specs, now_ms, live_books, notional_usd
         depths = [d for d in (sc['medTop5DepthUsd24h'], lc['medTop5DepthUsd24h']) if d is not None]
         out[pid] = {
             'bookStatus': 'ok' if m24 >= 10 else 'insufficient',
-            'liveCloseBothTakerBp': live_close,
-            'liveEntrySpreadBp': live_entry,
             'entrySpread24hMedBp': med24,
             'entrySpread24hP10Bp': p10_24,
             'entrySpread24hP90Bp': p90_24,
@@ -283,12 +265,13 @@ def analyze_book_liquidity(db_path, pair_specs, now_ms, live_books, notional_usd
             'canWalkRatio24h': round(can_walk_ratio, 3),
             'entrySpread7dMedBp': med7,
             'midBasis7dMedBp': round(statistics.median(basis7), 2) if basis7 else None,
-            'basisEdgeVs24hBp': round(live_entry - dec(med24), 2) if (live_entry is not None and med24 is not None) else None,
             'hedgeWalkSlipBp': walk_slip,
             'closeBothTaker7dMedBp': statistics.median(close_tt7) if close_tt7 else None,
             'closeMakerExit7dMedBp': statistics.median(close_mk7) if close_mk7 else None,
-            'shortBidAskBp': sc['liveBidAskBp'],
-            'longBidAskBp': lc['liveBidAskBp'],
+            'shortBidAskBp': sc['medBidAskBp'],
+            'longBidAskBp': lc['medBidAskBp'],
+            'shortMedMidUsd': sc['medMidUsd'],
+            'longMedMidUsd': lc['medMidUsd'],
             'shortMedTop5DepthUsd24h': sc['medTop5DepthUsd24h'],
             'longMedTop5DepthUsd24h': lc['medTop5DepthUsd24h'],
             'minTop5DepthUsd24h': min(depths) if len(depths) == 2 else None,

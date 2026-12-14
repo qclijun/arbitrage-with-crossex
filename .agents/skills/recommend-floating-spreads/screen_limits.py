@@ -6,14 +6,6 @@ from math import lcm
 from screen_cash import SIDES, dec
 
 
-def midpoint(book):
-    mid = dec(book.get('mid') or 0)
-    if mid > 0:
-        return mid
-    bid, ask = (dec(book.get(k) or 0) for k in ('bestBid', 'bestAsk'))
-    return (bid + ask) / 2 if 0 < bid <= ask else Decimal(0)
-
-
 def _apply_caps(price, cap, orders):
     for rule, key in orders:
         if rule.get(key) is not None:
@@ -42,38 +34,32 @@ def _lot_size(price, cap, orders):
     return units
 
 
-def full_sizes(source, old, new, cap, books, rules):
-    prices = [dec(source.get('referencePrice') or 0)]
+def full_sizes(source, old, new, cap, rules):
+    """Sizes from the held reference price and the new pair's 24h median mids."""
     maker = new['role'].get('makerSide')
     if maker not in SIDES:
         return None
-    target_price = (midpoint(books.get(new.get('shortSymbol')) or {})
-                    or midpoint(books.get(new.get('longSymbol')) or {}))
-    prices.append(target_price)
+    new_book = new.get('book') or {}
+    target_price = dec(new_book.get('shortMedMidUsd') or 0) or dec(new_book.get('longMedMidUsd') or 0)
+    prices = [dec(source.get('referencePrice') or 0), target_price]
     if min(prices) <= 0:
         return None
 
     pairs = []
     for row, reference in zip((old, new), prices):
-        orders, touches = [], []
+        orders = []
         for side in SIDES:
             symbol = row.get(side + 'Symbol')
             rule = rules.get(symbol) or {}
             key = 'maxLimitSize' if row is new and side == maker else 'maxMarketSize'
-            ask = (side == 'short') if row is old else maker == 'short'
-            touch = dec((books.get(symbol) or {}).get('bestAsk' if ask else 'bestBid') or 0)
-            if touch <= 0:
-                return None
             orders.append((rule, key))
-            touches.append(touch)
         cap = _apply_caps(reference, cap, orders)
-        pairs.append((reference, orders, touches))
+        pairs.append((reference, cap, orders))
 
     sizes = []
-    for price, orders, touches in pairs:
-        qty = _lot_size(price, cap, orders)
-        if not qty or any(qty * px < dec(rule.get('minNotional') or 0)
-                          for (rule, _), px in zip(orders, touches)):
+    for price, row_cap, orders in pairs:
+        qty = _lot_size(price, row_cap, orders)
+        if not qty or any(qty * price < dec(rule.get('minNotional') or 0) for rule, _ in orders):
             return None
         cap = price * qty
         sizes.extend((qty, cap))

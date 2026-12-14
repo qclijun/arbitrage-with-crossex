@@ -47,9 +47,8 @@ def score_and_classify(candidates, account_ctx, notional_usd=2000.0):
         mk_fee, tt_fee = dec(role['rtMakerExitFeeBp']), dec(role['rtBothTakerFeeBp'])
         rt_neutral_mk = mk_fee + est_cross if est_cross is not None else None
 
-        entry_ref = book.get('liveEntrySpreadBp')
-        if entry_ref is None:
-            entry_ref = book.get('entrySpread24hMedBp')
+        # Basis-aware costs anchor on the 24h median entry spread (no live book).
+        entry_ref = book.get('entrySpread24hMedBp')
         close_mk, close_tt = book.get('closeMakerExit7dMedBp'), book.get('closeBothTaker7dMedBp')
         rt_basis_mk = mk_fee - dec(entry_ref) - dec(close_mk) if None not in (entry_ref, close_mk) else None
         rt_basis_tt = tt_fee - dec(entry_ref) - dec(close_tt) if None not in (entry_ref, close_tt) else None
@@ -70,8 +69,8 @@ def score_and_classify(candidates, account_ctx, notional_usd=2000.0):
         min_depth, walk_ratio = book.get('minTop5DepthUsd24h'), book.get('canWalkRatio24h')
         if min_depth is not None and dec(min_depth) < max(dec(notional_usd), 2500) and (walk_ratio is not None and walk_ratio < 0.5):
             disq.append('thin-book')
-        med24_bp, live_bp = book.get('entrySpread24hMedBp'), book.get('liveEntrySpreadBp')
-        if med24_bp is not None and med24_bp < -3.0 and (live_bp is None or dec(live_bp) < -2):
+        med24_bp = book.get('entrySpread24hMedBp')
+        if med24_bp is not None and med24_bp < -3.0:
             disq.append('adverse-entry-basis')
         if apr24 is not None and apr24 < -2.0:
             disq.append('recent-24h-severe-neg')
@@ -85,9 +84,6 @@ def score_and_classify(candidates, account_ctx, notional_usd=2000.0):
             warns.append('current-reversed')
         if apr24 is not None and -2.0 <= apr24 < 0.0:
             warns.append('recent-24h-negative')
-        edge24 = book.get('basisEdgeVs24hBp')
-        if edge24 is not None and dec(edge24) < dec('-1.2'):
-            warns.append('below-24h-basis')
         if (lv, lq) in high_borrow or (sv, sq) in high_borrow:
             warns.append('high-borrow-venue')
         if lq == 'USDT' and usdt_liab is not None and dec(usdt_liab) > 0:

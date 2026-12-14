@@ -38,7 +38,7 @@ class ScreenClassifyTest(unittest.TestCase):
                 'currentReversed': False, 'executionBlockers': [], 'rateEstimate': True,
                 'role': base_role,
                 'stability': {'totalDays30': 30, 'posDays30': 29, 'minDaily30': -3.8},
-                'book': {'liveEntrySpreadBp': 5.2, 'entrySpread24hMedBp': 5.7, 'basisEdgeVs24hBp': -0.5, 'closeMakerExit7dMedBp': -5.3, 'closeBothTaker7dMedBp': -5.8, 'shortBidAskBp': 0.4, 'longBidAskBp': 0.02, 'hedgeWalkSlipBp': 0.1, 'minTop5DepthUsd24h': 8000.0, 'canWalkRatio24h': 1.0},
+                'book': {'entrySpread24hMedBp': 5.7, 'closeMakerExit7dMedBp': -5.3, 'closeBothTaker7dMedBp': -5.8, 'shortBidAskBp': 0.4, 'longBidAskBp': 0.02, 'hedgeWalkSlipBp': 0.1, 'minTop5DepthUsd24h': 8000.0, 'canWalkRatio24h': 1.0},
             },
             {
                 'id': 'btc_ld', 'coin': 'BTC', 'shortVenue': 'LIGHTER', 'shortQuote': 'USDC', 'longVenue': 'DERIBIT', 'longQuote': 'USDC',
@@ -46,7 +46,7 @@ class ScreenClassifyTest(unittest.TestCase):
                 'currentReversed': False, 'executionBlockers': [], 'rateEstimate': False,
                 'role': {**base_role, 'hedgeVenue': 'DERIBIT', 'entryFeeBp': 6.0, 'rtMakerExitFeeBp': 12.0, 'rtBothTakerFeeBp': 16.8, 'hasSpecialFee': False},
                 'stability': {'totalDays30': 30, 'posDays30': 29, 'minDaily30': -0.1},
-                'book': {'liveEntrySpreadBp': 2.4, 'entrySpread24hMedBp': 2.5, 'basisEdgeVs24hBp': -0.1, 'closeMakerExit7dMedBp': -2.5, 'closeBothTaker7dMedBp': -3.0, 'shortBidAskBp': 0.4, 'longBidAskBp': 0.02, 'hedgeWalkSlipBp': 0.1, 'minTop5DepthUsd24h': 10000.0, 'canWalkRatio24h': 1.0},
+                'book': {'entrySpread24hMedBp': 2.5, 'closeMakerExit7dMedBp': -2.5, 'closeBothTaker7dMedBp': -3.0, 'shortBidAskBp': 0.4, 'longBidAskBp': 0.02, 'hedgeWalkSlipBp': 0.1, 'minTop5DepthUsd24h': 10000.0, 'canWalkRatio24h': 1.0},
             },
             {
                 'id': 'doge_ld', 'coin': 'DOGE', 'shortVenue': 'LIGHTER', 'shortQuote': 'USDC', 'longVenue': 'DERIBIT', 'longQuote': 'USDC',
@@ -54,7 +54,7 @@ class ScreenClassifyTest(unittest.TestCase):
                 'currentReversed': False, 'executionBlockers': [], 'rateEstimate': False,
                 'role': {**base_role, 'hedgeVenue': 'DERIBIT', 'entryFeeBp': 6.0, 'rtMakerExitFeeBp': 12.0, 'rtBothTakerFeeBp': 16.8, 'hasSpecialFee': False},
                 'stability': {'totalDays30': 30, 'posDays30': 29, 'minDaily30': -2.4},
-                'book': {'liveEntrySpreadBp': 1.0, 'entrySpread24hMedBp': -3.3, 'basisEdgeVs24hBp': 4.3, 'closeMakerExit7dMedBp': -3.0, 'closeBothTaker7dMedBp': -5.0, 'shortBidAskBp': 3.0, 'longBidAskBp': 4.0, 'hedgeWalkSlipBp': 0.2, 'minTop5DepthUsd24h': 5000.0, 'canWalkRatio24h': 1.0},
+                'book': {'entrySpread24hMedBp': -3.3, 'closeMakerExit7dMedBp': -3.0, 'closeBothTaker7dMedBp': -5.0, 'shortBidAskBp': 3.0, 'longBidAskBp': 4.0, 'hedgeWalkSlipBp': 0.2, 'minTop5DepthUsd24h': 5000.0, 'canWalkRatio24h': 1.0},
             },
             {
                 # Instantaneous now<=0 with no other hard trap: timing warning
@@ -64,7 +64,7 @@ class ScreenClassifyTest(unittest.TestCase):
                 'currentReversed': True, 'executionBlockers': [], 'rateEstimate': True,
                 'role': base_role,
                 'stability': {'totalDays30': 30, 'posDays30': 26, 'minDaily30': -3.14},
-                'book': {'liveEntrySpreadBp': 2.51, 'entrySpread24hMedBp': 3.21, 'basisEdgeVs24hBp': -0.7, 'closeMakerExit7dMedBp': -3.2, 'closeBothTaker7dMedBp': -3.2, 'shortBidAskBp': 0.4, 'longBidAskBp': 0.02, 'hedgeWalkSlipBp': 0.1, 'minTop5DepthUsd24h': 9684.0, 'canWalkRatio24h': 1.0},
+                'book': {'entrySpread24hMedBp': 3.21, 'closeMakerExit7dMedBp': -3.2, 'closeBothTaker7dMedBp': -3.2, 'shortBidAskBp': 0.4, 'longBidAskBp': 0.02, 'hedgeWalkSlipBp': 0.1, 'minTop5DepthUsd24h': 9684.0, 'canWalkRatio24h': 1.0},
             },
             {
                 # Reversed-only with weak windows (both <3%): still Watch,
@@ -74,7 +74,7 @@ class ScreenClassifyTest(unittest.TestCase):
                 'currentReversed': True, 'executionBlockers': [], 'rateEstimate': True,
                 'role': base_role,
                 'stability': {'totalDays30': 30, 'posDays30': 24, 'minDaily30': -5.0},
-                'book': {'liveEntrySpreadBp': 2.51, 'entrySpread24hMedBp': 3.21, 'basisEdgeVs24hBp': -0.7, 'closeMakerExit7dMedBp': -3.2, 'closeBothTaker7dMedBp': -3.2, 'shortBidAskBp': 0.4, 'longBidAskBp': 0.02, 'hedgeWalkSlipBp': 0.1, 'minTop5DepthUsd24h': 9684.0, 'canWalkRatio24h': 1.0},
+                'book': {'entrySpread24hMedBp': 3.21, 'closeMakerExit7dMedBp': -3.2, 'closeBothTaker7dMedBp': -3.2, 'shortBidAskBp': 0.4, 'longBidAskBp': 0.02, 'hedgeWalkSlipBp': 0.1, 'minTop5DepthUsd24h': 9684.0, 'canWalkRatio24h': 1.0},
             },
             {
                 'id': 'hype_hk', 'coin': 'HYPE', 'shortVenue': 'HYPERLIQUID', 'shortQuote': 'USDC', 'longVenue': 'KRAKEN', 'longQuote': 'USD',
@@ -82,7 +82,7 @@ class ScreenClassifyTest(unittest.TestCase):
                 'currentReversed': True, 'executionBlockers': [], 'rateEstimate': True,
                 'role': {**base_role, 'makerVenue': 'HYPERLIQUID', 'hedgeVenue': 'KRAKEN'},
                 'stability': {'totalDays30': 30, 'posDays30': 22, 'minDaily30': -11.3},
-                'book': {'liveEntrySpreadBp': -5.0, 'entrySpread24hMedBp': -4.0, 'minTop5DepthUsd24h': 600.0, 'canWalkRatio24h': 0.2},
+                'book': {'entrySpread24hMedBp': -4.0, 'minTop5DepthUsd24h': 600.0, 'canWalkRatio24h': 0.2},
             },
         ]
         res = screen_sources.score_and_classify(cands, acct, notional_usd=2000.0)
@@ -94,7 +94,10 @@ class ScreenClassifyTest(unittest.TestCase):
         self.assertIn('low-borrow-venue', by_id['btc_lb']['advantages'])
         self.assertIn('high-borrow-venue', by_id['btc_ld']['warnings'])
         self.assertIn('exact-basis', by_id['btc_ld']['advantages'])
-        self.assertEqual([r['id'] for r in res['watch_or_rotate']], ['doge_ld', 'eth_lb_rev', 'eth_lb_rev_weak'])
+        self.assertEqual([r['id'] for r in res['watch_or_rotate']], ['eth_lb_rev', 'eth_lb_rev_weak'])
+        # Median-only entry basis: doge_ld's 24h median (-3.3bp) is adverse.
+        self.assertIn('adverse-entry-basis', by_id['doge_ld']['disqualifiers'])
+        self.assertEqual(by_id['doge_ld']['bucket'], 'avoid_traps')
         self.assertIn('already-held', by_id['doge_ld']['warnings'])
         self.assertIn('concentrated-coin', by_id['doge_ld']['warnings'])
         self.assertEqual(by_id['eth_lb_rev']['disqualifiers'], [])
@@ -103,7 +106,7 @@ class ScreenClassifyTest(unittest.TestCase):
         self.assertEqual(by_id['eth_lb_rev_weak']['disqualifiers'], [])
         self.assertIn('current-reversed', by_id['eth_lb_rev_weak']['warnings'])
         self.assertEqual(by_id['eth_lb_rev_weak']['bucket'], 'watch_or_rotate')
-        self.assertEqual([r['id'] for r in res['avoid_traps']], ['hype_hk'])
+        self.assertEqual([r['id'] for r in res['avoid_traps']], ['doge_ld', 'hype_hk'])
         # Reversed alongside other hard traps stays Avoid, but the reversal
         # itself is only a warning, not a disqualifier.
         self.assertNotIn('current-reversed', by_id['hype_hk']['disqualifiers'])

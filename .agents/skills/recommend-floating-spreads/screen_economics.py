@@ -37,8 +37,6 @@ def _estimates(row, account, size, days):
         missing.append('fees')
     if book.get('bookStatus') != 'ok' or costs['rtBasisAwareMakerExitBp'] is None:
         missing.append('entry/exit')
-    if book.get('liveEntrySpreadBp') is None:
-        missing.append('live-entry')
     scenarios = {name: _entry_borrow(account, row, size, move) if role['feesVerified'] else None
                  for name, _, move in SHOCKS}
     flat = scenarios['flat']
@@ -83,7 +81,7 @@ def _estimates(row, account, size, days):
     return result
 
 
-def enrich_report(report, rows, days, positions_data=None, books=None, rules=None):
+def enrich_report(report, rows, days, positions_data=None, rules=None):
     account, size = report['account'], dec(report['notionalUsd'])
     report['horizonDays'] = days
     h = str(days)
@@ -91,7 +89,7 @@ def enrich_report(report, rows, days, positions_data=None, books=None, rules=Non
     counts = risk.get('counts') or {}
     verified = risk.get('status') in ('OK', 'WARNING') and counts.get('UNKNOWN') == 0
     # A missed book or symbol disqualifies its own row, not unrelated pairs.
-    local = ('books:', 'symbols:', 'selected:', 'rotation-unpriced:')
+    local = ('symbols:', 'selected:', 'rotation-unpriced:')
     report['accountComparison'] = (verified and not counts.get('CRITICAL')
                                    and account['interestRatesAvailable']
                                    and not any(not g.startswith(local) for g in report['gaps']))
@@ -109,7 +107,7 @@ def enrich_report(report, rows, days, positions_data=None, books=None, rules=Non
     for rank, row in enumerate(eligible, 1):
         row['economics']['efficiencyRank'] = rank
 
-    compare_rotations(report, rows, positions_data, books or {}, rules or {})
+    compare_rotations(report, rows, positions_data, rules or {})
 
 
 def venue_stress(held, rows, stability, cutoff):

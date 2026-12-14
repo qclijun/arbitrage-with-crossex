@@ -111,3 +111,83 @@ class SnapshotTest(unittest.TestCase):
         with patch.object(screen, 'api', side_effect=AssertionError), contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(screen.main(['--snapshot-in', str(self.path)]), 1)
         self.assertIs(screen_cash.wire({'flagUsd': True})['flagUsd'], True)
+
+    def test_v1_snapshot_rejected_after_books_removal(self):
+        import screen_snapshot
+
+        self.capture()
+        obj = json.loads(self.path.read_text())
+        obj['version'] = 1
+        obj['sha256'] = screen_snapshot._digest(obj['inputs'])
+        self.path.write_text(json.dumps(obj))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            code = screen.main(['--snapshot-in', str(self.path), '--json'])
+        self.assertEqual(code, 1)
+
+
+def _risk_endpoint_report(**over):
+    report = {
+        'version': 2, 'complete': True, 'errors': {},
+        'counts': {'CRITICAL': 0, 'WARNING': 1, 'UNKNOWN': 0, 'OK': 22, 'PAUSED': 0},
+        'checks': [{'id': 'gate', 'status': 'WARNING', 'label': 'Gate', 'metrics': {
+            'gate.im_coverage': {'value': 1.31}, 'gate.equity_usd': {'value': 14000.0},
+            'gate.mm_health_ratio': {'value': 2.8}}}],
+    }
+    report.update(over)
+    return report
+
+
+class RiskReaderTest(unittest.TestCase):
+    def test_prefers_cached_endpoint_without_fresh(self):
+        with patch.object(screen, 'api', return_value=_risk_endpoint_report()) as mock_api, \
+                patch.object(screen.subprocess, 'run', side_effect=AssertionError):
+            summary, gap = screen._default_risk_reader()
+        mock_api.assert_called_once_with('/api/risk/report', timeout=screen.RISK_TIMEOUT_SEC)
+        self.assertEqual(screen.RISK_TIMEOUT_SEC, 40)
+        self.assertEqual(summary['status'], 'WARNING')
+        self.assertEqual(summary['imCoverage'], 1.31)
+        self.assertEqual(summary['equityUsd'], 14000.0)
+        self.assertIsNone(gap)
+
+    def test_endpoint_incomplete_ok_derives_unknown_gap(self):
+        report = _risk_endpoint_report(complete=False)
+        report['counts'] = {'CRITICAL': 0, 'WARNING': 0, 'UNKNOWN': 0, 'OK': 23, 'PAUSED': 0}
+        report['checks'][0]['status'] = 'OK'
+        with patch.object(screen, 'api', return_value=report):
+            summary, gap = screen._default_risk_reader()
+        self.assertEqual(summary['status'], 'UNKNOWN')
+        self.assertIn('status UNKNOWN', gap)
+
+    def test_endpoint_failure_falls_back_to_subprocess_40s(self):
+        proc = type('P', (), {'returncode': 2, 'stdout': json.dumps(_risk_endpoint_report(status='WARNING'))})()
+        with patch.object(screen, 'api', side_effect=screen.Gap('endpoint down')), \
+                patch.object(screen.subprocess, 'run', return_value=proc) as mock_run:
+            summary, gap = screen._default_risk_reader()
+        self.assertEqual(mock_run.call_args.kwargs['timeout'], 40)
+        self.assertEqual(summary['status'], 'WARNING')
+        self.assertIsNone(gap)
+
+
+class GapCodeTest(unittest.TestCase):
+    def test_codes_keep_scope_and_kind_without_free_text(self):
+        import screen_snapshot
+        cases = {
+            'books:LIGHTER_FUTURE_BTC_USDC: HTTP Error 502: Bad Gateway':
+                'books:LIGHTER_FUTURE_BTC_USDC: http-502',
+            'symbols:HYPERLIQUID_FUTURE_BTC_USDC: HTTP Error 503':
+                'symbols:HYPERLIQUID_FUTURE_BTC_USDC: http-503',
+            "risk_report failed: Command '['/usr/bin/python3', 'x.py'] timed out after 30 seconds":
+                'risk_report: timeout',
+            'risk_report exit=1': 'risk_report: exit-1',
+            'risk_report invalid json: Expecting value': 'risk_report: invalid-json',
+            'risk_report has 3 UNKNOWN checks': 'risk_report: unknown-checks-3',
+            'risk_report status UNKNOWN (incomplete)': 'risk_report: unknown-status',
+            'feed LIGHTER: timeout': 'feed: timeout',
+        }
+        for raw, expected in cases.items():
+            self.assertEqual(screen_snapshot._gap_code(raw), expected, raw)
+        leaked = screen_snapshot._gap_code(f"books:X: HTTP Error 502 {SECRET_USER_ID} /home/jerel/api-token")
+        self.assertNotIn(SECRET_USER_ID, leaked)
+        self.assertNotIn('/home/', leaked)
+        self.assertTrue(leaked.startswith('books:'))

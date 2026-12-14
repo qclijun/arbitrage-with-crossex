@@ -140,18 +140,13 @@ class ScreenSourcesTest(unittest.TestCase):
             con.commit()
             con.close()
 
-            live = {
-                'LIGHTER_FUTURE_BTC_USDC': {'bestBid': 47700.0, 'bestAsk': 47710.0},
-                'BINANCE_FUTURE_BTC_USDC': {'bestBid': 47680.0, 'bestAsk': 47681.0},
-                'BINANCE_FUTURE_HYPE_USDC': {'bestBid': 59.4, 'bestAsk': 59.5},
-                'DERIBIT_FUTURE_HYPE_USDC': {'bestBid': 59.6, 'bestAsk': 59.7},
-            }
             res = screen_sources.analyze_book_liquidity(db, [
                 ('btc', 'BTC', 'LIGHTER', 'USDC', 'LIGHTER_FUTURE_BTC_USDC', 'BINANCE', 'USDC', 'BINANCE_FUTURE_BTC_USDC', 'short'),
                 ('hype', 'HYPE', 'BINANCE', 'USDC', 'BINANCE_FUTURE_HYPE_USDC', 'DERIBIT', 'USDC', 'DERIBIT_FUTURE_HYPE_USDC', 'long'),
-            ], now_ms, live, notional_usd=2000.0)
+            ], now_ms, notional_usd=2000.0)
             self.assertEqual(res['btc']['bookStatus'], 'ok')
-            self.assertGreater(res['btc']['liveEntrySpreadBp'], 5.0)
+            self.assertGreater(res['btc']['entrySpread24hMedBp'], 5.0)
+            self.assertEqual(res['btc']['shortMedMidUsd'], 47705.0)
             self.assertGreater(res['btc']['minTop5DepthUsd24h'], 20000.0)
             self.assertEqual(res['btc']['canWalkRatio24h'], 1.0)
             self.assertLess(res['hype']['minTop5DepthUsd24h'], 400.0)

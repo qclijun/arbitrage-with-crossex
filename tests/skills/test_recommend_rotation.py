@@ -28,16 +28,13 @@ class RotationTest(unittest.TestCase):
         self.data['rotationSources'].append(self.source)
         self.positions = [pos('a', -30, 60, 50), pos('b', 30, 300, 10), pos('c', 20, 100, 20)]
         self.rules = {'b': {'lotSize': '0.03'}, 'c': {'lotSize': '0.05'}}
-        self.books = {k: {'bestBid': '100', 'bestAsk': '100', 'mid': '100'} for k in 'abc'}
 
     def compare(self):
-        enrich_report(self.data, [self.old, self.new], 30, {'positions': self.positions}, self.books, self.rules)
+        enrich_report(self.data, [self.old, self.new], 30, {'positions': self.positions}, self.rules)
         result, = self.source['comparisons']
         return result
 
     def test_keep_short_only_changed_legs_pay_and_borrow(self):
-        self.old['book']['liveCloseBothTakerBp'] = None
-        self.new['book']['liveEntrySpreadBp'] = None
         with patch('screen_rotation._full', side_effect=AssertionError):
             r = self.compare()
         self.assertEqual(r['retainedSide'], 'short')
@@ -57,18 +54,16 @@ class RotationTest(unittest.TestCase):
         self.new.update(shortSymbol='c', shortVenue='C', longSymbol='b', longVenue='B')
         self.rules['a'] = {'lotSize': '0.05'}
         self.positions[-1] = pos('c', -20, 100, 20)
-        self.books['a']['bestAsk'] = '101'
-        self.books['c']['bestBid'] = '102'
+        self.data['account'].update(marginBalance='1600', bufferToWarn115Usd='450')
         r = self.compare()
         self.assertEqual(r['retainedSide'], 'long')
         self.assertEqual(r['sourceQty'], 10)
-        self.assertEqual(r['transitionUsd'], D('-9.188'))
-        self.assertEqual(r['paybackDays'], 0)
+        self.assertEqual(r['transitionUsd'], D('0.8'))
         self.assertEqual(r['releasedImUsd'], 20)
         self.assertEqual(r['category'], 'PASS')
 
     def test_missing_shared_data_never_falls_back(self):
-        self.books.pop('b')
+        self.old['book']['longBidAskBp'] = None
         with patch('screen_rotation._full', side_effect=AssertionError):
             self.assertEqual(self.compare()['periods'], {})
             self.rules.clear()
@@ -130,8 +125,7 @@ class RotationTest(unittest.TestCase):
                         longVenue='B', longMaxLeverage=5)
         self.new['role']['makerSide'] = 'short'
         self.rules = {k: {'lotSize': '1'} for k in 'abde'}
-        self.books = {k: {'mid': '100', 'bestBid': '100', 'bestAsk': '100'} for k in 'abde'}
-        self.new['book']['liveEntrySpreadBp'] = 1
+        self.new['book']['entrySpread24hMedBp'] = 1
         self.positions[1]['initialMargin'] = '60'
         self.positions.extend([pos('d', -10, 20, 50), pos('e', 10, 200, 5)])
         self.data['account']['marginBalance'] = '1210'
@@ -152,9 +146,8 @@ class RotationTest(unittest.TestCase):
             dict(self.data['account']['interestBuckets'][0], venue='Z'))
         self.positions.append(pos('z', 10, 500, 2))
         self.rules['z'] = self.rules['c']
-        self.books['z'] = self.books['c']
         enrich_report(self.data, [self.old, self.new, alt], 30,
-                      {'positions': self.positions}, self.books, self.rules)
+                      {'positions': self.positions}, self.rules)
         good, blocked = self.source['comparisons']
         self.assertEqual(good['category'], 'IMPROVING')
         self.assertEqual(blocked['category'], 'BLOCKED')

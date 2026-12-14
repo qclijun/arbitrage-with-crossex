@@ -2,29 +2,73 @@
 from hashlib import sha256
 import json
 import os
+import re
 from pathlib import Path
 
 from screen_cash import HORIZONS, dec, wire
 from screen_economics import enrich_report
 from screen_scoring import score_and_classify
 
-VERSION = 1
+VERSION = 2
 
 
 def _select(data, fields):
     return {key: data[key] for key in fields.split() if key in data}
 
 
-def model_inputs(header, bases, picks, positions, books, rules, horizon):
+def model_inputs(header, bases, picks, positions, rules, horizon):
     # Raw positions, orders, account responses and slices never cross this boundary.
+    # No live books are captured: pricing is sampled-book medians in the rows.
     fields = 'symbol positionSide positionQty positionValue initialMargin leverage maxLeverage'
     return wire({
         'header': header, 'horizon': horizon, 'candidates': list(picks), 'rows': list(bases.values()),
         'positions': [_select(p, fields) for p in (positions or {}).get('positions') or []],
-        'books': {k: _select(b, 'bestBid bestAsk mid') for k, b in books.items()},
         'rules': {k: _select(r, 'lotSize minSize minNotional maxMarketSize maxLimitSize')
                   for k, r in rules.items()},
     })
+
+
+def _gap_code(gap):
+    """Structured reason code for a gap: scope + kind, never the free text.
+
+    Keeps exactly what a replay reader needs to tell a timeout from an
+    HTTP 502 from UNKNOWN checks (and which symbol/venue), while dropping
+    remote error bodies, paths and any other free-form text.
+    """
+    text = str(gap)
+    scope = text.split(':', 1)[0].split(' ', 1)[0]
+    if scope.startswith('risk_report'):
+        m = re.search(r'exit=(\d+)', text)
+        if m:
+            code = f'exit-{m.group(1)}'
+        elif 'timed out' in text or 'timeout' in text.lower():
+            code = 'timeout'
+        elif 'invalid json' in text:
+            code = 'invalid-json'
+        elif 'status UNKNOWN' in text:
+            code = 'unknown-status'
+        else:
+            m = re.search(r'has (\d+) UNKNOWN', text)
+            code = f'unknown-checks-{m.group(1)}' if m else 'unavailable'
+        return f'risk_report: {code}'
+    # books:<SYMBOL>: HTTP Error 502: ... / symbols:<SYMBOL>: ...
+    m = re.match(r'((?:books|symbols|selected|rotation-unpriced):[^:]*):', text)
+    if m:
+        scope = m.group(1)
+    m = re.search(r'HTTP Error (\d+)', text)
+    if m:
+        code = f'http-{m.group(1)}'
+    elif 'timed out' in text or 'timeout' in text.lower():
+        code = 'timeout'
+    elif 'not found' in text:
+        code = 'not-found'
+    elif 'stale' in text:
+        code = 'stale'
+    elif 'UNKNOWN' in text:
+        code = 'unknown'
+    else:
+        code = 'unavailable'
+    return f'{scope}: {code}'
 
 
 def _redacted(inputs):
@@ -37,7 +81,7 @@ def _redacted(inputs):
         account['risk'] = _select(account['risk'], 'status counts imCoverage mmHealthRatio equityUsd bufferToWarn115Usd')
         account['risk']['nonOkChecks'] = []
     header['account'] = account
-    header['gaps'] = [g.split(':', 1)[0].split(' ', 1)[0] + ': unavailable' for g in header['gaps']]
+    header['gaps'] = [_gap_code(g) for g in header['gaps']]
     rows = []
     for row in inputs['rows']:
         clean = dict(row)
@@ -79,7 +123,7 @@ def evaluate(inputs, horizon=None, top=None):
         'recommended': classified['recommended'], 'watchOrRotate': classified['watch_or_rotate'],
         'avoidTraps': classified['avoid_traps'],
     }
-    enrich_report(report, rows, days, {'positions': inputs['positions']}, inputs['books'], inputs['rules'])
+    enrich_report(report, rows, days, {'positions': inputs['positions']}, inputs['rules'])
     return wire(report)
 
 

@@ -144,9 +144,6 @@ def _base_api(cutoff, eval_ms, rows, *, feeds_ok=True, admission_open=True, stal
             return {'slices': slices or [], 'contracts': []}
         if path == '/api/orders/history':
             return {'orders': [{'symbol': 'BINANCE_FUTURE_BTC_USDC', 'type': 'MARKET', 'timeInForce': 'IOC', 'executedQty': '0.04', 'createTime': '1000', 'updateTime': '1016'}], 'page': 1, 'limit': 50, 'hasMore': False}
-        if path.startswith('/api/books/'):
-            sym = path.rsplit('/', 1)[-1]
-            return {'symbol': sym, 'bestBid': 47700.0, 'bestAsk': 47702.0, 'mid': 47701.0}
         if path.startswith('/api/symbols/'):
             return _sym_info(path.rsplit('/', 1)[-1], lev=lev_max)
         raise AssertionError(f'unexpected path {path}')

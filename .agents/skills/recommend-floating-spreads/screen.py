@@ -104,20 +104,20 @@ def _check_board_health(b30, gaps):
             gaps.append(f"feed {f.get('venue')}: {f.get('error') or 'stale'}")
 
 
-def _default_risk_reader():
-    try:
-        proc = subprocess.run(
-            [sys.executable, str(RISK_SCRIPT), '--json'],
-            capture_output=True, text=True, timeout=30, check=False,
-        )
-    except (OSError, subprocess.SubprocessError) as exc:
-        return None, f'risk_report failed: {exc}'
-    if proc.returncode not in (0, 2) or not proc.stdout.strip():
-        return None, f'risk_report exit={proc.returncode}'
-    try:
-        rj = json.loads(proc.stdout)
-    except ValueError as exc:
-        return None, f'risk_report invalid json: {exc}'
+RISK_TIMEOUT_SEC = 40
+
+
+def _risk_summary_from_report(rj):
+    if not isinstance(rj, dict) or not isinstance(rj.get('checks'), list) or not rj['checks']:
+        raise ValueError('risk report missing checks')
+    counts = rj.get('counts') or {}
+    status = rj.get('status')
+    if status is None:
+        # The terminal endpoint carries counts/complete/errors, no status;
+        # derive it exactly as scripts/risk_report.sanitize does.
+        status = next((s for s in ('CRITICAL', 'WARNING', 'UNKNOWN') if counts.get(s)), 'OK')
+        if status == 'OK' and (rj.get('complete') is False or rj.get('errors')):
+            status = 'UNKNOWN'
 
     flat = {}
     non_ok = []
@@ -132,8 +132,8 @@ def _default_risk_reader():
     eq = flat.get('gate.equity_usd')
     cur_im = (eq / im_cov) if (eq and im_cov) else None
     summary = {
-        'status': rj.get('status'),
-        'counts': rj.get('counts') or {},
+        'status': status,
+        'counts': counts,
         'imCoverage': round(im_cov, 3) if im_cov is not None else None,
         'mmHealthRatio': round(flat['gate.mm_health_ratio'], 3) if flat.get('gate.mm_health_ratio') is not None else None,
         'equityUsd': round(eq, 2) if eq is not None else None,
@@ -141,7 +141,35 @@ def _default_risk_reader():
         'nonOkChecks': non_ok,
     }
     unk = int((summary['counts'] or {}).get('UNKNOWN') or 0)
-    return summary, (f'risk_report has {unk} UNKNOWN checks' if unk > 0 else None)
+    if unk > 0:
+        return summary, f'risk_report has {unk} UNKNOWN checks'
+    if status == 'UNKNOWN':
+        return summary, 'risk_report status UNKNOWN (incomplete)'
+    return summary, None
+
+
+def _default_risk_reader():
+    # Prefer the terminal's cached composition endpoint (no fresh=1): its
+    # sub-reads serve cached values, vs scripts/risk_report.py which forces
+    # fresh reads through risk_monitor and took ~30s. Fall back to the
+    # subprocess (also 40s) only when the endpoint itself fails.
+    try:
+        return _risk_summary_from_report(api('/api/risk/report', timeout=RISK_TIMEOUT_SEC))
+    except (Gap, OSError, ValueError):
+        pass
+    try:
+        proc = subprocess.run(
+            [sys.executable, str(RISK_SCRIPT), '--json'],
+            capture_output=True, text=True, timeout=RISK_TIMEOUT_SEC, check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        return None, f'risk_report failed: {exc}'
+    if proc.returncode not in (0, 2) or not proc.stdout.strip():
+        return None, f'risk_report exit={proc.returncode}'
+    try:
+        return _risk_summary_from_report(json.loads(proc.stdout))
+    except ValueError as exc:
+        return None, f'risk_report invalid json: {exc}'
 
 
 def _build_candidate_union(b30_rows, b7_rows, b90_rows, coins_filter):
@@ -199,18 +227,13 @@ def collect_screen(
     picks, rank30, rank7, rank90 = _build_candidate_union(b30_rows, b7_rows, b90_rows, coins_filter)
 
     def safe_api(path, label):
-        for attempt in range(2):
-            try:
-                return api_fn(path)
-            except (Gap, OSError, ValueError) as exc:
-                if isinstance(exc, urllib.error.HTTPError):
-                    exc.close()
-                if (attempt == 0 and path.startswith('/api/books/')
-                        and isinstance(exc, urllib.error.HTTPError) and exc.code == 502):
-                    time.sleep(0.25)
-                    continue
-                gaps.append(f'{label}: {exc}')
-                return None
+        try:
+            return api_fn(path)
+        except (Gap, OSError, ValueError) as exc:
+            if isinstance(exc, urllib.error.HTTPError):
+                exc.close()
+            gaps.append(f'{label}: {exc}')
+            return None
 
     fees_data = safe_api('/api/fees', 'fees')
     interest_data = safe_api('/api/account/interest', 'account/interest')
@@ -254,18 +277,16 @@ def collect_screen(
     symbols = sorted({
         sym for r in bases.values() for sym in (r['shortSymbol'], r['longSymbol']) if sym
     })
-    live_books, symbol_rules = {}, {}
+    # Symbol rules only (leverage/lots): live order books are intentionally
+    # not fetched; all basis pricing uses sampled-book 24h medians.
+    symbol_rules = {}
 
     def fetch_sym_data(sym):
-        bk = safe_api(f'/api/books/{sym}', f'books:{sym}')
-        ru = safe_api(f'/api/symbols/{sym}', f'symbols:{sym}')
-        return sym, bk, ru
+        return sym, safe_api(f'/api/symbols/{sym}', f'symbols:{sym}')
 
     if symbols:
         with ThreadPoolExecutor(max_workers=6) as pool:
-            for sym, bk, ru in pool.map(fetch_sym_data, symbols):
-                if bk:
-                    live_books[sym] = bk
+            for sym, ru in pool.map(fetch_sym_data, symbols):
                 if ru:
                     symbol_rules[sym] = ru
 
@@ -309,7 +330,7 @@ def collect_screen(
          b['longVenue'], b['longQuote'], b['longSymbol'], b['role']['makerSide'])
         for b in bases.values()
     ]
-    book_map = analyze_book_liquidity(book_db, book_specs, eval_ms, live_books, notional_usd=float(notional))
+    book_map = analyze_book_liquidity(book_db, book_specs, eval_ms, notional_usd=float(notional))
     if book_specs and all(v.get('bookStatus') == 'missing' and 'not found' in v.get('reason', '') for v in book_map.values()):
         gaps.append('book-samples.sqlite not found')
     elif book_specs:
@@ -347,7 +368,7 @@ def collect_screen(
         'venueStress': venue_stress(acct_ctx['heldPairs'], held_rows, stab_map, cutoff_ms),
         'gaps': gaps,
     }
-    inputs = model_inputs(report, bases, picks, positions_data, live_books, symbol_rules, horizon)
+    inputs = model_inputs(report, bases, picks, positions_data, symbol_rules, horizon)
     result = evaluate(inputs)
     if snapshot_out is not None:
         save_snapshot(snapshot_out, inputs)

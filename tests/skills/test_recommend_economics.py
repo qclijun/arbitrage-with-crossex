@@ -18,8 +18,9 @@ def pair(coin='BTC', cost=10):
         'apr30d': D('7.3'), 'apr7d': 10, 'aprNow': 5,
         'role': {'feesVerified': True, 'shortEntryFeeBp': 2, 'longEntryFeeBp': 3,
                  'entryFeeBp': 5, 'shortTakerFeeBp': 4, 'longTakerFeeBp': 4},
-        'book': {'bookStatus': 'ok', 'liveEntrySpreadBp': 0, 'liveCloseBothTakerBp': -2,
-                 'closeMakerExit7dMedBp': -1},
+        'book': {'bookStatus': 'ok', 'entrySpread24hMedBp': 0, 'closeBothTaker7dMedBp': -2,
+                 'closeMakerExit7dMedBp': -1, 'shortBidAskBp': 0, 'longBidAskBp': 0,
+                 'shortMedMidUsd': 100, 'longMedMidUsd': 100},
         'costs': {'rtBasisAwareMakerExitBp': cost, 'rtBasisAwareBothTakerBp': cost + 3},
     }
 
@@ -87,23 +88,22 @@ class EconomicsTest(unittest.TestCase):
         old.update(apr30d=0, shortMaxLeverage=20, shortSymbol='a', longSymbol='b')
         new.update(shortSymbol='c', longSymbol='d')
         new['role']['makerSide'] = 'short'
-        books = {k: {'mid': '100', 'bestBid': '100', 'bestAsk': '100'} for k in 'abcd'}
         rules = {k: {'lotSize': '1'} for k in 'abcd'}
-        new['book']['liveEntrySpreadBp'] = 1  # fees 10 minus entry 1 minus exit (-1)
+        new['book']['entrySpread24hMedBp'] = 1  # fees 10 minus entry 1 minus exit (-1)
         d = setup_report(old, new)
         source = dict(old, referencePrice=100, notionalUsd=3500, reducibleUsd=1000)
         d['rotationSources'].append(source)
-        enrich_report(d, [old, new], 30, books=books, rules=rules)
+        enrich_report(d, [old, new], 30, rules=rules)
         result, = source['comparisons']
         self.assertEqual(result['notionalUsd'], 1000)
         self.assertEqual(result['minimumImDeltaUsd'], -30)
         self.assertEqual(result['periods']['30'], {'holdUsd': D('-0.6'), 'switchUsd': 4, 'deltaUsd': D('4.6')})
         self.assertLess(result['periods']['7']['deltaUsd'], D('0.01'))
-        old['book']['liveCloseBothTakerBp'] = None
-        enrich_report(d, [old, new], 30, books=books, rules=rules)
+        old['book']['closeBothTaker7dMedBp'] = None
+        enrich_report(d, [old, new], 30, rules=rules)
         self.assertEqual(source['comparisons'][0]['periods'], {})
         source['reducibleUsd'] = 0
-        enrich_report(d, [old, new], 30, books=books, rules=rules)
+        enrich_report(d, [old, new], 30, rules=rules)
         self.assertIn('reducible', source['comparisons'][0]['missing'])
 
     def test_missing_inputs_never_create_free_credit(self):
@@ -146,9 +146,10 @@ class EconomicsTest(unittest.TestCase):
 
     def test_local_book_gap_vs_global_failure(self):
         a, b = pair(), pair('ETH')
-        a['book']['liveEntrySpreadBp'] = None
+        a['book']['entrySpread24hMedBp'] = None
+        a['book']['bookStatus'] = 'insufficient'
         d = setup_report(a, b)
-        d['gaps'] = ['books:A_BTC: HTTP Error 502']
+        d['gaps'] = ['symbols:A_BTC: HTTP Error 504']
         enrich_report(d, [a, b], 30)
         self.assertEqual(b['economics']['efficiencyRank'], 1)
         self.assertEqual(a['economics']['periods'], {})
@@ -168,10 +169,8 @@ class EconomicsTest(unittest.TestCase):
         account = summarize_account_context(None, positions, None, slices)
         self.assertEqual(account['heldPairs'][0]['reducibleUsd'], 50)
 
-    def test_cli_retries_only_transient_books_and_renders_rank(self):
+    def test_no_live_books_fetched_and_renders_rank(self):
         import tempfile
-        from unittest.mock import patch
-        from urllib.error import HTTPError
         from test_recommend_floating_spreads_cli import _base_api, _opp_row, _seed_dbs, RISK_OK, screen
 
         cutoff = 1_796_083_200_000
@@ -183,20 +182,17 @@ class EconomicsTest(unittest.TestCase):
         attempts = []
 
         def get(path):
-            if path.startswith('/api/books/LIGHTER'):
-                attempts.append(path)
-                if len(attempts) == 1:
-                    raise HTTPError(path, 502, 'gateway', {}, None)
+            attempts.append(path)
             data = api(path)
             if path == '/api/account/interest':
                 data['buckets'].append(dict(data['buckets'][0], venue='LIGHTER'))
             return data
 
-        with tempfile.TemporaryDirectory() as tmp, patch.object(screen.time, 'sleep'):
+        with tempfile.TemporaryDirectory() as tmp:
             fh, bs = _seed_dbs(tmp, cutoff, now)
             report = screen.collect_screen(api_fn=get, risk_fn=RISK_OK, funding_db=fh,
                                            book_db=bs, horizon=14)
-        self.assertEqual(len(attempts), 2)
+        self.assertFalse(any(p.startswith('/api/books/') for p in attempts))
         self.assertEqual(report['gaps'], [])
         self.assertEqual(report['recommended'][0]['economics']['efficiencyRank'], 1)
         self.assertIn('14d efficiency', screen.format_report(report))
