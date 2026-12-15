@@ -97,7 +97,10 @@ class EconomicsTest(unittest.TestCase):
         result, = source['comparisons']
         self.assertEqual(result['notionalUsd'], 1000)
         self.assertEqual(result['minimumImDeltaUsd'], -30)
-        self.assertEqual(result['periods']['30'], {'holdUsd': D('-0.6'), 'switchUsd': 4, 'deltaUsd': D('4.6')})
+        self.assertEqual(result['periods']['30'], {
+            'holdUsd': D('-0.6'), 'holdRealizeUsd': D('-0.6'),
+            'switchUsd': 4, 'deltaUsd': D('4.6'), 'deltaVsRealizeUsd': D('4.6'),
+        })
         self.assertLess(result['periods']['7']['deltaUsd'], D('0.01'))
         old['book']['closeBothTaker7dMedBp'] = None
         enrich_report(d, [old, new], 30, rules=rules)

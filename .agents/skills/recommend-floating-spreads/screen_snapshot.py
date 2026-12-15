@@ -9,7 +9,7 @@ from screen_cash import HORIZONS, dec, wire
 from screen_economics import enrich_report
 from screen_scoring import score_and_classify
 
-VERSION = 2
+VERSION = 3
 
 
 def _select(data, fields):
@@ -19,7 +19,7 @@ def _select(data, fields):
 def model_inputs(header, bases, picks, positions, rules, horizon):
     # Raw positions, orders, account responses and slices never cross this boundary.
     # No live books are captured: pricing is sampled-book medians in the rows.
-    fields = 'symbol positionSide positionQty positionValue initialMargin leverage maxLeverage'
+    fields = 'symbol positionSide positionQty positionValue initialMargin maintenanceMargin upnl leverage maxLeverage'
     return wire({
         'header': header, 'horizon': horizon, 'candidates': list(picks), 'rows': list(bases.values()),
         'positions': [_select(p, fields) for p in (positions or {}).get('positions') or []],
@@ -107,7 +107,9 @@ def _redacted(inputs):
     if account.get('interestRatesError'):
         account['interestRatesError'] = 'unavailable'
     if account.get('risk'):
-        account['risk'] = _select(account['risk'], 'status counts imCoverage mmHealthRatio equityUsd bufferToWarn115Usd')
+        account['risk'] = _select(
+            account['risk'], 'status counts imCoverage mmHealthRatio liquidationDistancePct equityUsd bufferToWarn115Usd'
+        )
         account['risk']['nonOkChecks'] = []
     header['account'] = account
     header['gaps'] = [_gap_code(g) for g in header['gaps']]

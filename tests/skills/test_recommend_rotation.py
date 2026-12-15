@@ -70,14 +70,21 @@ class RotationTest(unittest.TestCase):
             self.assertEqual(self.compare()['category'], 'UNKNOWN')
 
     def test_block_peak_and_end_separately(self):
+        # 1.15x warning buffer is negative on peak at 1180, yet 1.12x Spot-loop floor still allows it.
         self.data['account']['marginBalance'] = '1180'
         r = self.compare()
-        self.assertGreater(r['bufferAfterUsd'], 0)
         self.assertLess(r['peakBufferUsd'], 0)
+        self.assertGreater(r['spotFloorPeakUsd'], 0)
+        self.assertEqual(r['category'], 'IMPROVING')
+
+        self.data['account']['marginBalance'] = '1160'
+        r = self.compare()
+        self.assertGreater(r['spotFloorAfterUsd'], 0)
+        self.assertLess(r['spotFloorPeakUsd'], 0)
         self.assertEqual(r['category'], 'BLOCKED')
         self.positions[-1]['leverage'] = '5'
         r = self.compare()
-        self.assertLess(r['bufferAfterUsd'], 0)
+        self.assertLess(r['spotFloorAfterUsd'], 0)
         self.assertEqual(r['category'], 'BLOCKED')
         self.assertGreater(r['periods']['30']['deltaUsd'], 0)
 

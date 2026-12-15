@@ -29,7 +29,11 @@ class SnapshotTest(unittest.TestCase):
         def api(path):
             data = self.api(path)
             if path == '/api/account/interest':
-                data['buckets'].append(dict(data['buckets'][0], venue='LIGHTER'))
+                b0 = dict(data['buckets'][0], venue='LIGHTER', imHeldUsd=0.0, mmHeldUsd=0.0)
+                data['buckets'][0].update(imHeldUsd=0.0, mmHeldUsd=0.0)
+                data['buckets'].append(b0)
+            if path == '/api/positions':
+                data['positions'][0]['upnl'] = '120.5'
             if path.startswith(('/api/books/', '/api/symbols/')):
                 data['orderId'] = SECRET_USER_ID
             return data
@@ -55,6 +59,10 @@ class SnapshotTest(unittest.TestCase):
         self.assertEqual(replay.pop('offlineReplay'), True)
         self.assertEqual(replay, live)
         self.assertEqual(replay['horizonDays'], 14)
+        snap = json.loads(raw)['inputs']
+        self.assertEqual(snap['positions'][0]['maintenanceMargin'], '50')
+        self.assertEqual(snap['positions'][0]['upnl'], '120.5')
+        self.assertEqual(snap['header']['account']['interestBuckets'][0]['cash'], '100.0')
         seven = self.replay('--horizon', '7')
         self.assertEqual(seven['horizonDays'], 7)
         self.assertNotEqual(seven['recommended'][0]['economics']['stressNetUsd'],
@@ -112,18 +120,19 @@ class SnapshotTest(unittest.TestCase):
             self.assertEqual(screen.main(['--snapshot-in', str(self.path)]), 1)
         self.assertIs(screen_cash.wire({'flagUsd': True})['flagUsd'], True)
 
-    def test_v1_snapshot_rejected_after_books_removal(self):
+    def test_v1_and_v2_snapshots_rejected_after_upgrade(self):
         import screen_snapshot
 
         self.capture()
-        obj = json.loads(self.path.read_text())
-        obj['version'] = 1
-        obj['sha256'] = screen_snapshot._digest(obj['inputs'])
-        self.path.write_text(json.dumps(obj))
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
-            code = screen.main(['--snapshot-in', str(self.path), '--json'])
-        self.assertEqual(code, 1)
+        base = json.loads(self.path.read_text())
+        for old_ver in (1, 2):
+            obj = dict(base, version=old_ver)
+            obj['sha256'] = screen_snapshot._digest(obj['inputs'])
+            self.path.write_text(json.dumps(obj))
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+                code = screen.main(['--snapshot-in', str(self.path), '--json'])
+            self.assertEqual(code, 1)
 
 
 def _risk_endpoint_report(**over):

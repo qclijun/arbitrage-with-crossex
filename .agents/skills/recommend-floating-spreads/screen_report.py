@@ -55,9 +55,11 @@ def format_report(data):
         lines.insert(0, 'OFFLINE REPLAY | historical data only, including admission and risk')
     rk = ac.get('risk') or {}
     rk_s = f"risk={rk['status']}({rk.get('counts')})" if rk else 'risk=SKIPPED'
+    liq = ac.get('liquidationDistancePct')
+    liq_s = f" liq={liq * 100:.1f}%" if liq is not None else ''
     lines.append(
         f"Account: eq=${ac['marginBalance']} im=${ac['initialMargin']} avail=${ac['availableMargin']} "
-        f"IMcov={ac['imCoverage']}x (buf1.15=${ac['bufferToWarn115Usd']}) MM={ac['mmHealthRatio']}x | {rk_s}"
+        f"IMcov={ac['imCoverage']}x (buf1.15=${ac['bufferToWarn115Usd']}) MM={ac['mmHealthRatio']}x{liq_s} | {rk_s}"
     )
     if ac.get('interestRatesAvailable') is False:
         lines.append(f"Borrow: UNKNOWN ({ac.get('interestRatesError')})")
@@ -83,11 +85,19 @@ def format_report(data):
                      f"{vals or 'UNKNOWN'}")
 
     if data['rotationSources']:
-        rot = '; '.join(
-            f"{r['coin']} {r['shortVenue']}/{r['longVenue']}(${dec(r['notionalUsd']):.2f}: now={_fmt_pct(r['aprNow'])}, 30d={_fmt_pct(r['apr30d'])})"
-            for r in data['rotationSources']
-        )
-        lines.append(f"RotationSources (review): {rot}")
+        rot_items = []
+        for r in data['rotationSources']:
+            extra = []
+            if r.get('winningLegUpnlPct') is not None and r.get('winningLegSide'):
+                extra.append(f"win({r['winningLegSide']})={r['winningLegUpnlPct']}%")
+            if r.get('reasons'):
+                extra.append('[' + ','.join(r['reasons']) + ']')
+            tail = (' ' + ' '.join(extra)) if extra else ''
+            rot_items.append(
+                f"{r['coin']} {r['shortVenue']}/{r['longVenue']}(${dec(r['notionalUsd']):.2f}: "
+                f"now={_fmt_pct(r['aprNow'])}, 30d={_fmt_pct(r['apr30d'])}{tail})"
+            )
+        lines.append(f"RotationSources (review): {'; '.join(rot_items)}")
 
     lines.append(f"\n--- Recommended ({len(data['recommended'])}) ---")
     lines.extend(_fmt_row_table(data['recommended'], data['top']))
@@ -141,10 +151,14 @@ def _economics(data):
     if data['rotationSources'] and targets:
         lines.append(f'--- {h}d rotation estimates | independent scenarios, execution unverified ---')
     for old in data['rotationSources']:
+        top_target = old['comparisons'][0]['targetId'] if old['comparisons'] else None
         seen = set()
-        for x in old['comparisons']:
+        for idx, x in enumerate(old['comparisons']):
             category = x['category']
-            if category in seen:
+            is_parallel_top = x['targetId'] == top_target and (
+                idx == 0 or x.get('fullToRealize') or x.get('retainedSymbol')
+            )
+            if not is_parallel_top and category in seen:
                 continue
             seen.add(category)
             new = targets[x['targetId']]
@@ -155,15 +169,23 @@ def _economics(data):
                 continue
             period = x['periods'][h]
             pb = _value(x['paybackDays']) if x['paybackDays'] is not None else x['paybackStatus']
+            dr = x.get('debtRepay') or {}
+            pref_s = ' [preferRealizeOnly]' if x.get('preferRealizeOnly') else ''
+            repay_s = (
+                f" | repay ${_value(dr.get('repaidUsd'))} fee ${_value(dr.get('transferFeeUsd'))} "
+                f"save/yr ${_value(dr.get('annualInterestSavedUsd'))}"
+            ) if dr else ''
             lines.append(
-                f"{prefix} | {path} ${_value(x['notionalUsd'])} qty={x['sourceQty']} targetQty={x['targetQty']} targetUSD={_value(x['targetNotionalUsd'])} | hold ${_value(period['holdUsd'])} "
-                f"switch ${_value(period['switchUsd'])} delta ${_value(period['deltaUsd'])} "
-                f"| cost ${_value(x['incrementalCostUsd'])} gain/day ${_value(x['dailyDeltaUsd'])} PB(d) {pb} "
+                f"{prefix}{pref_s} | {path} ${_value(x['notionalUsd'])} qty={x['sourceQty']} targetQty={x['targetQty']} targetUSD={_value(x['targetNotionalUsd'])} | hold ${_value(period['holdUsd'])} "
+                f"switch ${_value(period['switchUsd'])} delta ${_value(period['deltaUsd'])} vsRealize ${_value(period.get('deltaVsRealizeUsd'))} "
+                f"| cost ${_value(x['incrementalCostUsd'])} gain/day ${_value(x['dailyDeltaUsd'])} PB(d) {pb}{repay_s} "
                 f"| released/new {_value(x.get('releasedImUsd'))}/{_value(x.get('requiredImUsd'))} "
                 f"| available after reserve {_value(x.get('availableAfterReserveUsd'))} "
                 f"| IM before/peak/after {_triple(x, 'imBeforeUsd', 'peakImUsd', 'imAfterUsd')} "
                 f"| coverage {_triple(x, 'coverageBefore', 'peakCoverage', 'coverageAfter')} "
-                f"| buffer {_triple(x, 'bufferBeforeUsd', 'peakBufferUsd', 'bufferAfterUsd')} "
+                f"| spotFloor1.12 {_triple(x, 'spotFloorBeforeUsd', 'spotFloorPeakUsd', 'spotFloorAfterUsd')} "
+                f"| MM before/peak/after {_triple(x, 'mmBeforeUsd', 'peakMmUsd', 'mmAfterUsd')} "
+                f"| MMhealth {_triple(x, 'mmHealthBefore', 'peakMmHealth', 'mmHealthAfter')} "
                 f"| {','.join(new['warnings'])}"
             )
     return lines
@@ -202,8 +224,12 @@ def format_summary(data):
             break
         for c in source['comparisons']:
             if c['category'] in ('IMPROVING', 'PASS'):
+                dr = c.get('debtRepay') or {}
+                repay_s = f" | repay ${_value(dr.get('repaidUsd'))}" if dr.get('repaidUsd') and dec(dr['repaidUsd']) > 0 else ''
+                dvr = c['periods'][h].get('deltaVsRealizeUsd')
+                dvr_s = f" (vsRealize ${_value(dvr)})" if dvr is not None and dvr != c['periods'][h]['deltaUsd'] else ''
                 lines.append(f"{c['category']} {_pair(source)} => {_pair(targets[c['targetId']])} "
-                             f"| delta ${_value(c['periods'][h]['deltaUsd'])} | PB {_value(c['paybackDays'])}d")
+                             f"| delta ${_value(c['periods'][h]['deltaUsd'])}{dvr_s}{repay_s} | PB {_value(c['paybackDays'])}d")
                 limit -= 1
                 break
     if data['gaps']:

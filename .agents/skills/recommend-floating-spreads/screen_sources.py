@@ -17,6 +17,8 @@ for _p in (
         sys.path.insert(0, _p)
 
 from screen_cash import WARN, dec  # noqa: E402
+from screen_debt import winning_leg_upnl_pct  # noqa: E402
+from screen_margin import position_map  # noqa: E402
 from funding_sources import local_contract_id  # noqa: E402
 from market_sources import _pct  # noqa: E402
 from open_sources import summarize_portfolio_concentration  # noqa: E402
@@ -207,6 +209,10 @@ def _extract_held_pairs(slices_data, positions_data):
     ]
 
 
+def _opt_dec(value):
+    return dec(value) if value not in (None, '') else None
+
+
 def summarize_account_context(interest_data, positions_data, risk_summary, slices_data=None):
     """Build redacted account margins, borrow costs, concentration, and held pairs."""
     acct = (interest_data or {}).get('account') or {}
@@ -231,6 +237,10 @@ def summarize_account_context(interest_data, positions_data, risk_summary, slice
                 break
             item = {
                 'venue': venue, 'coin': coin, 'equity': eq, 'borrow': borrow,
+                'cash': _opt_dec(b.get('cash')),
+                'upnl': _opt_dec(b.get('upnl')),
+                'imHeldUsd': _opt_dec(b.get('imHeldUsd')),
+                'mmHeldUsd': _opt_dec(b.get('mmHeldUsd')),
                 'rateAprPct': rate_apr, 'interestPerDayUsd': daily_int,
             }
             buckets.append(item)
@@ -266,6 +276,7 @@ def summarize_account_context(interest_data, positions_data, risk_summary, slice
         'maintenanceMargin': mm,
         'imCoverage': round(im_cov, 3) if im_cov is not None else None,
         'mmHealthRatio': round(mm_ratio, 3) if mm_ratio is not None else None,
+        'liquidationDistancePct': (risk_summary or {}).get('liquidationDistancePct'),
         'bufferToWarn115Usd': buf_115,
         'interestRatesAvailable': buckets_ok,
         'interestRatesError': None if buckets_ok else interest_err,
@@ -280,15 +291,35 @@ def summarize_account_context(interest_data, positions_data, risk_summary, slice
     }
 
 
-def find_rotation_sources(held_pairs, board_rows_by_key):
-    """Identify held floating pairs that are negative now or chronically low-carry."""
+def find_rotation_sources(held_pairs, board_rows_by_key, positions_data=None, account=None):
+    """Identify held floating pairs that are negative, degraded, or high-uPnL weak-carry."""
+    pos_map = position_map(positions_data) if positions_data else {}
     out = []
     for hp in held_pairs or []:
         row = board_rows_by_key.get(pair_key(hp))
         if not row:
             continue
         apr_now, apr30, apr7, apr24 = row.get('aprNow'), row.get('apr30d'), row.get('apr7d'), row.get('apr24h')
-        if (apr_now is not None and apr_now < 0.0) or (apr30 is not None and apr30 < 3.5) or (apr7 is not None and apr7 < 3.0):
-            out.append({**hp, 'aprNow': apr_now, 'apr24h': apr24, 'apr7d': apr7, 'apr30d': apr30})
+        best_pct, best_side = winning_leg_upnl_pct(hp, pos_map, account)
+        carries = [v for v in (apr30, apr7) if v is not None]
+        min_carry = min(carries) if carries else None
+        reasons = []
+        if apr_now is not None and apr_now < 0.0:
+            reasons.append('now-negative')
+        if apr30 is not None and apr30 < 3.5:
+            reasons.append('low-30d')
+        if apr7 is not None and apr7 < 3.0:
+            reasons.append('low-7d')
+        if apr24 is not None and apr24 < -2.0:
+            reasons.append('recent-24h-severe-neg')
+        if best_pct is not None and best_pct >= Decimal('0.15') and min_carry is not None and min_carry < 5.0:
+            reasons.append('high-upnl-weak-carry')
+        if reasons:
+            out.append({
+                **hp, 'aprNow': apr_now, 'apr24h': apr24, 'apr7d': apr7, 'apr30d': apr30,
+                'reasons': reasons,
+                'winningLegUpnlPct': float(round(best_pct * 100, 2)) if best_pct is not None else None,
+                'winningLegSide': best_side,
+            })
     out.sort(key=lambda x: (x['aprNow'] if x['aprNow'] is not None else 999.0, x['apr30d'] if x['apr30d'] is not None else 999.0))
     return out
