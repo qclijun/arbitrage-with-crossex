@@ -36,7 +36,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(CARRY))
 
 import pairbook  # noqa: E402
-from spreads_text import print_tables, value, weighted_average  # noqa: E402
+from spreads_text import daily_usd, print_tables, value, weighted_average  # noqa: E402
 import funding_windows  # noqa: E402
 from funding_sources import HOUR_MS, PROXY, Gap, api, current_apr, local_contract_id, rates  # noqa: E402
 import funding_venues  # noqa: E402
@@ -285,6 +285,8 @@ def main():
         warnings += pairbook.unmatched_boros(
             {b: legs for b, legs in boros.items() if not coins or b in coins}, locked, now // 1000)
 
+    # Totals: notional and USD/day are sums over each column's priced rows; the
+    # spread percentages are notional-weighted over that same priced set.
     keys = ('now',) + tuple(str(h) for h in hours)
     all_rows = {'locked': locked, 'floating': floating}
     priced = {name: [r for r in rows if r['notional']] for name, rows in all_rows.items()}
@@ -292,7 +294,8 @@ def main():
     for name, rows in all_rows.items():
         columns = ('locked',) if name == 'locked' else keys
         totals[name] = {'notional': sum(r['notional'] for r in priced[name]),
-                        **{k: weighted_average(rows, k) for k in columns}, 'coverage': {}}
+                        **{k: weighted_average(rows, k) for k in columns},
+                        'dailyUsd': {k: daily_usd(rows, k) for k in columns}, 'coverage': {}}
         for k in columns:
             covered = [r for r in rows if r['notional'] and value(r, k) is not None]
             totals[name]['coverage'][k] = {

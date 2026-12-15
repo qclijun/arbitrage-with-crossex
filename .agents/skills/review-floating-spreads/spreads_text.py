@@ -31,6 +31,13 @@ def daily_usd(rows, key):
                if r['notional'] and value(r, key) is not None)
 
 
+def row_now_daily_usd(row):
+    """One row's `now` in USD/day: notional x now% / 100 / 365; None when unpriced."""
+    if not row['notional'] or row['now'] is None:
+        return None
+    return row['notional'] * row['now'] / 100 / 365
+
+
 def form(value, unit='%'):
     return 'n/a' if value is None else f'{value:+.2f}{unit}'
 
@@ -67,20 +74,28 @@ def print_tables(payload, hours):
     if floating:
         print('\n浮动（无 Boros 覆盖）：已结算资金费年化')
         print(f'{"pair (空/多)":34s} {"名义 USDT":>10s} {"now":>9s}'
-              + ''.join(f'{window_label(h):>9s}' for h in hours))
+              + ''.join(f'{window_label(h):>9s}' for h in hours) + f'{"now USD/天":>11s}')
         for r in floating:
             name = f'{r["base"]} {r["short"]}/{r["long"]}'
             money = f'{r["notional"]:,.0f}' if r['notional'] else 'n/a'
             current = form(r['now']) + ('*' if r['notes'] else '')
+            day = row_now_daily_usd(r)
+            day_text = 'n/a' if day is None else f'{day:+.2f}'
             print(f'{name:34s} {money:>10s} {current:>9s}'
-                  + ''.join(f'{form(r["windows"][str(h)]):>9s}' for h in hours))
+                  + ''.join(f'{form(r["windows"][str(h)]):>9s}' for h in hours)
+                  + f'{day_text:>11s}')
         for r in floating:
             name = f'{r["base"]} {r["short"]}/{r["long"]}'
             for note in r['notes']:
                 print(f'* {name}: {note}')
-        print(f'{"合计 / 名义加权":34s} {totals["floating"]["notional"]:>10,.0f} '
+        # Summary row: money columns (notional, now USD/day) are sums over the priced
+        # rows; the percentage columns are notional-weighted (see totals in spreads.py).
+        now_day = daily_usd(priced_floating, 'now')
+        now_day_text = f'{now_day:+.2f}' if any(row_now_daily_usd(r) is not None for r in floating) else 'n/a'
+        print(f'{"合计（名义与now USD/天加和·利差加权）":34s} {totals["floating"]["notional"]:>10,.0f} '
               f'{form(totals["floating"]["now"]):>9s}'
-              + ''.join(f'{form(totals["floating"][str(h)]):>9s}' for h in hours))
+              + ''.join(f'{form(totals["floating"][str(h)]):>9s}' for h in hours)
+              + f'{now_day_text:>11s}')
         names = {'now': 'now'} | {k: window_label(int(k)) for k in keys if k != 'now'}
         print('≈ USD/天  ' + '  '.join(f'{names[k]} {daily_usd(priced_floating, k):.2f}' for k in keys))
     for name, columns in (('locked', ('locked',)), ('floating', keys)):
