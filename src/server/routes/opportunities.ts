@@ -68,6 +68,7 @@ interface OpportunitiesQuery {
   entryMode?: string;
   exitMode?: string;
   feeTier?: string;
+  leverageShare?: string;
   fresh?: string;
 }
 
@@ -92,6 +93,16 @@ function parseCapitalUsd(raw: string | undefined): number | undefined {
       `invalid capitalUsd (expected ${MIN_CAPITAL_USD}–${MAX_CAPITAL_USD})`,
       'validation',
     );
+  }
+  return n;
+}
+
+/** Share of each venue's max leverage, in (0, 1]; absent = max leverage. */
+function parseLeverageShare(raw: string | undefined): number | undefined {
+  if (raw === undefined || raw === '') return undefined;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0 || n > 1) {
+    throw new CoreError('invalid leverageShare (expected a share in (0, 1])', 'validation');
   }
   return n;
 }
@@ -220,6 +231,7 @@ export function opportunitiesRoutes(deps: AppDeps) {
       );
       const exitMode = parseMode<ExitMode>(query.exitMode, ['close', 'roll'], 'close', 'exitMode');
       const feeTier: CrossexFeeTier | undefined = parseFeeTier(query.feeTier);
+      const leverageShare = parseLeverageShare(query.leverageShare);
       // fresh=1 also busts the keys shared with /api/strategy, /api/symbols,
       // /api/leverage and /api/fees — deliberate: a manual refresh here means
       // "re-read upstream".
@@ -415,7 +427,7 @@ export function opportunitiesRoutes(deps: AppDeps) {
           feeRows,
           nowSec,
         },
-        { notionalUsd, capitalUsd, borosEntry, entryMode, exitMode, takerFeeOverride },
+        { notionalUsd, capitalUsd, borosEntry, entryMode, exitMode, leverageShare, takerFeeOverride },
       );
       return reply.ok(
         {

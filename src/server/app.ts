@@ -46,6 +46,7 @@ import { rebalanceRoutes } from './routes/rebalance';
 import { twapRoutes } from './routes/twap';
 import { symbolsRoutes } from './routes/symbols';
 import { shareLinkRoutes } from './routes/shareLink';
+import { borosMarketLookup, sharingHook, sharingRequestStart, sharingRoutes } from './routes/sharing';
 import { telegramRoutes } from './routes/telegram';
 import { assetPrefsRoutes } from './routes/assetPrefs';
 import { transferRoutes } from './routes/transfer';
@@ -58,6 +59,8 @@ import type { FundingMarket } from '../core/funding/market';
 import type { BoardHistory } from './funding/board';
 import type { FundingPorts } from './funding/evidence';
 import type { FundingReads } from './funding/reads';
+import type { StreamFetch } from './sharing/chat';
+import type { SharingService } from './sharing/service';
 import type { BotClient } from './telegram/botClient';
 import type { TelegramLink } from './telegram/link';
 import type { TelegramStatus } from './telegram/status';
@@ -125,6 +128,8 @@ export interface AppDeps {
     /** Called once per key, when the chain first shows it approved. The bot
      * checks the approval before it moves alerts, so this is the moment to sync. */
     onApproved?(): void;
+    /** Called after the login was saved, put back or removed. */
+    onLoginChanged?(): void;
   };
   /** Test seam for the GitHub update check (defaults to global fetch). */
   versionFetch?: FetchLike;
@@ -145,6 +150,13 @@ export interface AppDeps {
   borosSettle?: { maxMs?: number; sleep?: (ms: number) => Promise<void> };
   /** `wallet` is the Boros wallet the bot client names in x-terminal-wallet. */
   telegram?: { link: TelegramLink; sync: TelegramSync; status: TelegramStatus; bot: BotClient; wallet?: () => string | null };
+  /** Opt-in data sharing and the AI chat. The fetches and timeouts are test seams. */
+  sharing?: {
+    service: SharingService;
+    chatFetch?: StreamFetch;
+    voteFetch?: FetchLike;
+    chatTimeouts?: { idleMs?: number; ceilingMs?: number };
+  };
 }
 
 declare module 'fastify' {
@@ -296,7 +308,12 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     versionRoutes,
     shareLinkRoutes,
     telegramRoutes,
+    sharingRoutes,
   ];
+  if (deps.sharing) {
+    app.addHook('onRequest', sharingRequestStart);
+    app.addHook('onSend', sharingHook(deps.sharing.service, { borosMarket: borosMarketLookup(deps.cache) }));
+  }
   for (const routes of routeModules) {
     app.register(routes(deps), { prefix: '/api' });
   }

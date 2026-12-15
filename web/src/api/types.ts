@@ -311,9 +311,18 @@ export interface SliceOption {
   seconds: { maker: number; market: number };
 }
 
+/** An exchange with a winning leg: a realize closes on one at a time. */
+export interface RealizeAccount {
+  exchange: string;
+  pool: Pool;
+  upnlUsd: number;
+}
+
 export interface RealizeTab {
+  exchange: string;
   pool: Pool;
   pools: Pool[];
+  accounts: RealizeAccount[];
   clearDebt: RealizePlan | null;
   all: RealizePlan | null;
   custom: RealizePlan | null;
@@ -985,6 +994,9 @@ export interface OpportunityCostBreakdown {
   /** 0 under `roll` — nothing is closed. */
   perpExitFeesUsd: number | null;
   perpExitSlippageUsd: number | null;
+  /** What closing the perps at maturity costs (fees + slippage), priced under
+   * EITHER exit mode — the spread-return scenarios need it under `roll` too. */
+  perpCloseUsd: number | null;
   totalUsd: number | null;
   /** totalUsd / (N × T) — the cost expressed as an APR drag. */
   annualizedApr: number | null;
@@ -998,9 +1010,12 @@ export interface OpportunityCapitalBreakdown {
   borosIms: { marketId: number; imUsd: number | null }[];
   perpShortImUsd: number | null;
   perpLongImUsd: number | null;
-  /** Max leverage used to size the perp leg's margin; null when unknown. */
+  /** The venue's max leverage for the perp leg; null when unknown. */
   shortLeverageMax: number | null;
   longLeverageMax: number | null;
+  /** The leverage the perp leg's margin is sized at: max × meta.leverageShare. */
+  shortLeverage: number | null;
+  longLeverage: number | null;
 }
 
 export interface OpportunityLeg {
@@ -1059,6 +1074,8 @@ export interface OpportunityPair {
   /** notionalUsd / capitalUsd — the ratio between the two net APRs. */
   effectiveLeverage: number | null;
   estProfitUsd: number | null;
+  /** The perp book's mid, USD per coin; null when no leg's book has one. */
+  perpMidUsd: number | null;
   secondsToMaturity: number;
   /** Plain-language sentences: every null above, plus standing caveats. */
   reasons: string[];
@@ -1097,6 +1114,7 @@ export interface OpportunitiesResult {
     borosEntry: BorosEntryMode;
     entryMode: EntryMode;
     exitMode: ExitMode;
+    leverageShare: number;
   };
   warnings: string[];
 }

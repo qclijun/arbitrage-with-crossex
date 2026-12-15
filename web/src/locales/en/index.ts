@@ -2,6 +2,7 @@ import accounts from './accounts.json';
 import app from './app.json';
 import assetCard from './assetCard.json';
 import assets from './assets.json';
+import chat from './chat.json';
 import common from './common.json';
 import errors from './errors.json';
 import funding from './funding.json';
@@ -16,6 +17,6 @@ import trade from './trade.json';
  * exists only in another language fails the typecheck, and one missing from
  * another language fails `locales.test.ts`.
  */
-const en = { accounts, app, assetCard, assets, common, errors, funding, opportunities, pairTicket, rotate, trade };
+const en = { accounts, app, assetCard, assets, chat, common, errors, funding, opportunities, pairTicket, rotate, trade };
 
 export default en;
