@@ -63,7 +63,7 @@ class FloatingSummaryTest(unittest.TestCase):
         lines = out.getvalue().splitlines()
         self.assertTrue(any('+2.74' in ln for ln in lines))   # 10000 x 10% / 365
         self.assertTrue(any('-4.11' in ln for ln in lines))   # 30000 x -5% / 365
-        summary = [ln for ln in lines if ln.startswith('合计')]
+        summary = [ln for ln in lines if ln.startswith('汇总/加权')]
         self.assertEqual(len(summary), 1)
         self.assertIn('40,000', summary[0])    # notional: sum
         self.assertIn('-1.25%', summary[0])    # now: notional-weighted

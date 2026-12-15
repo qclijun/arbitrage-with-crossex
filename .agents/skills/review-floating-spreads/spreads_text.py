@@ -92,7 +92,7 @@ def print_tables(payload, hours):
         # rows; the percentage columns are notional-weighted (see totals in spreads.py).
         now_day = daily_usd(priced_floating, 'now')
         now_day_text = f'{now_day:+.2f}' if any(row_now_daily_usd(r) is not None for r in floating) else 'n/a'
-        print(f'{"合计（名义与now USD/天加和·利差加权）":34s} {totals["floating"]["notional"]:>10,.0f} '
+        print(f'{"汇总/加权":34s} {totals["floating"]["notional"]:>10,.0f} '
               f'{form(totals["floating"]["now"]):>9s}'
               + ''.join(f'{form(totals["floating"][str(h)]):>9s}' for h in hours)
               + f'{now_day_text:>11s}')
