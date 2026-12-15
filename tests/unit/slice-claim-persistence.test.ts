@@ -41,7 +41,14 @@ describe('claim migration and restart', () => {
       expect([repeg_behind_bp, repeg_not_before, halt_kind, repeg_auto_bp]).toEqual([null, 0, null, null]);
       return history;
     })).toEqual(old[0]);
-    expect(migrated.slice(1)).toEqual(old.slice(1));
+    // venue_ack arrived after v5 like the pair columns above: legacy orders
+    // carry the migration default (0, or 2 where the row was OPEN).
+    const [migratedOrders, migratedAlerts] = migrated.slice(1) as [Record<string, unknown>[], unknown[]];
+    expect(migratedOrders.map(({ venue_ack, ...row }) => {
+      expect([0, 2]).toContain(venue_ack);
+      return row;
+    })).toEqual(old[1]);
+    expect(migratedAlerts).toEqual(old[2]);
     expect(() => prepareLedger(db, { file, now: 30, steps: LEDGER_STEPS.filter((s) => s.to <= 5) })).toThrow(/newer/);
     db.close();
     store = new Store(file);

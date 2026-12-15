@@ -1,4 +1,3 @@
-import { spawnSync } from 'node:child_process';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AppDeps } from '../../src/server/app';
@@ -101,122 +100,16 @@ async function setupExpiringFixture(
   return { url: `/api/risk/report?address=${ADDRESS}&fresh=1` };
 }
 
-describe('risk report opportunities timeout isolation', () => {
-  it('keeps normal opportunities metrics and verdicts identical when fast', async () => {
-    const f = await setupExpiringFixture(async (_req, reply) => reply.ok({
-      meta: { notionalUsd: 9000, exitMode: 'roll', borosEntry: 'market' },
-      warnings: [],
-      groups: [{
-        tokenId: 2, underlying: 'ETH', maturity: NOW + 40 * 86400,
-        markets: [{ marketId: 130, bookStatus: 'ok' }, { marketId: 131, bookStatus: 'ok' }],
-        pairs: [{
-          base: 'ETH', netFixedApr: 0.04,
-          shortLeg: { venue: 'HYPERLIQUID', crossexSymbol: 'HYPERLIQUID_FUTURE_ETH_USDC' },
-          longLeg: { venue: 'BINANCE', crossexSymbol: 'BINANCE_FUTURE_ETH_USDT' },
-          borosLegs: [{ marketId: 130, side: 'SHORT' }, { marketId: 131, side: 'LONG' }],
-        }],
-      }],
-    }));
-
-    const res = await app!.inject({ url: f.url, headers: HOST });
-    expect(res.statusCode).toBe(200);
-    const r = res.json().data;
-    expect(r.complete).toBe(true);
-    expect(r.errors).toEqual({});
-    const oppCheck = r.checks.find((c: any) => c.id === 'rollover.next_net_apr');
-    expect(oppCheck.status).toBe('OK');
-    expect(oppCheck.metrics['rollover.next_net_apr'].value).toBe(0.04);
-    expect(oppCheck.metrics['rollover.depth_coverage_ratio'].value).toBe(1);
-  });
-
-  it('caps opportunities wait and degrades only rollover.next_net_apr to UNKNOWN on timeout', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    let releaseOpp: (() => void) | undefined;
-    let oppAborted = false;
-    let oppEntered!: () => void;
-    const oppStarted = new Promise<void>((resolve) => { oppEntered = resolve; });
-
-    const f = await setupExpiringFixture(async (req: any) => {
-      req.raw.on('close', () => { oppAborted = true; });
-      oppEntered();
-      await new Promise<void>((done) => { releaseOpp = done; });
-      return { ok: false };
-    });
-
-    const pending = app!.inject({ url: f.url, headers: HOST });
-    await oppStarted;
-    await vi.advanceTimersByTimeAsync(15_001);
-    const res = await pending;
-    releaseOpp?.();
-
-    expect(res.statusCode).toBe(200);
-    expect(oppAborted).toBe(true);
-    const envelope = res.json();
-    const r = envelope.data;
-    expect(r.complete).toBe(true);
-    expect(r.errors).toEqual({});
-    expect(r.diagnostics.sources.opportunities[0].result).toBe('timeout');
-
-    const oppCheck = r.checks.find((c: any) => c.id === 'rollover.next_net_apr');
-    expect(oppCheck.status).toBe('UNKNOWN');
-    expect(oppCheck.metrics['rollover.next_net_apr'].value).toBeNull();
-    expect(oppCheck.metrics['rollover.depth_coverage_ratio'].value).toBeNull();
-    expect(oppCheck.reason).toMatch(/timed out/i);
-
-    // Unrelated checks keep their measured verdicts (never polluted by data.stale)
-    expect(r.checks.find((c: any) => c.id === 'data.age_seconds').status).toBe('OK');
-    expect(r.checks.find((c: any) => c.id === 'gate.im_coverage').status).toBe('OK');
-    expect(r.checks.find((c: any) => c.id === 'rollover.days_to_maturity').status).toBe('WARNING');
-
-    // Read-only Python report (risk_report.sanitize) matches the same verdict
-    const py = spawnSync('python3', ['-c', `import json, sys
-sys.path.insert(0, 'scripts')
-import risk_report
-raw = json.load(sys.stdin)
-sanitized = risk_report.sanitize(raw['data'])
-opp = next(c for c in sanitized['checks'] if c['id'] == 'rollover.next_net_apr')
-print(json.dumps({'opp_status': opp['status'], 'opp_val': opp['metrics']['rollover.next_net_apr']['value'], 'data_status': next(c for c in sanitized['checks'] if c['id'] == 'data.age_seconds')['status']}))`],
-      { input: JSON.stringify(envelope), encoding: 'utf8', timeout: 10_000 });
-    expect(py.status, py.stderr).toBe(0);
-    expect(JSON.parse(py.stdout)).toEqual({ opp_status: 'UNKNOWN', opp_val: null, data_status: 'OK' });
-  });
-
-  it('shrinks opportunities timeout to fit remaining 40s report soft budget', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    const startMs = NOW * 1000;
-    let releaseOpp: (() => void) | undefined;
-    let oppEntered!: () => void;
-    const oppStarted = new Promise<void>((resolve) => { oppEntered = resolve; });
-
-    const f = await setupExpiringFixture(async () => {
-      oppEntered();
-      await new Promise<void>((done) => { releaseOpp = done; });
-      return { ok: false };
-    }, () => {
-      vi.mocked(Date.now).mockReturnValue(startMs + 33_000);
-    });
-
-    const pending = app!.inject({ url: f.url, headers: HOST });
-    await oppStarted;
-    // Remaining budget is 40_000 - 33_000 = 7_000 ms (well below 15_000 ms)
-    await vi.advanceTimersByTimeAsync(7_001);
-    const res = await pending;
-    releaseOpp?.();
-
-    expect(res.statusCode).toBe(200);
-    const r = res.json().data;
-    expect(r.diagnostics.sources.opportunities[0].result).toBe('timeout');
-    expect(r.checks.find((c: any) => c.id === 'rollover.next_net_apr').status).toBe('UNKNOWN');
-  });
-
-  it('skips opportunities immediately when 40s report soft budget is already exhausted', async () => {
-    const startMs = NOW * 1000;
+describe('risk report opportunities isolation', () => {
+  // The next-period opportunity check is hidden from Risk (visibleRiskChecks),
+  // so the report no longer reads /opportunities at all: a hanging quote
+  // cannot delay or degrade it. Its rule/metrics stay measured only via
+  // standalone /risk/evidence, like the atomic-rollover precheck.
+  it('never reads /opportunities, however long the quote would take', async () => {
     let oppCalled = 0;
-    const f = await setupExpiringFixture(async (_req, reply) => {
+    const f = await setupExpiringFixture(async () => {
       oppCalled++;
-      return reply.ok({});
-    }, () => {
-      vi.mocked(Date.now).mockReturnValue(startMs + 41_000);
+      return new Promise<never>(() => {}); // hangs forever if ever read
     });
 
     const res = await app!.inject({ url: f.url, headers: HOST });
@@ -225,9 +118,12 @@ print(json.dumps({'opp_status': opp['status'], 'opp_val': opp['metrics']['rollov
     const r = res.json().data;
     expect(r.complete).toBe(true);
     expect(r.errors).toEqual({});
-    expect(r.diagnostics.sources.opportunities[0].result).toBe('timeout');
-    const oppCheck = r.checks.find((c: any) => c.id === 'rollover.next_net_apr');
-    expect(oppCheck.status).toBe('UNKNOWN');
-    expect(oppCheck.reason).toMatch(/budget exhausted/i);
+    expect(r.diagnostics.sources.opportunities).toBeUndefined();
+    expect(r.checks.find((c: any) => c.id === 'rollover.next_net_apr')).toBeUndefined();
+
+    // Unrelated checks keep their measured verdicts.
+    expect(r.checks.find((c: any) => c.id === 'data.age_seconds').status).toBe('OK');
+    expect(r.checks.find((c: any) => c.id === 'gate.im_coverage').status).toBe('OK');
+    expect(r.checks.find((c: any) => c.id === 'rollover.days_to_maturity').status).toBe('WARNING');
   });
 });
