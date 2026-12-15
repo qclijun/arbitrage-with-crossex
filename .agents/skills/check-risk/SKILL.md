@@ -42,7 +42,7 @@ python3 scripts/risk_report.py --json
 以脚本结果为准，给出：
 
 - 总体判定、台北时间的快照、CRITICAL/WARNING/UNKNOWN/OK/PAUSED 数量、覆盖是否完整。
-- 优先报告严重、警告和 UNKNOWN 的原因及共享模型的应对建议，再列关键保证金、借款、对冲、估值、到期指标。
+- 优先报告严重、警告和 UNKNOWN 的原因及共享模型的应对建议，再列关键保证金、借款、对冲、估值、到期指标；钱包借款须同时报告预估每日利息（`gate.interest_daily_usd`），该值为 UNKNOWN 时原样报告，不写 0。
 - 服务、独立监控和通知状态。Telegram OK 只表示历史确认送达及最新采集证据有效，不声称当前通道已完成发送测试。
 - 暂停项的原因；PAUSED 不算通过。缺失、过期、部分覆盖或无法验证的值保留 UNKNOWN，不替换为零。
 

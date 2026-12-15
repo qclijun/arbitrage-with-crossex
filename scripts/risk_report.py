@@ -30,6 +30,7 @@ KEY_METRICS = {
     'gate.mm_health_ratio': 'Gate 维持保证金覆盖',
     'gate.liability_usdt': 'USDT 借款',
     'gate.liability_usdc': 'USDC 借款',
+    'gate.interest_daily_usd': '预估每日利息',
     'boros.im_coverage': 'Boros 初始保证金覆盖',
     'boros.mm_health_ratio': 'Boros 维持保证金覆盖',
     'boros.available_eth': 'Boros 可用 ETH',

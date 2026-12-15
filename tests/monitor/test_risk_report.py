@@ -88,6 +88,19 @@ class ReadOnlyRiskReportTest(unittest.TestCase):
         self.assertIn('0.0008313 ETH', output)
         self.assertIn('1.85 USD', output)
 
+    def test_wallet_borrowing_shows_estimated_daily_interest(self):
+        self.report['checks'].append({'id': 'gate.liability_usdt', 'label': '2. 钱包借款', 'status': 'WARNING',
+            'reason': 'gate.liability_usdt gt 0', 'recommendedAction': '检查Rebalance或补资金', 'metrics': {
+                'gate.liability_usdt': {'value': 9427.31, 'unit': 'USDT', 'complete': True},
+                'gate.liability_usdc': {'value': 1215.84, 'unit': 'USDC', 'complete': True},
+                'gate.interest_daily_usd': {'value': 1.2345, 'unit': 'USD/day', 'complete': True}}})
+        _, output, _ = self.invoke()
+        self.assertIn('| 预估每日利息 | 1.2345 USD/day | WARNING |', output)
+        # An unavailable estimate stays UNKNOWN, never a fabricated zero.
+        self.report['checks'][-1]['metrics']['gate.interest_daily_usd'].update({'value': None, 'complete': False})
+        _, output, _ = self.invoke()
+        self.assertIn('| 预估每日利息 | UNKNOWN USD/day | WARNING |', output)
+
     def test_single_fresh_get_preserves_critical_history_and_all_files(self):
         before = {p.name: p.read_bytes() for p in self.folder.iterdir()}
         code, output, request = self.invoke()
