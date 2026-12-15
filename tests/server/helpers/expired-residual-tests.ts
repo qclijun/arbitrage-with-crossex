@@ -91,7 +91,7 @@ export function expiredResidualTests(fixture: () => Promise<any>, readReport: (f
     let r = await readReport(f);
     expect(metric(r, 'rollover.days_to_maturity').value).toBeCloseTo(80, 6);
     expect(r.checks.find((c: any) => c.id === 'rollover.days_to_maturity').status).toBe('OK');
-    expect(r.checks.find((c: any) => c.id === 'rollover.next_net_apr').status).toBe('PAUSED');
+    expect(r.checks.find((c: any) => c.id === 'rollover.next_net_apr')).toBeUndefined();
     expect(r.checks.find((c: any) => c.id === 'hedge.hl_size_gap_eth').status).toBe('CRITICAL');
     expect(r.checks.find((c: any) => c.id === 'hedge.maturity_match').status).toBe('CRITICAL');
     expect(r.checks.find((c: any) => c.id === 'rollover.uncovered_funding_seconds').status).toBe('WARNING');

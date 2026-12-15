@@ -11,7 +11,7 @@ import { useBookId } from './bookId';
 const address = '0x' + '1'.repeat(40), second = '0x' + '2'.repeat(40);
 const scope: RiskScope = { address, credentialId: 'account-a', accountId: 0, pool: 'account' };
 const pool = address + '000002ffffff';
-const hiddenHistory = ['hedge.market_identity_match', 'positions.unexpected_change_eth', 'rollover.incremental_margin_usd'];
+const hiddenHistory = ['hedge.market_identity_match', 'positions.unexpected_change_eth', 'rollover.incremental_margin_usd', 'rollover.next_net_apr'];
 let accountFails = false, margin = '100';
 let external: Record<string, MetricEvidence> = {};
 let baseline: RiskBaseline | null = null;
@@ -154,7 +154,7 @@ describe('rendered Risk / shared API evidence', () => {
     expect(document.querySelectorAll('details')).toHaveLength(rules.filter(r => r.enabled !== false && r.risk !== 8 && !hiddenHistory.includes(r.id)).length);
     await waitFor(() => expect(check('boros.settlement_net_24h_eth')).toHaveTextContent('2.00 days'));
     expect(check('gate.liability_usdt')).toHaveTextContent('4.80e-3 USD/day');
-    expect(check('rollover.next_net_apr').querySelector('summary')).toHaveTextContent('PAUSED');
+    expect(check('rollover.uncovered_funding_seconds').querySelector('summary')).toHaveTextContent('PAUSED');
     expect(check('monitor.heartbeat_age_s').querySelector('summary')).toHaveTextContent('UNKNOWN');
     expect(check('service.http_ok')).toHaveTextContent('Terminal HTTP availability');
     expect(check('boros.im_coverage')).toHaveTextContent('1.2500 ratio');

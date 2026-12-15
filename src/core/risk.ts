@@ -98,12 +98,13 @@ export function effectiveRiskRule(rule: RiskRule, scope: RiskScope): RiskRule {
   return scope.pool === 'account' && rule.account ? { ...rule, ...rule.account } : rule;
 }
 /** Checks currently displayed by Risk and used by the background notifier.
- *  The atomic-rollover precheck stays in the catalog (its metrics are still
- *  measured) but is hidden here like the historical identity checks. */
+ *  The atomic-rollover precheck and the next-period opportunity check stay
+ *  in the catalog (their metrics are still measured) but are hidden here
+ *  like the historical identity checks. */
 export function visibleRiskChecks(checks: RiskCheck[]): RiskCheck[] {
   return checks.filter(check => check.risk !== 8
     && check.id !== 'hedge.market_identity_match' && check.id !== 'positions.unexpected_change_eth'
-    && check.id !== 'rollover.incremental_margin_usd');
+    && check.id !== 'rollover.incremental_margin_usd' && check.id !== 'rollover.next_net_apr');
 }
 /** The Gate user of an /account read: the account identity that survives a terminal restart. */
 export function gateUserOf(account: unknown): string | null {

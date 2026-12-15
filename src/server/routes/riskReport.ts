@@ -26,14 +26,10 @@ function previousReport(raw?: string): PreviousReport | null {
   } catch { throw new CoreError('Invalid prior Risk state', 'validation'); }
 }
 
-const REPORT_SOFT_BUDGET_MS = 40_000;
-const OPPORTUNITIES_TIMEOUT_MS = 15_000;
-
 /** Read-only composition of existing GET routes, using the exact Risk page model. */
 export function riskReportRoutes(deps: AppDeps) {
   return async function plugin(app: FastifyInstance) {
     app.get('/risk/report', async (req, reply) => {
-      const startedAtMs = Date.now();
       const query = req.query as { address?: string; fresh?: string; previous?: string };
       const address = (query.address ?? process.env.BOROS_ROOT_ADDRESS)?.toLowerCase() ?? null;
       if (address !== null && !/^0x[0-9a-f]{40}$/.test(address)) throw new CoreError('Invalid Risk address', 'validation');
@@ -119,27 +115,8 @@ export function riskReportRoutes(deps: AppDeps) {
       }
       const inputs = { account, positions, interest, collateral, asset, supplement, deals, orders, alerts, health, slices } as RiskInputs;
       const evidenceFor = (data: unknown) => data !== null && typeof data === 'object' ? metadata.get(data) : undefined;
-      const preliminary = riskMeasurements(scope, inputs, Date.now() / 1000, false, evidenceFor);
-      const token = inputs.collateral.data?.tokens.find(t => t.tokenId === 2);
-      const actualSize = preliminary.boros.length === 2 && preliminary.boros[0].sizeToken === preliminary.boros[1].sizeToken && token?.priceUsd
-        ? preliminary.boros[0].sizeToken * token.priceUsd : 0;
-      if (preliminary.days !== null && preliminary.days < 14 && actualSize > 0 && inputs.supplement.data?.baseline
-        && scopeKey(inputs.supplement.data.scope) === scopeKey(scope)) {
-        const remainingBudgetMs = REPORT_SOFT_BUDGET_MS - (Date.now() - startedAtMs);
-        const oppTimeoutMs = Math.min(OPPORTUNITIES_TIMEOUT_MS, remainingBudgetMs);
-        if (oppTimeoutMs > 0) {
-          inputs.opportunities = await read<NonNullable<NonNullable<RiskInputs['opportunities']>['data']>>(
-            'opportunities',
-            `/opportunities?notionalUsd=${actualSize}&borosEntry=market&entryMode=both-market&exitMode=roll`,
-            oppTimeoutMs,
-          );
-        } else {
-          const t = Date.now() / 1000;
-          (sources.opportunities ??= []).push({ startedAt: t, completedAt: t, durationMs: 0, result: 'timeout' });
-          inputs.opportunities = { isError: true, reason: 'Report budget exhausted before opportunities read' };
-        }
-        delete errors.opportunities;
-      }
+      // No dedicated opportunities read: the next-period opportunity check is
+      // hidden from Risk, so its quote no longer feeds this report.
       // Refresh once after all other reads; never relabel old observations.
       const finalTime = Date.now() / 1000;
       const needsRefresh = riskMeasurements(scope, inputs, finalTime, false, evidenceFor).fundingEvidence?.known === false;

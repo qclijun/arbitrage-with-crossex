@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { ChevronRight } from 'lucide-react';
-import { useAccount, useAccountInterest, useActiveDeals, useAlerts, useAssetView, useBorosCollateral, useCredentials, useOpenOrders, useOpportunities, usePositions, useRiskEvidence, useTerminalHealth } from '../api/queries';
+import { useAccount, useAccountInterest, useActiveDeals, useAlerts, useAssetView, useBorosCollateral, useCredentials, useOpenOrders, usePositions, useRiskEvidence, useTerminalHealth } from '../api/queries';
 import { readEvidence } from '../api/client';
 import { useTabActive } from '../components/TabBar';
 import { contracts, evaluateRisk, formatRiskTime, formatRiskValue, gateUserOf, scopeKey, validateEvidence, visibleRiskChecks, type MetricEvidence, type RiskScope, type RiskState, type RiskStatus } from '../lib/risk';
@@ -13,8 +13,7 @@ export const IDENTITY_REREAD_MS = 30_000;
 const tones: Record<RiskStatus, string> = { CRITICAL: 'text-guava', WARNING: 'text-warning', UNKNOWN: 'text-ink-400', OK: 'text-grass', PAUSED: 'text-ink-500' };
 const featured = ['gate.equity_usd', 'gate.upnl_usd', 'gate.loss_equity_ratio', 'boros.equity_usd', 'boros.rate_mtm_usd',
   'boros.mtm_loss_equity_ratio', 'hedge.perp_net_eth', 'hedge.perp_net_btc', 'hedge.residual_equity_ratio',
-  'hedge.funding_gap_ratio', 'hedge.funding_gap_usd', 'boros.settlement_net_24h_usd', 'boros.buffer_runway_days', 'rollover.days_to_maturity',
-  'rollover.next_net_apr', 'rollover.depth_coverage_ratio'];
+  'hedge.funding_gap_ratio', 'hedge.funding_gap_usd', 'boros.settlement_net_24h_usd', 'boros.buffer_runway_days', 'rollover.days_to_maturity'];
 const dots: Record<RiskStatus, string> = { CRITICAL: 'bg-guava', WARNING: 'bg-warning', UNKNOWN: 'bg-ink-400', OK: 'bg-grass', PAUSED: 'bg-ink-600' };
 const ops: Record<string, string> = { lt: '<', gt: '>', eq: '=', ne: '≠' };
 const keyFigures: [string, string][] = [['gate.upnl_usd', 'Gate unrealised PnL'], ['hedge.residual_equity_ratio', 'Hedge residual / equity']];
@@ -69,12 +68,9 @@ export function RiskPanel() {
     // One pair per 12 seconds at most; pending or refused evidence stays UNKNOWN.
     void Promise.all([positions.refetch(), slices.refetch()]);
   }, [shown, fundingScope, now, positions, slices, preliminary.fundingEvidence?.known]);
-  const token = collateral.data?.tokens.find(t => t.tokenId === 2);
-  const actualSize = preliminary.boros.length === 2 && preliminary.boros[0].sizeToken === preliminary.boros[1].sizeToken && token?.priceUsd
-    ? preliminary.boros[0].sizeToken * token.priceUsd : 0;
-  const opportunities = useOpportunities({ sizeBy: 'notional', sizeUsd: actualSize, borosEntry: 'market', entryMode: 'both-market', exitMode: 'roll' },
-    shown && preliminary.days !== null && preliminary.days < 14 && actualSize > 0 && Boolean(supplement.data?.baseline && scopeKey(supplement.data.scope) === scopeKey(scope)));
-  const adapted = riskMeasurements(scope, { ...inputs, opportunities }, now);
+  // No dedicated opportunities read: the next-period opportunity check is
+  // hidden from Risk, so its quote no longer feeds this page.
+  const adapted = preliminary;
   const local = useRef<{ key: string; subject: string; user: string | null; state: RiskState; history: Record<string, MetricEvidence> }>(
     { key: '', subject: '', user: null, state: {}, history: {} });
   const key = scopeKey(scope);
@@ -167,7 +163,7 @@ export function RiskPanel() {
       </div>
     </div>
     <div className="divide-y divide-ink-800 overflow-hidden rounded-xl border border-ink-700 bg-ink-900" aria-label="All enabled risk checks">
-      {checks.map(check => <details key={check.id} className="group" open={check.status === 'CRITICAL' || check.id === 'rollover.next_net_apr'}>
+      {checks.map(check => <details key={check.id} className="group" open={check.status === 'CRITICAL'}>
         <summary className="flex min-h-11 cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-1 px-5 py-2 text-sm text-ink-200 transition-colors hover:bg-wash/5 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-info [&::-webkit-details-marker]:hidden">
           <ChevronRight size={16} strokeWidth={1.5} className="shrink-0 text-ink-500 transition-transform group-open:rotate-90" aria-hidden />
           <span className={`h-2 w-2 shrink-0 rounded-full ${dots[check.status]}`} aria-hidden />

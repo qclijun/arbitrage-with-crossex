@@ -155,10 +155,11 @@ describe('risk report supplement reuses report asset snapshot', () => {
     const report = reportRes.json().data;
     expect(getCounts().assetViewCalls).toBe(1);
     expect(getCounts().simulateCalls).toBe(1);
-    // The atomic-rollover precheck is hidden from the visible report (page +
-    // notifier share visibleRiskChecks); its evidence is still measured.
+    // The atomic-rollover precheck and next-period opportunity checks are
+    // hidden from the visible report (page + notifier share visibleRiskChecks);
+    // their evidence is still measured in standalone /risk/evidence.
     expect(report.checks.find((c: any) => c.id === 'rollover.incremental_margin_usd')).toBeUndefined();
-    expect(report.checks.find((c: any) => c.id === 'rollover.next_net_apr').metrics['rollover.next_net_apr'].value).toBeCloseTo(0.024);
+    expect(report.checks.find((c: any) => c.id === 'rollover.next_net_apr')).toBeUndefined();
 
     // Standalone /risk/evidence still fetches /asset-view once on its own
     const standalone = (await server.inject({ url: `/api/risk/evidence?address=${WATCH_ADDRESS}`, headers: HEADERS })).json().data;
