@@ -10,6 +10,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { AdmissionSwitch } from './admission';
 import { FundingIntents } from './funding-intents';
+import { RotateIntents } from './rotate-intents';
 import { fx, fxDiv, fxMul, fxStr, FX_ZERO } from './fx';
 import { claimExclusive, inSavepoint } from './ledger/sqlite';
 import { prepareLedger } from './ledger/version';
@@ -50,6 +51,8 @@ export class Store {
   readonly claims: SliceClaims;
   /** Accepted funding-opportunity intents (engine/funding-intents.ts). */
   readonly fundingIntents: FundingIntents;
+  /** Accepted single-leg rotation intents (engine/rotate-intents.ts). */
+  readonly rotateIntents: RotateIntents;
 
   /** Opens the ledger and runs the version gate and any pending migration
    * (ledger/version.ts) before anything else can read or write it. `now`
@@ -78,6 +81,7 @@ export class Store {
     this.slices = new SliceLedger(this.db, (level, pairId, message, now) => this.alert(level, pairId, message, now));
     this.claims = new SliceClaims(this.db);
     this.fundingIntents = new FundingIntents(this.db);
+    this.rotateIntents = new RotateIntents(this.db);
   }
 
   /** Run several writes as one: all of them, or none (nests). */

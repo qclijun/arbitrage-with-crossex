@@ -1,15 +1,15 @@
 import { useTranslation } from 'react-i18next';
 import i18n from '../../i18n';
-import { FINAL_MODES, type FundingReceipt } from '../../api/fundingIntents';
+import { FINAL_MODES } from '../../api/fundingIntents';
 import { fmtTime, toDate } from '../../lib/fmt';
 import { useTradeFlowOptional } from '../../trade/TradeFlow';
-import type { Submission } from './FundingSubmissions';
+import type { AnyReceipt, Submission } from './FundingSubmissions';
 import { decimalSign, micro } from './labels';
 
-type Order = FundingReceipt['deal']['orders'][number];
+type Order = AnyReceipt['deal']['orders'][number];
 
 /** One line for a receipt in a list: mode and each leg's real fill. */
-export const dealSummary = ({ deal }: FundingReceipt): string => `${deal.mode} · maker ${deal.aFilled} / hedge ${deal.bFilled}${deal.entryFloorBp != null && deal.entrySpread?.pauseReason ? ` · ${i18n.t(deal.mode === 'CONVERTING' ? 'trade.deal.entrySpreadConvertPaused' : 'trade.deal.entrySpreadPaused')}` : ''}`;
+export const dealSummary = ({ deal }: AnyReceipt): string => `${deal.mode} · maker ${deal.aFilled} / hedge ${deal.bFilled}${deal.entryFloorBp != null && deal.entrySpread?.pauseReason ? ` · ${i18n.t(deal.mode === 'CONVERTING' ? 'trade.deal.entrySpreadConvertPaused' : 'trade.deal.entrySpreadPaused')}` : ''}`;
 
 /** An order's state as the ledger recorded it; an unclassifiable venue status verbatim. */
 const orderNote = (o: Order): string =>
@@ -21,7 +21,7 @@ const orderNote = (o: Order): string =>
  * flight; a finished deal says what it left unfilled or unhedged. Nothing here
  * adds or unwinds orders: the deal view holds the engine's own controls.
  */
-export function FundingReceiptView({ receipt, onDismiss }: { receipt: FundingReceipt; onDismiss?: () => void }) {
+export function FundingReceiptView({ receipt, onDismiss }: { receipt: AnyReceipt; onDismiss?: () => void }) {
   const { t } = useTranslation();
   const flow = useTradeFlowOptional();
   const { deal } = receipt;

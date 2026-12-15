@@ -9,14 +9,21 @@
 import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { FINAL_MODES, lookupFundingIntent, type FundingAcceptBody, type FundingReceipt, type IntentLookup } from '../../api/fundingIntents';
-import { forgetSubmission, loadSubmissions, saveSubmission, SUBMISSION_KEY_PREFIX, type SubmissionRecord } from './submissions';
+import { lookupRotateIntent, type RotateAcceptBody, type RotateReceipt } from '../../api/fundingRotate';
+import { forgetSubmission, loadSubmissions, saveSubmission, SUBMISSION_KEY_PREFIX, type SubmissionKind, type SubmissionRecord } from './submissions';
+
+export type AnyReceipt = FundingReceipt | RotateReceipt;
+type AnyLookup =
+  | { kind: 'accepted'; receipt: AnyReceipt }
+  | { kind: 'pending'; until: number | null }
+  | { kind: 'never'; reason: Extract<IntentLookup, { kind: 'never' }>['reason'] };
 
 export type SubmissionState =
   | { kind: 'sending' }
   | { kind: 'checking' }
   | { kind: 'pending'; until: number | null }
   | { kind: 'lookup-failed'; error: string }
-  | { kind: 'accepted'; receipt: FundingReceipt };
+  | { kind: 'accepted'; receipt: AnyReceipt };
 
 export interface Submission { record: SubmissionRecord; state: SubmissionState }
 
@@ -25,14 +32,15 @@ export interface Notice { candidateId: string; text: string }
 interface SubmissionsApi {
   all: Submission[];
   forCandidate: (candidateId: string) => Submission[];
-  /** Why no new open may start on this page, or null. */
+  forRotateSlice: (fromSliceId: string) => Submission[];
+  /** Why no new open or rotation may start on this page, or null. */
   blocked: string | null;
-  /** What the page released or could not keep, by pair, newest last. */
+  /** What the page released or could not keep, by pair/slice, newest last. */
   notices: Notice[];
   /** Durably record the intent; any answer but null says why it was not recorded and must not be sent. */
-  record: (candidateId: string, body: FundingAcceptBody) => string | null;
+  record: (candidateId: string, body: FundingAcceptBody | RotateAcceptBody, kind?: SubmissionKind) => string | null;
   /** The single send's outcome. A refusal must be one the server made before writing anything. */
-  settled: (intentId: string, outcome: { receipt: FundingReceipt } | { refused: true; reason?: string } | { unknown: true }) => void;
+  settled: (intentId: string, outcome: { receipt: AnyReceipt } | { refused: true; reason?: string } | { unknown: true }) => void;
   /** Forget a finished receipt; the ledger keeps it. */
   dismiss: (intentId: string) => void;
 }
@@ -44,13 +52,13 @@ const refusedNotice = (id: string, reason: string, permanent = false) =>
 
 const lookupKey = (intentId: string) => ['funding', 'submission', intentId];
 
-const pollMs = (data: IntentLookup | undefined, failed: boolean): number | false => {
+const pollMs = (data: AnyLookup | undefined, failed: boolean): number | false => {
   if (failed) return 2_000;
   if (data?.kind === 'accepted') return FINAL_MODES.has(data.receipt.deal.mode) ? false : 2_000;
   return 1_000;
 };
 
-function stateOf(sending: boolean, q: { data?: IntentLookup; isError: boolean; error: unknown }): SubmissionState {
+function stateOf(sending: boolean, q: { data?: AnyLookup; isError: boolean; error: unknown }): SubmissionState {
   if (sending) return { kind: 'sending' };
   if (q.data?.kind === 'accepted') return { kind: 'accepted', receipt: q.data.receipt };
   if (q.isError) return { kind: 'lookup-failed', error: (q.error as Error).message };
@@ -58,7 +66,7 @@ function stateOf(sending: boolean, q: { data?: IntentLookup; isError: boolean; e
   return { kind: 'checking' };
 }
 
-export function FundingSubmissionsProvider({ children }: { children: ReactNode }) {
+function FundingSubmissionsRoot({ children }: { children: ReactNode }) {
   const client = useQueryClient();
   const [loaded, setLoaded] = useState(loadSubmissions);
   // Every record this page has seen: one that vanishes from storage while
@@ -90,9 +98,9 @@ export function FundingSubmissionsProvider({ children }: { children: ReactNode }
   const lookups = useQueries({
     queries: records.map((r) => ({
       queryKey: lookupKey(r.body.intentId),
-      queryFn: () => lookupFundingIntent(r.body),
+      queryFn: (): Promise<AnyLookup> => (r.kind === 'rotate' ? lookupRotateIntent(r.body) : lookupFundingIntent(r.body)),
       enabled: !inFlight.has(r.body.intentId),
-      refetchInterval: (q: { state: { data?: IntentLookup; status: string } }) => pollMs(q.state.data, q.state.status === 'error'),
+      refetchInterval: (q: { state: { data?: AnyLookup; status: string } }) => pollMs(q.state.data, q.state.status === 'error'),
       retry: false,
     })),
   });
@@ -140,7 +148,7 @@ export function FundingSubmissionsProvider({ children }: { children: ReactNode }
     ? `${loaded.error}: an intent sent earlier could not be checked, so no new open may start from this page.`
     : unresolved ? `Intent ${unresolved.record.body.intentId} has no known result yet: no new open from this page.` : null;
 
-  const record = useCallback((candidateId: string, body: FundingAcceptBody): string | null => {
+  const record = useCallback((candidateId: string, body: FundingAcceptBody | RotateAcceptBody, kind?: SubmissionKind): string | null => {
     // Storage is read again: another tab may have sent an intent this page has not heard of yet.
     const fresh = loadSubmissions();
     if (!fresh.ok) return fresh.error;
@@ -150,7 +158,8 @@ export function FundingSubmissionsProvider({ children }: { children: ReactNode }
       reload();
       return `intent ${other.body.intentId} has no known result yet`;
     }
-    if (!saveSubmission({ candidateId, body, savedAt: Date.now() })) {
+    const entry: SubmissionRecord = { candidateId, body, savedAt: Date.now(), ...(kind === 'rotate' ? { kind: 'rotate' } : {}) };
+    if (!saveSubmission(entry)) {
       return 'this browser could not record the intent, so a lost answer could not be looked up after a reload';
     }
     setInFlight((s) => new Set(s).add(body.intentId));
@@ -165,7 +174,7 @@ export function FundingSubmissionsProvider({ children }: { children: ReactNode }
         release(sent.record, outcome.reason ? refusedNotice(intentId, outcome.reason) : undefined);
       }
     } else if ('receipt' in outcome && sent?.state.kind !== 'accepted') {
-      const accepted: IntentLookup = { kind: 'accepted', receipt: outcome.receipt };
+      const accepted: AnyLookup = { kind: 'accepted', receipt: outcome.receipt };
       client.setQueryData(lookupKey(intentId), accepted);
     }
     setInFlight((s) => {
@@ -178,13 +187,21 @@ export function FundingSubmissionsProvider({ children }: { children: ReactNode }
 
   const api: SubmissionsApi = {
     all, blocked, notices, record, settled,
-    forCandidate: (candidateId) => all.filter((s) => s.record.candidateId === candidateId),
+    forCandidate: (candidateId) => all.filter((s) => (s.record.kind ?? 'open') === 'open' && s.record.candidateId === candidateId),
+    forRotateSlice: (fromSliceId) => all.filter((s) => s.record.kind === 'rotate' && s.record.candidateId === fromSliceId),
     dismiss: (intentId) => {
       const sent = all.find((s) => s.record.body.intentId === intentId);
       if (sent) release(sent.record);
     },
   };
   return <Ctx.Provider value={api}>{children}</Ctx.Provider>;
+}
+
+/** Shares the outer provider when mounted inside `<App />` so Funding and Positions block together. */
+export function FundingSubmissionsProvider({ children }: { children: ReactNode }) {
+  const existing = useContext(Ctx);
+  if (existing) return <>{children}</>;
+  return <FundingSubmissionsRoot>{children}</FundingSubmissionsRoot>;
 }
 
 export function useFundingSubmissions(): SubmissionsApi {

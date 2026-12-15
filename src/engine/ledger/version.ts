@@ -20,6 +20,7 @@ import { backupLedger, ledgerFingerprint, type BackupManifest } from './backup';
 import { LEGACY_SCHEMA, normalizeLegacyTables } from './legacy';
 import { writeLedgerMarker } from './marker';
 import { FUNDING_INTENT_SCHEMA } from './funding-intent-schema';
+import { ROTATION_SCHEMA } from './rotation-schema';
 import { SLICE_SCHEMA } from './slice-schema';
 import { hasTable, userVersion } from './sqlite';
 
@@ -155,6 +156,13 @@ export const LEDGER_STEPS: readonly LedgerStep[] = [
         db.exec("UPDATE orders SET venue_ack = 2 WHERE state = 'OPEN'");
       }
     },
+  },
+  {
+    // Version 11: single-leg rotation attribution and intents (ADR-0004).
+    // Additive: new deal_rotation and rotate_intent tables only.
+    to: 11,
+    quiescent: false,
+    apply: (db) => db.exec(ROTATION_SCHEMA),
   },
 ];
 

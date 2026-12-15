@@ -21,6 +21,7 @@ import { CollateralPanel } from './panels/CollateralPanel';
 import { RiskPanel } from './panels/RiskPanel';
 import { FeesPanel } from './panels/FeesPanel';
 import { FundingOpportunitiesPanel } from './panels/FundingOpportunitiesPanel';
+import { FundingSubmissionsProvider } from './panels/funding/FundingSubmissions';
 import { OpenOrdersPanel } from './panels/OpenOrdersPanel';
 import { OpportunitiesPanel } from './panels/OpportunitiesPanel';
 import { AssetsHome } from './panels/assets/AssetsHome';
@@ -141,6 +142,7 @@ export default function App({ settingsOpenOnMount = false }: { settingsOpenOnMou
       <RollSignalProvider>
       <TrackedAddressProvider onOpenSettings={openSettings} onOpenLogin={openLogin}>
       <RebalanceOpenerProvider>
+      <FundingSubmissionsProvider>
         <TooltipLayer />
         <DisclaimerGate />
         {/* Only once the terminal is usable: the disclaimer gate is a locked
@@ -238,6 +240,7 @@ export default function App({ settingsOpenOnMount = false }: { settingsOpenOnMou
             </Suspense>
           )}
         </div>
+      </FundingSubmissionsProvider>
       </RebalanceOpenerProvider>
       </TrackedAddressProvider>
       </RollSignalProvider>

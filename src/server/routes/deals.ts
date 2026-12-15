@@ -138,10 +138,14 @@ function transferSettling(deps: AppDeps): boolean {
 
 function liveCloseOn(deps: AppDeps, row: PairRow): string | null {
   const closing = (p: PairRow): string[] =>
-    [p.a, p.b].filter((l): l is NonNullable<typeof l> => !!l && l.reduceOnly === true).map((l) => l.contract);
+    [p.a, p.b].filter((l): l is NonNullable<typeof l> => !!l && l.reduceOnly === true).map((l) => l.contract.toUpperCase());
   const mine = closing(row);
   if (mine.length === 0) return null;
-  const busy = new Set(deps.engine!.store.listPairs({ activeOnly: true }).flatMap(closing));
+  const store = deps.engine!.store;
+  const busy = new Set([
+    ...store.listPairs({ activeOnly: true }).flatMap(closing),
+    ...store.slices.activeRotations().map((r) => r.retainedContract.toUpperCase()),
+  ]);
   return mine.find((c) => busy.has(c)) ?? null;
 }
 

@@ -43,6 +43,7 @@ import { Skeleton } from '../../components/Skeleton';
 import { microLabelClass } from '../../components/Th';
 import { SharePositionModal } from '../SharePositionModal';
 import { SliceCloseForm } from './SliceClose';
+import { RotateSliceModal } from './RotateSliceModal';
 import { ClosePairModal, ClosePerpOnlyModal, RollPairModal } from './ClosePairModal';
 import { BorosLogInButton } from '../../trade/BorosAgentSetup';
 import { CloseBorosForm, seedBorosSlipPct } from '../../trade/CloseBorosForm';
@@ -3379,6 +3380,7 @@ function PerpOnlyPairCard({
   onOpenBoros,
   onCloseBoros,
   onClosePerps,
+  onRotate,
 }: {
   pair: PerpOnlyPair;
   base: string;
@@ -3393,6 +3395,7 @@ function PerpOnlyPairCard({
   /** Opens the close form on this unit's two perp slices — the other way
    * out of a hedge with no rate side: stop farming it. */
   onClosePerps: (() => void) | null;
+  onRotate: (() => void) | null;
   /** Arms the Boros ticket for the named side(s) at this size; null when
    * there is no trade flow to arm (a provider-less render). */
   onOpenBoros: ((sides: { long: boolean; short: boolean }) => void) | null;
@@ -3637,6 +3640,20 @@ function PerpOnlyPairCard({
           </div>
           {/* The two ways out: finish the hedge, or stop farming it. */}
           <div className="mt-3 flex items-center justify-end gap-2">
+            {!floating && (
+              <span className="mr-auto text-[11.5px] text-ink-400">{t('rotate.entry.unattributedHint')}</span>
+            )}
+            {floating && (
+              <button
+                type="button"
+                className={`${pill} !border-info/60 !text-info hover:!border-info hover:!bg-info/10`}
+                disabled={!onRotate}
+                title={t('rotate.entry.buttonTitle')}
+                onClick={onRotate ?? undefined}
+              >
+                {t('rotate.entry.button')}
+              </button>
+            )}
             <button
               type="button"
               className={`${pill} hover:!border-guava/50 hover:!text-guava`}
@@ -5577,12 +5594,13 @@ export function AssetCard({
   const [closePerps, setClosePerps] = useState<PairEstimate | null>(null);
   const openRebalance = useRebalanceOpener();
   const [closePerpOnly, setClosePerpOnly] = useState<PerpOnlyPair | null>(null);
+  const [rotatePair, setRotatePair] = useState<PerpOnlyPair | null>(null);
   const [closeBoros, setCloseBoros] = useState<PairEstimate | null>(null);
   const [closeBorosOnly, setCloseBorosOnly] = useState<BorosOnlyPair | null>(null);
   const [rollOver, setRollOver] = useState<PairEstimate | null>(null);
   /** One leg's close, from its row's ✕. */
   const [closeLeg, setCloseLeg] = useState<CloseLegTarget | null>(null);
-  const windowOpen = [closePerps, closePerpOnly, closeBoros, closeBorosOnly, rollOver, closeLeg].some((w) => w !== null);
+  const windowOpen = [closePerps, closePerpOnly, rotatePair, closeBoros, closeBorosOnly, rollOver, closeLeg].some((w) => w !== null);
   useEffect(() => onWindow?.(windowOpen), [windowOpen]);
   const excludedRef = useRef<HTMLDivElement>(null);
   // The close form realises each leg's uPnL off the live position.
@@ -6490,6 +6508,7 @@ export function AssetCard({
                   onOpenBoros={flow ? (sides) => openBorosFor(p, sides) : null}
                   onCloseBoros={closeBorosRow}
                   onClosePerps={derived.ownershipUnknown ? null : () => setClosePerpOnly(p)}
+                  onRotate={p.slices && !derived.ownershipUnknown ? () => setRotatePair(p) : null}
                 />
               ),
             )}
@@ -6622,6 +6641,9 @@ export function AssetCard({
         ) : (
           <ClosePerpOnlyModal pair={closePerpOnly} group={group} livePositions={livePositions} onClose={() => setClosePerpOnly(null)} />
         )
+      )}
+      {rotatePair !== null && rotatePair.slices && (
+        <RotateSliceModal pair={{ ...rotatePair, slices: rotatePair.slices }} base={group.base} onClose={() => setRotatePair(null)} />
       )}
       {closeLeg?.kind === 'perp' && closeLegSeen.current && (
         <ClosePopover

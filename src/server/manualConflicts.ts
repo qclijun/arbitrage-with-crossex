@@ -25,10 +25,15 @@ const upper = (contracts: readonly string[]): Set<string> => new Set(contracts.m
  * it can be re-checked with no await before the deal row is written. */
 export function activeDealsOn(store: Store, contracts: readonly string[]): string[] {
   const wanted = upper(contracts);
-  return store
+  const direct = store
     .listPairs({ activeOnly: true })
     .filter((p) => wanted.has(p.a.contract.toUpperCase()) || (p.b !== null && wanted.has(p.b.contract.toUpperCase())))
     .map((p) => p.id);
+  const retained = store.slices
+    .activeRotations()
+    .filter((r) => wanted.has(r.retainedContract.toUpperCase()))
+    .map((r) => r.dealId);
+  return [...new Set([...direct, ...retained])];
 }
 
 /** A zero size is the only "not held"; an unreadable one counts as held. */

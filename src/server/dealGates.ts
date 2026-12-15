@@ -60,6 +60,15 @@ function sliceRoom(store: Store, row: PairRow, sliceId: string, positions: Map<s
   } catch (err) {
     return fromSlice(err);
   }
+  const activeRot = store.slices.activeRotations().find((r) => r.fromSliceId === sliceId || r.toSliceId === sliceId);
+  if (activeRot) {
+    return refusal(409, 'rotation-in-flight', `slice ${sliceId} is involved in active rotation ${activeRot.dealId}; wait for it to finish`);
+  }
+  const contracts = [row.a.contract, ...(row.b ? [row.b.contract] : [])].map((c) => c.toUpperCase());
+  const retainedBusy = store.slices.activeRotations().find((r) => contracts.includes(r.retainedContract.toUpperCase()));
+  if (retainedBusy) {
+    return refusal(409, 'rotation-in-flight', `${retainedBusy.retainedContract} is locked by active rotation ${retainedBusy.dealId}`);
+  }
   const room = store.slices.reducible(sliceId);
   const qty = fx(row.targetQty);
   for (const [leg, deal] of [[mapped.aLeg, row.a], [mapped.bLeg, row.b]] as const) {

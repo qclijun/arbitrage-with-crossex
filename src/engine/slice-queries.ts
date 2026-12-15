@@ -1,4 +1,4 @@
-/** Read-only queries over the slice ledger (ticket 15; engine/slices.ts). */
+/** Read-only queries over the slice ledger (ticket 15 + ADR-0004; engine/slices.ts). */
 import type { DatabaseSync } from 'node:sqlite';
 import { fx, fxStr } from './fx';
 import { ACCOUNT, filledOn, normContract } from './slice-booking';
@@ -12,6 +12,63 @@ export interface Movement {
   dealId: string | null; dealLeg: string | null; observedAt: number; evidence: string | null;
 }
 export interface ContractBook { explained: string; baselineAt: number; flag: string | null }
+
+export interface DealRotationView {
+  dealId: string;
+  fromSliceId: string;
+  toSliceId: string;
+  toAction: 'open' | 'add';
+  changedSide: SliceSide;
+  retainedSide: SliceSide;
+  retainedContract: string;
+  oldDealLeg: 'A' | 'B';
+  newDealLeg: 'A' | 'B';
+  oldSliceLeg: string;
+  newSliceLeg: string;
+  retainedFromLeg: string;
+  retainedToLeg: string;
+  migratedQty: string;
+  oldContract: string;
+  newContract: string;
+}
+
+interface RotationQueryRow {
+  deal_id: string;
+  from_slice_id: string;
+  to_slice_id: string;
+  to_action: 'open' | 'add';
+  changed_side: SliceSide;
+  retained_side: SliceSide;
+  retained_contract: string;
+  old_deal_leg: 'A' | 'B';
+  new_deal_leg: 'A' | 'B';
+  old_slice_leg: string;
+  new_slice_leg: string;
+  retained_from_leg: string;
+  retained_to_leg: string;
+  migrated_qty: string;
+  a_contract: string;
+  b_contract: string;
+}
+
+const toRotationView = (r: RotationQueryRow): DealRotationView => ({
+  dealId: r.deal_id,
+  fromSliceId: r.from_slice_id,
+  toSliceId: r.to_slice_id,
+  toAction: r.to_action,
+  changedSide: r.changed_side,
+  retainedSide: r.retained_side,
+  retainedContract: r.retained_contract,
+  oldDealLeg: r.old_deal_leg,
+  newDealLeg: r.new_deal_leg,
+  oldSliceLeg: r.old_slice_leg,
+  newSliceLeg: r.new_slice_leg,
+  retainedFromLeg: r.retained_from_leg,
+  retainedToLeg: r.retained_to_leg,
+  migratedQty: r.migrated_qty,
+  oldContract: normContract(r.old_deal_leg === 'A' ? r.a_contract : r.b_contract),
+  newContract: normContract(r.new_deal_leg === 'A' ? r.a_contract : r.b_contract),
+});
 
 export function getSlice(db: DatabaseSync, id: string): SliceView | null {
   const row = db.prepare('SELECT * FROM strategy_slice WHERE id = ?').get(id) as { id: string; kind: string; source_json: string; created_at: number } | undefined;
@@ -42,10 +99,49 @@ export function trackedContracts(db: DatabaseSync): string[] {
   return (db.prepare('SELECT contract FROM contract_book WHERE account = ? ORDER BY contract').all(ACCOUNT) as { contract: string }[]).map((r) => r.contract);
 }
 
-/** An unfinished deal (any mode but DONE, HALTED included) touches the contract. */
+export function rotationOf(db: DatabaseSync, dealId: string): DealRotationView | null {
+  const row = db.prepare(
+    `SELECT dr.*, p.a_contract, p.b_contract
+     FROM deal_rotation dr JOIN pair p ON p.id = dr.deal_id
+     WHERE dr.deal_id = ?`,
+  ).get(dealId) as RotationQueryRow | undefined;
+  return row ? toRotationView(row) : null;
+}
+
+export function activeRotations(db: DatabaseSync): DealRotationView[] {
+  const rows = db.prepare(
+    `SELECT dr.*, p.a_contract, p.b_contract
+     FROM deal_rotation dr JOIN pair p ON p.id = dr.deal_id
+     WHERE p.mode != 'DONE'
+     ORDER BY p.created_at, dr.deal_id`,
+  ).all() as unknown as RotationQueryRow[];
+  return rows.map(toRotationView);
+}
+
+export function hasActiveSliceDeal(db: DatabaseSync, sliceId: string): boolean {
+  const direct = db.prepare(
+    `SELECT 1 FROM deal_slice ds JOIN pair p ON p.id = ds.deal_id
+     WHERE ds.slice_id = ? AND p.mode != 'DONE' LIMIT 1`,
+  ).get(sliceId);
+  if (direct) return true;
+  const rot = db.prepare(
+    `SELECT 1 FROM deal_rotation dr JOIN pair p ON p.id = dr.deal_id
+     WHERE (dr.from_slice_id = ? OR dr.to_slice_id = ?) AND p.mode != 'DONE' LIMIT 1`,
+  ).get(sliceId, sliceId);
+  return rot !== undefined;
+}
+
+/** An unfinished deal (any mode but DONE, HALTED included) touches the contract
+ * directly or locks it as a rotation retained leg. */
 export function inFlight(db: DatabaseSync, contract: string): boolean {
   const c = normContract(contract);
-  return db.prepare("SELECT 1 FROM pair WHERE mode != 'DONE' AND (upper(a_contract) = ? OR upper(b_contract) = ?) LIMIT 1").get(c, c) !== undefined;
+  const direct = db.prepare("SELECT 1 FROM pair WHERE mode != 'DONE' AND (upper(a_contract) = ? OR upper(b_contract) = ?) LIMIT 1").get(c, c);
+  if (direct !== undefined) return true;
+  const retained = db.prepare(
+    `SELECT 1 FROM deal_rotation dr JOIN pair p ON p.id = dr.deal_id
+     WHERE p.mode != 'DONE' AND upper(dr.retained_contract) = ? LIMIT 1`,
+  ).get(c);
+  return retained !== undefined;
 }
 
 export function legsOn(db: DatabaseSync, contract: string): ContractState['legs'] {
@@ -60,26 +156,42 @@ export function contractStateOf(db: DatabaseSync, contract: string): ContractSta
 }
 
 /** A slice holding `contract` the other way: a leg with quantity, or one an
- * unfinished open/add deal is filling. */
+ * unfinished open/add/rotate deal is filling. */
 export function oppositeHolder(db: DatabaseSync, contract: string, side: SliceSide): string | null {
   const row = db.prepare(
     `SELECT sl.slice_id FROM slice_leg sl
      WHERE sl.account = ? AND sl.contract = ? AND sl.side != ?
-       AND (sl.qty NOT IN ('0', '') OR EXISTS (
-         SELECT 1 FROM deal_slice ds JOIN pair p ON p.id = ds.deal_id
-         WHERE ds.slice_id = sl.slice_id AND ds.action != 'reduce' AND p.mode != 'DONE'))
+       AND (sl.qty NOT IN ('0', '')
+         OR EXISTS (
+           SELECT 1 FROM deal_slice ds JOIN pair p ON p.id = ds.deal_id
+           WHERE ds.slice_id = sl.slice_id AND ds.action != 'reduce' AND p.mode != 'DONE')
+         OR EXISTS (
+           SELECT 1 FROM deal_rotation dr JOIN pair p ON p.id = dr.deal_id
+           WHERE dr.to_slice_id = sl.slice_id AND p.mode != 'DONE'))
      LIMIT 1`,
   ).get(ACCOUNT, normContract(contract), side) as { slice_id: string } | undefined;
   return row?.slice_id ?? null;
 }
 
-/** Per slice leg: actual qty, what unfinished reduce deals still reserve, and
- * what is left to reduce. */
+/** Per slice leg: actual qty, what unfinished reduce or source-rotation deals still
+ * reserve (both old changed leg and retained leg), and what is left to reduce. */
 export function reducibleOf(db: DatabaseSync, slice: SliceView): Record<string, { qty: string; reserved: string; reducible: string }> {
   const rows = db.prepare(
     `SELECT ds.deal_id, ds.a_leg, ds.b_leg, p.target_qty FROM deal_slice ds JOIN pair p ON p.id = ds.deal_id
      WHERE ds.slice_id = ? AND ds.action = 'reduce' AND p.mode != 'DONE'`,
   ).all(slice.id) as Array<{ deal_id: string; a_leg: string; b_leg: string | null; target_qty: string }>;
+  const rotRows = db.prepare(
+    `SELECT dr.deal_id, dr.old_deal_leg, dr.old_slice_leg, dr.retained_from_leg, dr.migrated_qty, p.target_qty
+     FROM deal_rotation dr JOIN pair p ON p.id = dr.deal_id
+     WHERE dr.from_slice_id = ? AND p.mode != 'DONE'`,
+  ).all(slice.id) as Array<{
+    deal_id: string;
+    old_deal_leg: 'A' | 'B';
+    old_slice_leg: string;
+    retained_from_leg: string;
+    migrated_qty: string;
+    target_qty: string;
+  }>;
   const out: Record<string, { qty: string; reserved: string; reducible: string }> = {};
   for (const l of slice.legs) {
     let reserved = 0n;
@@ -88,6 +200,15 @@ export function reducibleOf(db: DatabaseSync, slice: SliceView): Record<string, 
       if (!dealLeg) continue;
       const left = fx(r.target_qty) - (filledOn(db, r.deal_id, dealLeg) ?? 0n);
       if (left > 0n) reserved += left;
+    }
+    for (const rot of rotRows) {
+      if (rot.old_slice_leg === l.leg) {
+        const left = fx(rot.target_qty) - (filledOn(db, rot.deal_id, rot.old_deal_leg) ?? 0n);
+        if (left > 0n) reserved += left;
+      } else if (rot.retained_from_leg === l.leg) {
+        const left = fx(rot.target_qty) - fx(rot.migrated_qty);
+        if (left > 0n) reserved += left;
+      }
     }
     const left = fx(l.qty) - reserved;
     out[l.leg] = { qty: l.qty, reserved: fxStr(reserved), reducible: fxStr(left > 0n ? left : 0n) };

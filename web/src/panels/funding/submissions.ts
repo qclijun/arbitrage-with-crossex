@@ -9,15 +9,20 @@
  * not sent, and a record that cannot be read is reported, never replaced.
  */
 import type { FundingAcceptBody } from '../../api/fundingIntents';
+import type { RotateAcceptBody } from '../../api/fundingRotate';
 
 export const SUBMISSION_KEY_PREFIX = 'crossex.fundingSubmission.v1.';
 const keyOf = (intentId: string) => `${SUBMISSION_KEY_PREFIX}${intentId}`;
 
+export type SubmissionKind = 'open' | 'rotate';
+
 export interface SubmissionRecord {
-  /** The board candidate (exact pair) the intent opens. */
+  /** The board candidate (`open`) or source slice (`rotate`) the intent targets. */
   candidateId: string;
+  /** Default `'open'` when omitted (backwards-compatible with stored v1 records). */
+  kind?: SubmissionKind;
   /** The acceptance exactly as sent; its intentId is the identity. */
-  body: FundingAcceptBody;
+  body: FundingAcceptBody | RotateAcceptBody;
   savedAt: number;
 }
 
@@ -26,7 +31,8 @@ export type Loaded = { ok: true; records: Record<string, SubmissionRecord> } | {
 const isRecord = (v: unknown): v is SubmissionRecord => {
   const r = v as Partial<SubmissionRecord> | null;
   const b = r?.body as Partial<FundingAcceptBody> | undefined;
-  return !!r && typeof r.candidateId === 'string' && typeof r.savedAt === 'number' && !!b && typeof b.intentId === 'string'
+  const kindOk = r?.kind === undefined || r.kind === 'open' || r.kind === 'rotate';
+  return !!r && kindOk && typeof r.candidateId === 'string' && typeof r.savedAt === 'number' && !!b && typeof b.intentId === 'string'
     && typeof b.previewId === 'string' && typeof b.contentHash === 'string';
 };
 

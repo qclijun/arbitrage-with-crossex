@@ -30,6 +30,7 @@ import { disclaimerRoutes } from './routes/disclaimer';
 import { feesRoutes } from './routes/fees';
 import { fundingIntentRoutes } from './routes/fundingIntents';
 import { fundingOpportunitiesRoutes } from './routes/fundingOpportunities';
+import { fundingRotateRoutes } from './routes/fundingRotate';
 import { fundingSpreadsRoutes } from './routes/fundingSpreads';
 import { healthRoutes } from './routes/health';
 import { assetViewRoutes } from './routes/assetView';
@@ -286,6 +287,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     dealsRoutes,
     admissionRoutes,
     fundingIntentRoutes,
+    fundingRotateRoutes,
     slicesRoutes,
     sliceClaimRoutes,
     rebalanceRoutes,

@@ -4,6 +4,7 @@ import type { LateAcceptance, previewView } from '../../../src/server/funding/pr
 import type { PreviewContent, PreviewRequest } from '../../../src/server/funding/request';
 import { ApiError, fetchJson, postJson } from './client';
 
+export type { LateAcceptance };
 export type FundingPreview = Omit<ReturnType<typeof previewView>, 'content'> & { content: PreviewContent };
 export type FundingReceipt = ReturnType<typeof receipt> & { duplicate?: boolean };
 

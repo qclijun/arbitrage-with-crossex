@@ -9,6 +9,12 @@ import { fetchVenueBookWithDiagnostics, type VenueBookResult } from '../../core/
 import type { VenueFeeRow } from '../../core/estimate/fees';
 import { getPositionLimits } from '../../core/orders';
 
+export interface FundingRateLike {
+  coin: string;
+  exchangeType: string;
+  hourInterestRate: string;
+}
+
 export interface FundingReads {
   rules(symbols: string[]): Promise<RuleSymbol[]>;
   /** Highest settable leverage per symbol. */
@@ -22,6 +28,8 @@ export interface FundingReads {
   openOrders(): Promise<unknown>;
   /** Most recent order history, newest first. */
   historyOrders(): Promise<CrossexOrder[]>;
+  /** Hourly borrow rates per venue/coin. Optional on test doubles. */
+  interestRates?: () => Promise<FundingRateLike[]>;
 }
 
 /**
@@ -56,5 +64,6 @@ export function gateFundingReads(getClients: () => Clients,
       }
       return out;
     }),
+    interestRates: async () => (await read((c) => c.getCrossexInterestRate())).body ?? [],
   };
 }

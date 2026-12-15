@@ -21,13 +21,14 @@ import { fx, fxStr } from './fx';
 import { inSavepoint } from './ledger/sqlite';
 import { ACCOUNT, bookDealFills, bookPendingFills, filledOn, insertMovement, normContract, type Alert } from './slice-booking';
 import {
-  bookOf, contractStateOf, getSlice, inFlight, legsOn, listSlices, movementsOf, oppositeHolder, pendingReduceOn,
-  reducibleOf, trackedContracts, type ContractBook, type Movement, type SliceSide, type SliceView,
+  activeRotations, bookOf, contractStateOf, getSlice, hasActiveSliceDeal, inFlight, legsOn, listSlices, movementsOf,
+  oppositeHolder, pendingReduceOn, reducibleOf, rotationOf, trackedContracts, type ContractBook, type DealRotationView,
+  type Movement, type SliceSide, type SliceView,
 } from './slice-queries';
 import { fitsInside, reconcileContract, type ContractState } from './slice-reconcile';
 
 export { ACCOUNT };
-export type { Movement, SliceSide, SliceView };
+export type { DealRotationView, Movement, SliceSide, SliceView };
 
 export type SliceKind = 'funding-two-leg' | 'boros-hedge';
 export type SliceAction = 'open' | 'add' | 'reduce';
@@ -133,6 +134,88 @@ export class SliceLedger {
     this.db.prepare('INSERT INTO deal_slice (deal_id, slice_id, action, a_leg, b_leg) VALUES (?,?,?,?,?)').run(dealId, sliceId, action, aLeg, bLeg);
   }
 
+  /** Link a mixed single-leg rotation deal (one reduceOnly old leg + one open new leg)
+   * to its source and target slices before it has any fills. */
+  attachRotation(input: { dealId: string; fromSliceId: string; toSliceId: string; toAction: 'open' | 'add' }): void {
+    const { dealId, fromSliceId, toSliceId, toAction } = input;
+    if (!dealId || !fromSliceId || !toSliceId || fromSliceId === toSliceId) {
+      throw no('invalid-input', 'rotation requires distinct fromSliceId and toSliceId');
+    }
+    const pair = this.db.prepare('SELECT a_contract, a_side, a_reduce_only, b_contract, b_side, b_reduce_only, target_qty FROM pair WHERE id = ?')
+      .get(dealId) as {
+        a_contract: string; a_side: 'BUY' | 'SELL'; a_reduce_only: number;
+        b_contract: string | null; b_side: 'BUY' | 'SELL' | null; b_reduce_only: number; target_qty: string;
+      } | undefined;
+    if (!pair) throw no('unknown-deal', `unknown deal ${dealId}`);
+    if (!pair.b_contract || !pair.b_side) throw no('invalid-input', `rotation deal ${dealId} requires two legs`);
+    if (this.db.prepare('SELECT 1 FROM deal_slice WHERE deal_id = ?').get(dealId) ||
+      this.db.prepare('SELECT 1 FROM deal_rotation WHERE deal_id = ?').get(dealId)) {
+      throw no('invalid-input', `deal ${dealId} already names a slice`);
+    }
+    if (this.db.prepare("SELECT 1 FROM orders WHERE pair_id = ? AND cum_qty NOT IN ('0', '')").get(dealId)) {
+      throw no('invalid-input', `deal ${dealId} already has fills; rotation must be attached before it trades`);
+    }
+    if (pair.a_reduce_only === pair.b_reduce_only) {
+      throw no('leg-mismatch', `rotation deal ${dealId} must have exactly one reduceOnly leg and one open leg`);
+    }
+    const oldDealLeg: 'A' | 'B' = pair.a_reduce_only === 1 ? 'A' : 'B';
+    const newDealLeg: 'A' | 'B' = oldDealLeg === 'A' ? 'B' : 'A';
+    const oldContract = normContract(oldDealLeg === 'A' ? pair.a_contract : pair.b_contract);
+    const oldSide = oldDealLeg === 'A' ? pair.a_side : pair.b_side;
+    const newContract = normContract(newDealLeg === 'A' ? pair.a_contract : pair.b_contract);
+    const newSide = newDealLeg === 'A' ? pair.a_side : pair.b_side;
+
+    const fromSlice = this.get(fromSliceId);
+    if (!fromSlice) throw no('unknown-slice', `unknown slice ${fromSliceId}`);
+    const toSlice = this.get(toSliceId);
+    if (!toSlice) throw no('unknown-slice', `unknown slice ${toSliceId}`);
+    if (fromSlice.kind !== 'funding-two-leg' || toSlice.kind !== 'funding-two-leg' ||
+      fromSlice.legs.length !== 2 || toSlice.legs.length !== 2) {
+      throw no('invalid-input', 'rotation supports two-leg funding slices only');
+    }
+    if (hasActiveSliceDeal(this.db, fromSliceId)) {
+      throw no('contract-in-flight', `source slice ${fromSliceId} already has an active deal`);
+    }
+    if (hasActiveSliceDeal(this.db, toSliceId)) {
+      throw no('contract-in-flight', `target slice ${toSliceId} already has an active deal`);
+    }
+
+    const oldSliceLeg = fromSlice.legs.find((l) => l.contract === oldContract && l.side !== opensAs(oldSide));
+    if (!oldSliceLeg) {
+      throw no('leg-mismatch', `${oldSide} ${oldContract} (reduceOnly) does not reduce a leg of slice ${fromSliceId}`);
+    }
+    const retainedFrom = fromSlice.legs.find((l) => l.leg !== oldSliceLeg.leg)!;
+    if (newContract === oldContract || newContract === retainedFrom.contract) {
+      throw no('leg-mismatch', `new rotation leg ${newContract} must differ from source slice legs`);
+    }
+
+    const retainedTo = toSlice.legs.find((l) => l.contract === retainedFrom.contract && l.side === retainedFrom.side);
+    const newSliceLeg = toSlice.legs.find((l) => l.contract === newContract && l.side === opensAs(newSide));
+    if (!retainedTo || !newSliceLeg || newSliceLeg.side !== oldSliceLeg.side) {
+      throw no('leg-mismatch', `target slice ${toSliceId} does not share retained leg ${retainedFrom.contract} ${retainedFrom.side} and changed leg ${newContract} ${oldSliceLeg.side}`);
+    }
+    this.refuseOpposite(newContract, newSliceLeg.side);
+    this.refuseOpposite(retainedFrom.contract, retainedFrom.side);
+
+    const targetFx = fx(pair.target_qty);
+    const room = reducibleOf(this.db, fromSlice);
+    if (targetFx <= 0n || targetFx > fx(room[oldSliceLeg.leg]!.reducible) || targetFx > fx(room[retainedFrom.leg]!.reducible)) {
+      throw no('invalid-adjustment', `rotation quantity ${pair.target_qty} exceeds slice ${fromSliceId} reducible size`);
+    }
+
+    this.db.prepare(
+      `INSERT INTO deal_rotation (
+         deal_id, from_slice_id, to_slice_id, to_action, changed_side, retained_side,
+         retained_contract, old_deal_leg, new_deal_leg, old_slice_leg, new_slice_leg,
+         retained_from_leg, retained_to_leg, migrated_qty
+       ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,'0')`,
+    ).run(
+      dealId, fromSliceId, toSliceId, toAction, oldSliceLeg.side, retainedFrom.side,
+      retainedFrom.contract, oldDealLeg, newDealLeg, oldSliceLeg.leg, newSliceLeg.leg,
+      retainedFrom.leg, retainedTo.leg,
+    );
+  }
+
   bookFills(dealId: string, now: number): void {
     inSavepoint(this.db, () => bookDealFills(this.db, this.alert, dealId, now));
   }
@@ -205,6 +288,9 @@ export class SliceLedger {
   trackedContracts(): string[] { return trackedContracts(this.db); }
   contractState(contract: string): ContractState { return contractStateOf(this.db, contract); }
   pendingReduce(contract: string): string { return pendingReduceOn(this.db, contract); }
+  rotationOf(dealId: string): DealRotationView | null { return rotationOf(this.db, dealId); }
+  activeRotations(): DealRotationView[] { return activeRotations(this.db); }
+  hasActiveDeal(sliceId: string): boolean { return hasActiveSliceDeal(this.db, sliceId); }
 
   reducible(sliceId: string): Record<string, { qty: string; reserved: string; reducible: string }> {
     const slice = this.get(sliceId);
