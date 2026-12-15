@@ -60,6 +60,10 @@ export const LIGHTER_DEPOSIT_FEE_USD = 1.03;
 export const DERIBIT_DEPOSIT_FEE_USD = 1;
 /** Out of Deribit is unmeasured; Gate's 1 USDC estimate is the only published figure. */
 export const DERIBIT_WITHDRAW_FEE_USD = 1;
+/** Unmeasured on Binance USDC; Gate's /transfers/coin est_fee (1 USDC) is the only published figure. */
+export const BINANCE_DEPOSIT_FEE_USD = 1;
+/** Out of Binance USDC is unmeasured; Gate's 1 USDC estimate is the only published figure. */
+export const BINANCE_WITHDRAW_FEE_USD = 1;
 export const APP_FLOOR = 1.12;
 export const BORROW_INITIAL_MARGIN = 0.2;
 export const MIN_TRANSFER = 0.00001;
@@ -122,7 +126,14 @@ const NO_CASH_REASON = 'Not enough cash for an 11 USDC round.';
 const USDT_SHORT_REASON = 'A Convert between Hyperliquid and Lighter needs USDT · CrossEx cash of -1 or more.';
 const underMinimumReason = (minimum: number): string => `The move is under the ${minimum} USDC minimum.`;
 
-export type GateAccount = 'SPOT' | 'CROSSEX' | 'CROSSEX_GATE' | 'CROSSEX_HYPERLIQUID' | 'CROSSEX_LIGHTER' | 'CROSSEX_DERIBIT';
+export type GateAccount =
+  | 'SPOT'
+  | 'CROSSEX'
+  | 'CROSSEX_GATE'
+  | 'CROSSEX_HYPERLIQUID'
+  | 'CROSSEX_LIGHTER'
+  | 'CROSSEX_DERIBIT'
+  | 'CROSSEX_BINANCE';
 export type TransferCoin = 'USDT' | 'USDC';
 export type RouteName = 'mix' | 'loop' | 'convert';
 
@@ -345,6 +356,8 @@ const PATHS: PathRule[] = [
   { coin: 'USDC', from: 'CROSSEX_LIGHTER', to: 'SPOT', min: HYPERLIQUID_MIN_USDC, feeUsd: 0, seconds: 180 },
   { coin: 'USDC', from: 'SPOT', to: 'CROSSEX_DERIBIT', min: HYPERLIQUID_MIN_USDC, feeUsd: DERIBIT_DEPOSIT_FEE_USD, seconds: null },
   { coin: 'USDC', from: 'CROSSEX_DERIBIT', to: 'SPOT', min: HYPERLIQUID_MIN_USDC, feeUsd: DERIBIT_WITHDRAW_FEE_USD, seconds: null },
+  { coin: 'USDC', from: 'SPOT', to: 'CROSSEX_BINANCE', min: HYPERLIQUID_MIN_USDC, feeUsd: BINANCE_DEPOSIT_FEE_USD, seconds: null },
+  { coin: 'USDC', from: 'CROSSEX_BINANCE', to: 'SPOT', min: HYPERLIQUID_MIN_USDC, feeUsd: BINANCE_WITHDRAW_FEE_USD, seconds: null },
 ];
 
 const CROSSEX_VENUE: Record<Exclude<GateAccount, 'SPOT'>, string> = {
@@ -353,9 +366,10 @@ const CROSSEX_VENUE: Record<Exclude<GateAccount, 'SPOT'>, string> = {
   CROSSEX_HYPERLIQUID: USDC_WALLET.venue,
   CROSSEX_LIGHTER: LIGHTER_WALLET.venue,
   CROSSEX_DERIBIT: 'DERIBIT',
+  CROSSEX_BINANCE: 'BINANCE',
 };
 
-const VENUE_WALLETS: readonly GateAccount[] = ['CROSSEX_HYPERLIQUID', 'CROSSEX_LIGHTER', 'CROSSEX_DERIBIT'];
+const VENUE_WALLETS: readonly GateAccount[] = ['CROSSEX_HYPERLIQUID', 'CROSSEX_LIGHTER', 'CROSSEX_DERIBIT', 'CROSSEX_BINANCE'];
 
 function num(s: string | undefined): number {
   const n = Number(s);

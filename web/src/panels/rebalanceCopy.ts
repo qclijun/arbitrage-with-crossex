@@ -9,6 +9,7 @@ export const WALLET_LABEL: Readonly<Record<string, string>> = {
   'USDC/HYPERLIQUID': 'USDC · Hyperliquid',
   'USDC/LIGHTER': 'USDC · Lighter',
   'USDC/DERIBIT': 'USDC · Deribit',
+  'USDC/BINANCE': 'USDC · Binance',
   'USDC/GATE': 'USDC · Gate',
 };
 

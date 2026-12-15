@@ -80,6 +80,26 @@ describe('TransferModal', () => {
     expect(facts()).toMatchObject({ Fee: '$1.00', 'You get': '19.00 USDC' });
   });
 
+  it('offers Binance USDC for a transfer from Gate spot', async () => {
+    await open(transferViews.spotBoth);
+
+    await pickInto();
+    await pickWallet('USDC · Binance');
+    await userEvent.type(amountInput(), '12');
+
+    expect(screen.getByRole('button', { name: 'Hold to send 12.00 USDC to USDC · Binance' })).toBeEnabled();
+  });
+
+  it('a Binance transfer shows the estimated fee Gate publishes and what lands', async () => {
+    await open(transferViews.spotBoth);
+
+    await pickInto();
+    await pickWallet('USDC · Binance');
+    await userEvent.type(amountInput(), '20');
+
+    expect(facts()).toMatchObject({ Fee: '$1.00', 'You get': '19.00 USDC' });
+  });
+
   it('transfer facts read the path on the wire', async () => {
     await open();
     await userEvent.type(amountInput(), '150');
@@ -124,6 +144,19 @@ describe('TransferModal', () => {
 
     expect(screen.getByText('Started 2m 10s ago. You can close this.')).toBeInTheDocument();
     expect(screen.queryByText(/usually/)).toBeNull();
+  });
+
+  it('a Binance transfer does not claim a five-second completion time', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(REBALANCE_NOW);
+    await open({
+      ...transferViews.accountB,
+      transfer: { ...transferViews.moving.transfer!, from: 'SPOT', to: 'CROSSEX_BINANCE' },
+    });
+
+    expect(screen.getByText('Started 2m 10s ago. You can close this.')).toBeInTheDocument();
+    expect(screen.queryByText(/usually/)).toBeNull();
+    expect(screen.queryByRole('progressbar')).toBeNull();
   });
 
   it('failed shows gate text, unedited', async () => {

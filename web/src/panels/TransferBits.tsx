@@ -19,9 +19,17 @@ const WALLET: Record<CrossexWallet, { coin: TransferCoin; venue: string }> = {
   CROSSEX_HYPERLIQUID: { coin: 'USDC', venue: 'HYPERLIQUID' },
   CROSSEX_LIGHTER: { coin: 'USDC', venue: 'LIGHTER' },
   CROSSEX_DERIBIT: { coin: 'USDC', venue: 'DERIBIT' },
+  CROSSEX_BINANCE: { coin: 'USDC', venue: 'BINANCE' },
 };
 
-const WALLET_ORDER: CrossexWallet[] = ['CROSSEX', 'CROSSEX_GATE', 'CROSSEX_HYPERLIQUID', 'CROSSEX_LIGHTER', 'CROSSEX_DERIBIT'];
+const WALLET_ORDER: CrossexWallet[] = [
+  'CROSSEX',
+  'CROSSEX_GATE',
+  'CROSSEX_HYPERLIQUID',
+  'CROSSEX_LIGHTER',
+  'CROSSEX_DERIBIT',
+  'CROSSEX_BINANCE',
+];
 
 export function coinOf(wallet: CrossexWallet): TransferCoin {
   return WALLET[wallet].coin;

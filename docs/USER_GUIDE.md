@@ -143,8 +143,9 @@ Moves USDT and USDC between Gate spot and your CrossEx wallets, which Gate's web
 | USDC · Hyperliquid | $0.05, 2 min | $1.00, 6.5 min |
 | USDC · Lighter | $1.03, 4 min | Free, 3 min |
 | USDC · Deribit | About 1 USDC fee, time unknown | Fee charged, time unknown |
+| USDC · Binance | Fee estimated (~1 USDC), time unknown | Fee estimated (~1 USDC), time unknown |
 
-Deribit charges for the move: 11 USDC sent in arrived as 10.001 USDC (measured 2026-12-05), matching Gate's own 1 USDC estimate. A move out has not been measured yet.
+Deribit charges for the move: 11 USDC sent in arrived as 10.001 USDC (measured 2026-12-05), matching Gate's own 1 USDC estimate. A move out has not been measured yet. Binance USDC moves in and out have not been measured yet and use Gate's published 1 USDC estimate with an 11 USDC minimum.
 
 ---
 

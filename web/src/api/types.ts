@@ -189,7 +189,14 @@ export interface WalletTarget {
   equity: number;
 }
 
-export type GateAccount = 'SPOT' | 'CROSSEX' | 'CROSSEX_GATE' | 'CROSSEX_HYPERLIQUID' | 'CROSSEX_LIGHTER' | 'CROSSEX_DERIBIT';
+export type GateAccount =
+  | 'SPOT'
+  | 'CROSSEX'
+  | 'CROSSEX_GATE'
+  | 'CROSSEX_HYPERLIQUID'
+  | 'CROSSEX_LIGHTER'
+  | 'CROSSEX_DERIBIT'
+  | 'CROSSEX_BINANCE';
 
 export type TransferCoin = 'USDT' | 'USDC';
 
