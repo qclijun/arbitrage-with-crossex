@@ -87,6 +87,7 @@ export function simulateRotationMargin(input: RotateMarginInput): RotateMarginRe
   }
 
   let newLegIm = div(newNotional, newLev);
+  let existingImDelta = ZERO;
   if (input.existingNewPosition) {
     const exQty = exact(input.existingNewPosition.qty);
     const exVal = exact(input.existingNewPosition.positionValueUsd);
@@ -99,22 +100,27 @@ export function simulateRotationMargin(input: RotateMarginInput): RotateMarginRe
     // When keeping existing leverage, retain any higher tier IM rate; when changing leverage, engine sets newLev before placing.
     const rate = cmp(exLev, newLev) === 0 ? maxExact(div(exIm, exVal), div(ONE, newLev)) : div(ONE, newLev);
     newLegIm = mul(sizedAmount, rate);
+    if (cmp(exLev, newLev) !== 0) {
+      // Pre-order leverage reduction raises IM on the already-held position immediately.
+      existingImDelta = maxExact(ZERO, sub(div(exVal, newLev), exIm));
+    }
   }
 
-  const afterIm = add(sub(im, releasedIm), newLegIm);
+  const baseIm = add(im, existingImDelta);
+  const afterIm = add(sub(baseIm, releasedIm), newLegIm);
   if (sign(afterIm) <= 0) {
     return unknownResult(basePartial, 'post-rotation initial margin is non-positive');
   }
 
   let peakIm: Exact;
   if (input.execution === 'maker') {
-    peakIm = input.leadLeg === 'new' ? add(im, newLegIm) : maxExact(im, afterIm);
+    peakIm = input.leadLeg === 'new' ? add(baseIm, newLegIm) : maxExact(baseIm, afterIm);
   } else if (input.leadLeg === 'old') {
-    peakIm = maxExact(im, afterIm);
+    peakIm = maxExact(baseIm, afterIm);
   } else {
     const clip = input.maxClipQty ? exact(input.maxClipQty) : null;
     const ratio = clip && sign(clip) > 0 ? minExact(ONE, div(clip, qty)) : ONE;
-    peakIm = add(maxExact(im, afterIm), mul(ratio, newLegIm));
+    peakIm = add(maxExact(baseIm, afterIm), mul(ratio, newLegIm));
   }
 
   const peakIncrease = maxExact(ZERO, sub(peakIm, im));

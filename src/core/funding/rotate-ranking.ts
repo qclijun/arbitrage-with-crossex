@@ -1,3 +1,4 @@
+import { cmp, exact, sign } from './exact';
 import type { RotateCategory, RotateMarginStatus } from './rotate-types';
 
 const PRIORITY: readonly RotateCategory[] = [
@@ -21,11 +22,11 @@ export function classifyRotationCategory(input: {
     return 'UNKNOWN';
   }
   if (input.marginStatus === 'BLOCKED') return 'BLOCKED';
-  const daily = input.dailyDeltaUsd === null ? NaN : Number(input.dailyDeltaUsd);
-  const delta = input.horizonDeltaUsd === null ? NaN : Number(input.horizonDeltaUsd);
-  if (!Number.isFinite(daily) || !Number.isFinite(delta)) return 'UNKNOWN';
+  const daily = input.dailyDeltaUsd === null ? null : exact(input.dailyDeltaUsd);
+  const delta = input.horizonDeltaUsd === null ? null : exact(input.horizonDeltaUsd);
+  if (!daily || !delta) return 'UNKNOWN';
   if (input.marginStatus === 'RISK_REDUCTION_ONLY') return 'RISK_REDUCTION_ONLY';
-  if (daily <= 0 || delta <= 0) return 'HOLD';
+  if (sign(daily) <= 0 || sign(delta) <= 0) return 'HOLD';
   if (input.marginStatus === 'WARN') return 'WARN';
   return input.marginStatus === 'IMPROVING' ? 'IMPROVING' : 'PASS';
 }
@@ -42,8 +43,13 @@ export function filterAndRankRotationCandidates<T extends { category: RotateCate
     const pDiff = PRIORITY.indexOf(a.category) - PRIORITY.indexOf(b.category);
     if (pDiff !== 0) return pDiff;
     if (a.category === 'UNKNOWN') return 0;
-    const aScore = Number(a.horizonDeltaUsd ?? a.dailyDeltaUsd ?? '-Infinity');
-    const bScore = Number(b.horizonDeltaUsd ?? b.dailyDeltaUsd ?? '-Infinity');
-    return bScore - aScore;
+    const aRaw = a.horizonDeltaUsd ?? a.dailyDeltaUsd;
+    const bRaw = b.horizonDeltaUsd ?? b.dailyDeltaUsd;
+    const aExact = aRaw === null ? null : exact(aRaw);
+    const bExact = bRaw === null ? null : exact(bRaw);
+    if (!aExact && !bExact) return 0;
+    if (!aExact) return 1;
+    if (!bExact) return -1;
+    return cmp(bExact, aExact);
   });
 }

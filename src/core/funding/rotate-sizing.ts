@@ -190,16 +190,16 @@ export function sizeRotation(input: {
       });
     }
     if (fx(spec.minNotional) > 0n) {
-      if (!refPrice || Number(refPrice) <= 0) {
+      const pExact = refPrice ? exact(refPrice) : null;
+      if (!pExact || sign(pExact) <= 0) {
         blockers.push({
           code: 'min-notional-price-unknown',
           message: `${spec.contract} reference price unavailable for minNotional ${spec.minNotional}`,
         });
       } else {
         const qExact = exact(qtyText);
-        const pExact = exact(refPrice);
         const minNotionalExact = exact(spec.minNotional);
-        if (!qExact || !pExact || !minNotionalExact || cmp(mul(qExact, pExact), minNotionalExact) < 0) {
+        if (!qExact || !minNotionalExact || cmp(mul(qExact, pExact), minNotionalExact) < 0) {
           blockers.push({
             code: 'quantity-below-min-notional',
             message: `${spec.contract} needs at least ${spec.minNotional} notional`,

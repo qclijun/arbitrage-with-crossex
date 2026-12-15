@@ -279,4 +279,29 @@ describe('POST /api/funding/rotate/preview', () => {
     expect(codes(oppRes)).toContain('opposite-position');
     expect(oppRes.body.data.previewId).toBeNull();
   });
+
+  it('ignores zero-qty duplicate position rows, unrelated unrated coins, and tiny sub-1e-6 decimals without breaking borrow/IM', async () => {
+    world = mkPreviewWorld();
+    // Prepend a stale closed 0-qty slot for SHORT_OLD + an unrelated unrated GATE/USDC coin + tiny fee
+    world.state.positions.unshift({
+      symbol: SHORT_OLD,
+      positionSide: 'SHORT',
+      positionQty: '0',
+      initialMargin: '0',
+      positionValue: '0',
+      leverage: '5',
+    });
+    world.state.account.assets.push({
+      coin: 'USDC',
+      exchangeType: 'GATE',
+      equity: '0.0000001',
+      liability: '0',
+      borrowingInitialMargin: '0',
+      borrowingMaintenanceMargin: '0',
+    });
+    world.state.fees[0]!.futureTakerFee = '0.00000001';
+    const res = await world.preview({ quantity: '1' });
+    expect(res.body.data.blockers).toEqual([]);
+    expect(res.body.data.previewId).toEqual(expect.any(String));
+  });
 });

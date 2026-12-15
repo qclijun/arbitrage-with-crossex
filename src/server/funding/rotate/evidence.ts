@@ -1,4 +1,5 @@
 import type { CrossexAccount, Symbol as RuleSymbol } from 'gate-api';
+import { plainDecimal } from '../../../core/funding/exact';
 import { bookEvidence, feeEvidence, type LegCostEvidence } from '../../../core/funding/cost-evidence';
 import type { HistoryLegKey } from '../../../core/funding/history-cache';
 import { stableParityRates } from '../../../core/funding/pair-valuation';
@@ -59,26 +60,27 @@ function parsePositionDetails(body: unknown): Map<string, LivePositionDetail | n
   for (const raw of body as Array<Record<string, unknown>>) {
     const symbol = typeof raw.symbol === 'string' ? raw.symbol.toUpperCase() : '';
     if (!symbol) continue;
-    if (out.has(symbol)) {
-      out.set(symbol, null);
-      continue;
-    }
     const rawQty = String(raw.positionQty ?? '0').trim();
     const posSide = String(raw.positionSide ?? '').toUpperCase();
     const numQty = Number(rawQty);
     if (!Number.isFinite(numQty) || numQty === 0) continue;
+    if (out.has(symbol)) {
+      out.set(symbol, null);
+      continue;
+    }
     const isShort = posSide === 'SHORT' || (posSide !== 'LONG' && numQty < 0);
     const absQty = rawQty.startsWith('-') ? rawQty.slice(1) : rawQty;
-    const initialMargin = raw.initialMargin == null ? '' : String(raw.initialMargin);
-    const positionValue = raw.positionValue == null ? '' : String(Math.abs(Number(raw.positionValue)));
-    const leverage = raw.leverage == null ? '' : String(raw.leverage);
-    const maxLeverage = raw.maxLeverage == null ? null : String(raw.maxLeverage);
+    const rawVal = raw.positionValue == null ? '' : String(raw.positionValue).trim();
+    const absVal = rawVal.startsWith('-') ? rawVal.slice(1) : rawVal;
+    const initialMargin = raw.initialMargin == null ? '' : String(raw.initialMargin).trim();
+    const leverage = raw.leverage == null ? '' : String(raw.leverage).trim();
+    const maxLeverage = raw.maxLeverage == null ? null : String(raw.maxLeverage).trim();
     out.set(symbol, {
       symbol,
       qty: absQty,
       side: isShort ? 'short' : 'long',
       initialMargin,
-      positionValue: positionValue === 'NaN' ? '' : positionValue,
+      positionValue: absVal,
       leverage,
       maxLeverage,
     });
@@ -91,14 +93,14 @@ function readOpenOrders(body: unknown): Set<string> {
   return new Set((body as Array<{ symbol?: string }>).map((o) => (o.symbol ?? '').toUpperCase()));
 }
 
-function toBorrowInputs(account: CrossexAccount, rates: RateLike[]): RotateBorrowBucketInput[] {
+export function toBorrowInputs(account: CrossexAccount, rates: RateLike[]): RotateBorrowBucketInput[] {
   const buckets: Bucket[] = bucketsFrom(account as never, rates, {});
   return buckets.map((b) => ({
     venue: b.venue,
     coin: b.coin,
-    equity: String(b.equity),
-    borrow: String(b.borrow),
-    ratePerYear: b.ratePerYear === null ? null : String(b.ratePerYear),
+    equity: plainDecimal(b.equity) ?? '0',
+    borrow: plainDecimal(b.borrow) ?? '0',
+    ratePerYear: b.ratePerYear === null ? null : plainDecimal(b.ratePerYear),
   }));
 }
 

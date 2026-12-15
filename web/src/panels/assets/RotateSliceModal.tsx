@@ -140,7 +140,24 @@ function RotateSliceModalBody({ pair, base, onClose, holdMs, now, acceptTimeoutM
           </label>
         )}
 
-        {slice && Number(maxRotatable) <= 0 && !recQuery.isLoading && (
+        {slice && sliceSubmissions.length > 0 && (
+          <div className="flex flex-col gap-2">
+            {sliceSubmissions.map((s) => (
+              <RotateSubmissionCard key={s.record.body.intentId} submission={s} onDismiss={submissions.dismiss} />
+            ))}
+          </div>
+        )}
+
+        {slice && priorReceipts.length > 0 && (
+          <div className="flex flex-col gap-2">
+            <span className="text-[11px] text-ink-400">{t('rotate.receipt.priorIntents')}</span>
+            {priorReceipts.map((r) => (
+              <RotateReceiptView key={r.intentId} receipt={r} />
+            ))}
+          </div>
+        )}
+
+        {slice && Number(maxRotatable) <= 0 && !recQuery.isLoading && sliceSubmissions.length === 0 && priorReceipts.length === 0 && (
           <p className="text-[12px] text-ink-400">{t('rotate.modal.nothingToRotate')}</p>
         )}
 
@@ -166,23 +183,6 @@ function RotateSliceModalBody({ pair, base, onClose, holdMs, now, acceptTimeoutM
                     long: source.longReducible,
                   })}
                 </span>
-              </div>
-            )}
-
-            {sliceSubmissions.length > 0 && (
-              <div className="flex flex-col gap-2">
-                {sliceSubmissions.map((s) => (
-                  <RotateSubmissionCard key={s.record.body.intentId} submission={s} onDismiss={submissions.dismiss} />
-                ))}
-              </div>
-            )}
-
-            {priorReceipts.length > 0 && (
-              <div className="flex flex-col gap-2">
-                <span className="text-[11px] text-ink-400">{t('rotate.receipt.priorIntents')}</span>
-                {priorReceipts.map((r) => (
-                  <RotateReceiptView key={r.intentId} receipt={r} />
-                ))}
               </div>
             )}
 

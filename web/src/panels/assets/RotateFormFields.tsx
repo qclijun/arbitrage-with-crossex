@@ -5,7 +5,8 @@ import type { RotateDraft, RotateNewLegPick, RotateOrderStage } from './useRotat
 const pctQty = (maxQty: string, pct: number): string => {
   const num = Number(maxQty);
   if (!(num > 0)) return '';
-  return Number(((num * pct) / 100).toFixed(8)).toString();
+  const trimmed = ((num * pct) / 100).toFixed(8).replace(/\.?0+$/, '');
+  return trimmed === '-0' || trimmed === '' ? '0' : trimmed;
 };
 
 interface Props {

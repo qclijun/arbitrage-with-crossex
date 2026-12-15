@@ -36,7 +36,12 @@ export const sum = (values: Exact[]): Exact => values.reduce(add, ZERO);
 
 const PLACES = 18;
 
-/** Display form: at most `places` decimals, half away from zero, trailing zeros dropped. */
-export function decimal(value: Exact, places = PLACES): string {
-  return divideRounded(value.n * 10n ** BigInt(places), value.d, places);
+export const decimal = (value: Exact, places = PLACES): string =>
+  divideRounded(value.n * 10n ** BigInt(places), value.d, places);
+
+/** Convert a JS number into a plain non-scientific decimal string (null if non-finite). */
+export function plainDecimal(n: number, places = 12): string | null {
+  if (!Number.isFinite(n)) return null;
+  const fixed = n.toFixed(places).replace(/\.?0+$/, '');
+  return fixed === '-0' || fixed === '' ? '0' : fixed;
 }

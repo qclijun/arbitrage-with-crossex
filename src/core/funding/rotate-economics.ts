@@ -167,15 +167,17 @@ export function evaluateRotationEconomics(input: RotateEconomicsInput): RotateEc
   const oldExitMed = input.oldExit7dMedBp === null ? null : exact(input.oldExit7dMedBp);
   const newExitMed = input.newExit7dMedBp === null ? null : exact(input.newExit7dMedBp);
   const retMakerRate = feeRate(input.retainedFees, 'maker', 'retained');
-  if (oldExitMed && newExitMed && typeof retMakerRate !== 'string') {
+  const oldMakerRate = feeRate(input.oldFees, 'maker', 'old');
+  const newMakerRate = feeRate(input.newFees, 'maker', 'new');
+  if (oldExitMed && newExitMed && typeof retMakerRate !== 'string' && typeof oldMakerRate !== 'string' && typeof newMakerRate !== 'string') {
     exitSource = '7d-book-samples';
     // Maker exit pays one maker fee + one taker fee; using conservative min maker+taker sum (matching screen_rotation.py).
     const oldMakerPlusTaker = minExact(
-      add(exact(input.oldFees.status === 'known' ? input.oldFees.maker : '0')!, retTakerRate),
+      add(oldMakerRate, retTakerRate),
       add(retMakerRate, oldTakerRate),
     );
     const newMakerPlusTaker = minExact(
-      add(exact(input.newFees.status === 'known' ? input.newFees.maker : '0')!, retTakerRate),
+      add(newMakerRate, retTakerRate),
       add(retMakerRate, newTakerRate),
     );
     oldExitCost = div(mul(notionalUsd, sub(mul(oldMakerPlusTaker, TEN_THOUSAND), oldExitMed)), TEN_THOUSAND);

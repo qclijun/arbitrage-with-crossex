@@ -1,4 +1,4 @@
-import { add, decimal, exact } from '../../../core/funding/exact';
+import { add, decimal, exact, mul, plainDecimal } from '../../../core/funding/exact';
 import { evaluateRotationEconomics } from '../../../core/funding/rotate-economics';
 import { simulateRotationBorrow } from '../../../core/funding/rotate-borrow';
 import { simulateRotationMargin } from '../../../core/funding/rotate-margin';
@@ -218,15 +218,18 @@ export function judgeRotate(input: {
     }
   }
 
-  // Borrow simulation
-  const evalQty = sizing.qty ?? req.quantity;
-  const oldFeeNumEst = oldMid && ev.costs.old.fees.status === 'known'
-    ? String(Number(evalQty) * Number(oldMid) * Number(req.execution === 'maker' && leadLeg === 'old' ? ev.costs.old.fees.maker : ev.costs.old.fees.taker))
-    : '0';
-  const newFeeNumEst = newMid && ev.costs.new.fees.status === 'known'
-    ? String(Number(evalQty) * Number(newMid) * Number(req.execution === 'maker' && leadLeg === 'new' ? ev.costs.new.fees.maker : ev.costs.new.fees.taker))
-    : '0';
-  const notionalEst = retMid ? String(Number(evalQty) * Number(retMid)) : '0';
+  // Borrow simulation (pure Exact decimal math — never emit float exponents)
+  const evalQtyEx = exact(sizing.qty ?? req.quantity);
+  const oldMidEx = oldMid ? exact(oldMid) : null;
+  const newMidEx = newMid ? exact(newMid) : null;
+  const retMidEx = retMid ? exact(retMid) : null;
+  const feeRateEx = (f: typeof ev.costs.old.fees, isMaker: boolean) =>
+    f.status === 'known' ? exact(isMaker ? f.maker : f.taker) : null;
+  const oldRateEx = feeRateEx(ev.costs.old.fees, req.execution === 'maker' && leadLeg === 'old');
+  const newRateEx = feeRateEx(ev.costs.new.fees, req.execution === 'maker' && leadLeg === 'new');
+  const oldFeeNumEst = evalQtyEx && oldMidEx && oldRateEx ? decimal(mul(mul(evalQtyEx, oldMidEx), oldRateEx), 12) : '0';
+  const newFeeNumEst = evalQtyEx && newMidEx && newRateEx ? decimal(mul(mul(evalQtyEx, newMidEx), newRateEx), 12) : '0';
+  const notionalEst = evalQtyEx && retMidEx ? decimal(mul(evalQtyEx, retMidEx), 12) : (plainDecimal(0) ?? '0');
 
   const borrow = oldSymbol && retainedSymbol && oldMid && newMid && retMid && ev.costs.old.fees.status === 'known' && ev.costs.new.fees.status === 'known'
     ? simulateRotationBorrow({

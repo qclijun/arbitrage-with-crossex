@@ -33,11 +33,11 @@ interface ParsedBucket {
   ratePerYear: Exact;
 }
 
-function resolveBucket(
-  buckets: Map<string, ParsedBucket>,
+function resolveBucket<T>(
+  buckets: Map<string, T>,
   venueRaw: string,
   quoteRaw: string,
-): ParsedBucket | null {
+): T | null {
   const venue = venueRaw.toUpperCase();
   const quote = quoteRaw.toUpperCase();
   const direct = buckets.get(`${venue}|${quote}`);
@@ -101,6 +101,7 @@ export function simulateRotationBorrow(input: {
     return { status: 'unknown', reason: 'borrow buckets unavailable' };
   }
 
+  const rawMap = new Map<string, { venue: string; coin: string; equity: Exact | null; borrow: Exact | null; ratePerYear: Exact | null }>();
   const parsedMap = new Map<string, ParsedBucket>();
   const highBorrowThinBuckets: Array<{ venue: string; coin: string; equityUsd: string; borrowUsd: string; rateAprPct: string }> = [];
 
@@ -110,9 +111,8 @@ export function simulateRotationBorrow(input: {
     const equity = exact(b.equity);
     const borrow = exact(b.borrow);
     const ratePerYear = b.ratePerYear === null ? null : exact(b.ratePerYear);
-    if (!equity || !borrow || !ratePerYear) {
-      return { status: 'unknown', reason: `incomplete borrow bucket ${venue}/${coin}` };
-    }
+    rawMap.set(`${venue}|${coin}`, { venue, coin, equity, borrow, ratePerYear });
+    if (!equity || !borrow || !ratePerYear) continue;
     const item: ParsedBucket = { venue, coin, equity, borrow, ratePerYear };
     parsedMap.set(`${venue}|${coin}`, item);
     if (cmp(ratePerYear, HIGH_RATE_THRESHOLD) >= 0 && cmp(equity, THIN_EQUITY_THRESHOLD) < 0) {
@@ -126,17 +126,21 @@ export function simulateRotationBorrow(input: {
     }
   }
 
-  const oldBucket = resolveBucket(parsedMap, input.oldLeg.venue, input.oldLeg.quote);
-  const newBucket = resolveBucket(parsedMap, input.newLeg.venue, input.newLeg.quote);
-  const retBucket = resolveBucket(parsedMap, input.retainedLeg.venue, input.retainedLeg.quote);
-  if (!oldBucket || !newBucket || !retBucket) {
-    const missing = !oldBucket
-      ? `${input.oldLeg.venue}/${input.oldLeg.quote}`
-      : !newBucket
-        ? `${input.newLeg.venue}/${input.newLeg.quote}`
-        : `${input.retainedLeg.venue}/${input.retainedLeg.quote}`;
-    return { status: 'unknown', reason: `missing borrow bucket for ${missing}` };
-  }
+  const checkLegBucket = (leg: RotateBorrowLegInput): { ok: true; bucket: ParsedBucket } | { ok: false; reason: string } => {
+    const bucket = resolveBucket(parsedMap, leg.venue, leg.quote);
+    if (bucket) return { ok: true, bucket };
+    const raw = resolveBucket(rawMap, leg.venue, leg.quote);
+    if (raw) return { ok: false, reason: `incomplete borrow bucket ${raw.venue}/${raw.coin}` };
+    return { ok: false, reason: `missing borrow bucket for ${leg.venue}/${leg.quote}` };
+  };
+
+  const oldRes = checkLegBucket(input.oldLeg);
+  if (!oldRes.ok) return { status: 'unknown', reason: oldRes.reason };
+  const newRes = checkLegBucket(input.newLeg);
+  if (!newRes.ok) return { status: 'unknown', reason: newRes.reason };
+  const retRes = checkLegBucket(input.retainedLeg);
+  if (!retRes.ok) return { status: 'unknown', reason: retRes.reason };
+  const [oldBucket, newBucket, retBucket] = [oldRes.bucket, newRes.bucket, retRes.bucket];
 
   const oldFee = exact(input.oldLeg.feeUsd);
   const newFee = exact(input.newLeg.feeUsd);

@@ -256,7 +256,7 @@ export function mkRotatePreview(
       },
     ],
     riskTags: ['high-borrow-thin-bucket', 'expands-usdt-debt', 'im-warn-zone', 'exit-live-fallback'],
-    warnings: ['maker-expiry-converts-remainder-to-taker'],
+    warnings: ['maker-expiry-converts-remainder-to-taker', 'leverage-change:BYBIT_FUTURE_ETH_USDT:10->5'],
     ...contentOver,
   };
   return {

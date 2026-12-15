@@ -105,6 +105,7 @@
     "remnantRetained": "Retained leg remaining {{qty}} falls below close minimum ({{minSize}} / min notional {{minNotional}}): {{msg}}",
     "blockersTitle": "Blocking reasons",
     "warningsTitle": "Notices & risk tags",
+    "leverageChange": "Leverage on {{symbol}} will change from {{from}}x to {{to}}x before placing orders.",
     "holdToConfirm": "Hold to rotate",
     "confirming": "Submitting rotation...",
     "blockedBySubmission": "Blocked by unresolved submission: {{reason}}",

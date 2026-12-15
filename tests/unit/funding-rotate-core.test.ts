@@ -154,6 +154,31 @@ describe('rotate-borrow', () => {
     });
     expect(res.status).toBe('unknown');
   });
+
+  it('ignores unrelated unrated buckets while blocking when a leg bucket itself has ratePerYear null', () => {
+    const ok = simulateRotationBorrow({
+      buckets: [
+        { venue: 'HYPERLIQUID', coin: 'USDC', equity: '1000', borrow: '0', ratePerYear: '0.1' },
+        { venue: 'CROSSEX', coin: 'USDT', equity: '2000', borrow: '0', ratePerYear: '0.1' },
+        { venue: 'GATE', coin: 'USDC', equity: '10', borrow: '0', ratePerYear: null },
+      ],
+      oldLeg: { venue: 'OKX', quote: 'USDT', side: 'short', feeUsd: '0.0000008', notionalUsd: '1000' },
+      newLeg: { venue: 'HYPERLIQUID', quote: 'USDC', side: 'short', feeUsd: '1', notionalUsd: '1000' },
+      retainedLeg: { venue: 'BYBIT', quote: 'USDT', side: 'long', feeUsd: '0', notionalUsd: '1000' },
+    });
+    expect(ok.status).toBe('known');
+
+    const incompleteLeg = simulateRotationBorrow({
+      buckets: [
+        { venue: 'HYPERLIQUID', coin: 'USDC', equity: '1000', borrow: '0', ratePerYear: null },
+        { venue: 'CROSSEX', coin: 'USDT', equity: '2000', borrow: '0', ratePerYear: '0.1' },
+      ],
+      oldLeg: { venue: 'OKX', quote: 'USDT', side: 'short', feeUsd: '1', notionalUsd: '1000' },
+      newLeg: { venue: 'HYPERLIQUID', quote: 'USDC', side: 'short', feeUsd: '1', notionalUsd: '1000' },
+      retainedLeg: { venue: 'BYBIT', quote: 'USDT', side: 'long', feeUsd: '0', notionalUsd: '1000' },
+    });
+    expect(incompleteLeg.status).toBe('unknown');
+  });
 });
 
 describe('rotate-margin', () => {
@@ -220,6 +245,22 @@ describe('rotate-margin', () => {
     });
     // peakCov = 1030 / 1000 = 1.03 < 1.05 => BLOCKED
     expect(blockedLowIm.status).toBe('BLOCKED');
+  });
+
+  it('charges pre-order leverage reduction IM delta on existingNewPosition in peakImUsd and afterImUsd', () => {
+    const res = simulateRotationMargin({
+      ...baseInput,
+      initialMarginUsd: '1000',
+      marginBalanceUsd: '2000',
+      availableMarginUsd: '1000',
+      existingNewPosition: { qty: '1', positionValueUsd: '2000', initialMarginUsd: '200', leverage: '10' },
+      newLegLeverage: '5', // existing IM jumps from 200 to 2000/5 = 400 (+200 delta) before order!
+      execution: 'maker',
+      leadLeg: 'old',
+    });
+    // baseIm = 1000 + 200 = 1200; afterIm = 1200 - 400 + 400 = 1200; peakIm = max(1200, 1200) = 1200
+    expect(res.peakImUsd).toBe('1200');
+    expect(res.afterImUsd).toBe('1200');
   });
 });
 
@@ -334,5 +375,17 @@ describe('rotate-ranking', () => {
     ];
     const ranked = filterAndRankRotationCandidates(items);
     expect(ranked.map((x) => x.id)).toEqual(['i', 'p', 'w', 'b', 'u']);
+
+    const badRef = sizeRotation({
+      requestedQty: '1',
+      sourceQty: '1',
+      maxRotatableQty: '1',
+      oldRule: rule('OKX_FUTURE_ETH_USDT', { minNotional: '10' }),
+      newRule: rule('BINANCE_FUTURE_ETH_USDT', { minNotional: '10' }),
+      execution: 'both-taker',
+      leadLeg: 'old',
+      refPrices: { old: 'NaN', new: '2000' },
+    });
+    expect(badRef.blockers.map((b) => b.code)).toContain('min-notional-price-unknown');
   });
 });

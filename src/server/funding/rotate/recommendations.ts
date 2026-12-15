@@ -8,7 +8,8 @@ import type { RotateBorrowBucketInput } from '../../../core/funding/rotate-types
 import { underlyingOf } from '../../../core/funding/spreads';
 import type { FeeEvidence, Side } from '../../../core/funding/scenario';
 import { parseSymbol } from '../../../core/numbers';
-import { bucketsFrom, type RateLike } from '../../../core/rebalance/plan';
+import { type RateLike } from '../../../core/rebalance/plan';
+import { toBorrowInputs } from './evidence';
 import { isVenueDisabled } from '../../../core/venues';
 import { fx, fxMin, fxStr } from '../../../engine/fx';
 import { getPositionLimits } from '../../../core/orders';
@@ -113,32 +114,31 @@ export async function buildRotateRecommendations(input: {
     for (const p of rawPositions as Array<Record<string, unknown>>) {
       const sym = String(p.symbol ?? '').toUpperCase();
       if (!sym) continue;
-      const qty = Math.abs(Number(p.positionQty ?? 0));
-      const val = Math.abs(Number(p.positionValue ?? 0));
-      const im = Number(p.initialMargin ?? 0);
-      const lev = Number(p.leverage ?? 0);
+      const rawQty = String(p.positionQty ?? '0').trim();
+      const absQtyStr = rawQty.startsWith('-') ? rawQty.slice(1) : rawQty;
+      const qty = Math.abs(Number(rawQty));
+      const rawVal = p.positionValue == null ? '0' : String(p.positionValue).trim();
+      const absValStr = rawVal.startsWith('-') ? rawVal.slice(1) : rawVal;
+      const val = Math.abs(Number(rawVal));
+      const imStr = p.initialMargin == null ? '0' : String(p.initialMargin).trim();
+      const levStr = p.leverage == null ? '0' : String(p.leverage).trim();
+      const im = Number(imStr);
+      const lev = Number(levStr);
       if (val > 0) {
         totalPortfolioNotional += val;
         const ex = parseSymbol(sym).exchange;
         byVenueNotional.set(ex, (byVenueNotional.get(ex) ?? 0) + val);
       }
+      if (!Number.isFinite(qty) || qty === 0) continue;
       if (posDetails.has(sym)) {
         posDetails.set(sym, null);
-      } else if (qty > 0 && im > 0 && val > 0 && lev > 0) {
-        posDetails.set(sym, { qty: String(qty), im: String(im), value: String(val), leverage: String(lev) });
+      } else if (im > 0 && val > 0 && lev > 0) {
+        posDetails.set(sym, { qty: absQtyStr, im: imStr, value: absValStr, leverage: levStr });
       }
     }
   }
 
-  const borrowBuckets: RotateBorrowBucketInput[] | null = account && rates
-    ? bucketsFrom(account as never, rates, {}).map((b) => ({
-        venue: b.venue,
-        coin: b.coin,
-        equity: String(b.equity),
-        borrow: String(b.borrow),
-        ratePerYear: b.ratePerYear === null ? null : String(b.ratePerYear),
-      }))
-    : null;
+  const borrowBuckets: RotateBorrowBucketInput[] | null = account && rates ? toBorrowInputs(account, rates) : null;
 
   const feeFor = (symbol: string): FeeEvidence => feeEvidence(feesRows, symbol, { source: 'GET /crossex/fee', at: now });
 

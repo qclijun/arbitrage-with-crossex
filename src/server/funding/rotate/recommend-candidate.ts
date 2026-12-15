@@ -1,4 +1,5 @@
 import type { CrossexAccount, Symbol as RuleSymbol } from 'gate-api';
+import { add, decimal, div, exact, mul, plainDecimal, sign, sub } from '../../../core/funding/exact';
 import { legKey, type HistoryLegKey } from '../../../core/funding/history-cache';
 import type { FundingMarketView } from '../../../core/funding/market';
 import { evaluateSampledRotationEconomics } from '../../../core/funding/rotate-economics';
@@ -14,7 +15,7 @@ import { fx } from '../../../engine/fx';
 import { readContractBookStats24h, readPairExitMedian7d } from '../book-samples/exit-median';
 import type { BookSampleStore } from '../book-samples/store';
 import type { BoardHistory } from '../board';
-import { buildTargetSliceOptions, toRuleInput, type RotateLedgerView } from './judge-helpers';
+import { buildTargetSliceOptions, maxDecimal, toRuleInput, type RotateLedgerView } from './judge-helpers';
 import type { RotateRecommendationRow } from './request';
 
 export function pairApr(
@@ -102,8 +103,10 @@ export function evaluateRotateCandidate(ctx: EvaluateCandidateCtx): RotateRecomm
     ? maxRotatableBatchQty({ maxRotatableQty, oldRule, newRule, execution: 'both-taker', leadLeg: 'old' })
     : null;
 
-  const refPrice = oldDetail && Number(oldDetail.qty) > 0 && Number(oldDetail.value) > 0
-    ? String(Number(oldDetail.value) / Number(oldDetail.qty))
+  const oldValEx = oldDetail ? exact(oldDetail.value) : null;
+  const oldQtyEx = oldDetail ? exact(oldDetail.qty) : null;
+  const refPrice = oldValEx && oldQtyEx && sign(oldQtyEx) > 0 && sign(oldValEx) > 0
+    ? decimal(div(oldValEx, oldQtyEx), 6)
     : (oldStats24?.medMidUsd ?? newStats24?.medMidUsd ?? null);
 
   const oldExit = qty
@@ -133,9 +136,14 @@ export function evaluateRotateCandidate(ctx: EvaluateCandidateCtx): RotateRecomm
     : null;
 
   const newApr = pairApr(history, underlying, changedSide === 'short' ? newKey : retKey, changedSide === 'short' ? retKey : newKey, now);
-  const notionalEst = qty && refPrice ? String(Number(qty) * Number(refPrice)) : null;
-  const oldFeeEst = notionalEst && oldFees.status === 'known' ? String(Number(notionalEst) * Number(oldFees.taker)) : '0';
-  const newFeeEst = notionalEst && newFees.status === 'known' ? String(Number(notionalEst) * Number(newFees.taker)) : '0';
+  const qtyEx = qty ? exact(qty) : null;
+  const refEx = refPrice ? exact(refPrice) : null;
+  const notionalEx = qtyEx && refEx ? mul(qtyEx, refEx) : null;
+  const notionalEst = notionalEx ? decimal(notionalEx, 12) : null;
+  const oldTakerEx = oldFees.status === 'known' ? exact(oldFees.taker) : null;
+  const newTakerEx = newFees.status === 'known' ? exact(newFees.taker) : null;
+  const oldFeeEst = notionalEx && oldTakerEx ? decimal(mul(notionalEx, oldTakerEx), 12) : '0';
+  const newFeeEst = notionalEx && newTakerEx ? decimal(mul(notionalEx, newTakerEx), 12) : '0';
 
   const borrow = notionalEst
     ? simulateRotationBorrow({
@@ -172,7 +180,7 @@ export function evaluateRotateCandidate(ctx: EvaluateCandidateCtx): RotateRecomm
       : maxLev ? String(Math.min(5, maxLev)) : null;
 
   const reserveEst = econ.status === 'known'
-    ? String(Math.max(0, Number(econ.transitionCostUsd), Number(econ.oldFeeUsd) + Number(econ.newFeeUsd)))
+    ? maxDecimal('0', maxDecimal(econ.transitionCostUsd, decimal(add(exact(econ.oldFeeUsd)!, exact(econ.newFeeUsd)!), 4)))
     : null;
 
   const margin = simulateRotationMargin({
@@ -226,7 +234,7 @@ export function evaluateRotateCandidate(ctx: EvaluateCandidateCtx): RotateRecomm
 
   const retNow = currentApr(market, retKey, retainedSide);
   const newNow = currentApr(market, newKey, changedSide);
-  const aprNow = retNow !== null && newNow !== null ? (retNow + newNow).toFixed(2) : null;
+  const aprNow = retNow !== null && newNow !== null ? plainDecimal(retNow + newNow, 2) : null;
 
   const missingReason = econ.status !== 'known'
     ? econ.reason
@@ -238,9 +246,9 @@ export function evaluateRotateCandidate(ctx: EvaluateCandidateCtx): RotateRecomm
           ? 'missing 30d or 7d APR'
           : null;
 
-  const bufDelta = margin.buffer115.after !== null && margin.buffer115.before !== null
-    ? (Number(margin.buffer115.after) - Number(margin.buffer115.before)).toFixed(2)
-    : null;
+  const after115 = margin.buffer115.after !== null ? exact(margin.buffer115.after) : null;
+  const before115 = margin.buffer115.before !== null ? exact(margin.buffer115.before) : null;
+  const bufDelta = after115 && before115 ? decimal(sub(after115, before115), 2) : null;
 
   return {
     candidateId: JSON.stringify([underlying, cShort, cLong]),

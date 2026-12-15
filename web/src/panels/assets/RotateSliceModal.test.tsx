@@ -26,7 +26,7 @@ afterEach(() => {
 });
 
 function setupModal(opts: {
-  recs?: RotateRecommendationsResponse;
+  recs?: RotateRecommendationsResponse | (() => RotateRecommendationsResponse);
   onClose?: () => void;
   acceptTimeoutMs?: number;
 } = {}) {
@@ -39,7 +39,10 @@ function setupModal(opts: {
       { ...ETH_GATE, symbol: 'HYPERLIQUID_FUTURE_ETH_USDT', exchange: 'HYPERLIQUID' },
       { ...ETH_GATE, symbol: 'BYBIT_FUTURE_ETH_USDT', exchange: 'BYBIT' },
     ]),
-    http.get('/api/funding/rotate/recommendations', () => HttpResponse.json(env(opts.recs ?? mkRecommendations()))),
+    http.get('/api/funding/rotate/recommendations', () => {
+      const payload = typeof opts.recs === 'function' ? opts.recs() : (opts.recs ?? mkRecommendations());
+      return HttpResponse.json(env(payload));
+    }),
     http.get('/api/funding/rotate/intents', () => HttpResponse.json(env([]))),
   );
   const res = render(
@@ -98,6 +101,7 @@ describe('RotateSliceModal (Tickets 01, 02, 03)', () => {
     expect(within(previewRegion).getByText(/Peak IM \(new leg Maker\): beforeIm \+ newLegIm/)).toBeInTheDocument();
     expect(within(previewRegion).getByText(/High-borrow thin buckets: BYBIT USDT/)).toBeInTheDocument();
     expect(within(previewRegion).getByText(/Expands USDT debt \(flat/)).toBeInTheDocument();
+    expect(within(previewRegion).getByText(/Leverage on BYBIT_FUTURE_ETH_USDT will change from 10x to 5x/)).toBeInTheDocument();
     // Single eligible slice defaults to add and allows toggling to new
     expect(within(previewRegion).getByText(/Merge into existing slice \(slice-existing\)/)).toBeInTheDocument();
 
@@ -168,9 +172,10 @@ describe('RotateSliceModal (Tickets 01, 02, 03)', () => {
     expect(previewBodies[1]).toMatchObject({ targetMode: 'add', targetSliceId: 'slice-a' });
   });
 
-  it('writes localStorage before sending POST /intents, shows receipt progress + entryFloor pause, and refreshes Position caches on DONE/close', async () => {
+  it('writes localStorage before sending POST /intents, keeps showing live receipt even after 100% rotation drops maxRotatable to 0, and refreshes Position caches on DONE/close', async () => {
     const storedBox: { value: ReturnType<typeof loadSubmissions> | null } = { value: null };
     const closeSpy = vi.fn();
+    let recReads = 0;
     server.use(
       http.post('/api/funding/rotate/preview', () => HttpResponse.json(previewEnv(mkRotatePreview()))),
       http.post('/api/funding/rotate/intents', async ({ request }) => {
@@ -183,7 +188,13 @@ describe('RotateSliceModal (Tickets 01, 02, 03)', () => {
     );
 
     const user = userEvent.setup();
-    const { invalidateSpy } = setupModal({ onClose: closeSpy });
+    const { invalidateSpy } = setupModal({
+      onClose: closeSpy,
+      recs: () => {
+        recReads += 1;
+        return mkRecommendations(recReads > 1 ? { maxRotatableQty: '0' } : {});
+      },
+    });
     const recRegion = await screen.findByRole('region', { name: /Recommended single-leg replacements/ });
     const fillButtons = await within(recRegion).findAllByRole('button', { name: 'Fill' });
     await user.click(fillButtons[0]!);

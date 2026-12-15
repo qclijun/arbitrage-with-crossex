@@ -20,6 +20,9 @@ export function RotatePreviewView({ preview, deadline, clock, stale, expired, on
     : (c.leadLeg === 'old' ? 'rotate.preview.peakFormulaTakerOld' : 'rotate.preview.peakFormulaTakerNew');
 
   const singleEligible = c.targetSliceOptions.filter((o) => o.eligible);
+  const leverageWarnings = c.warnings
+    .map((w) => /^leverage-change:([^:]+):(\d+)->(\d+)$/.exec(w))
+    .filter((m): m is RegExpExecArray => m !== null);
 
   return (
     <section aria-label={t('rotate.preview.title')} className="flex flex-col gap-3 rounded-lg border border-ink-700 bg-ink-900/50 p-3 text-[12px]">
@@ -202,14 +205,23 @@ export function RotatePreviewView({ preview, deadline, clock, stale, expired, on
         </div>
       )}
 
-      {/* Risk tags */}
-      {c.riskTags.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-[11px] text-ink-400">{t('rotate.preview.warningsTitle')}:</span>
-          {c.riskTags.map((tag) => (
-            <span key={tag} className="rounded bg-warning/15 px-1.5 py-0.5 text-[10.5px] text-warning">
-              {t(`rotate.tags.${tag}`)}
-            </span>
+      {/* Risk tags & warnings */}
+      {(c.riskTags.length > 0 || leverageWarnings.length > 0) && (
+        <div className="flex flex-col gap-1">
+          {c.riskTags.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] text-ink-400">{t('rotate.preview.warningsTitle')}:</span>
+              {c.riskTags.map((tag) => (
+                <span key={tag} className="rounded bg-warning/15 px-1.5 py-0.5 text-[10.5px] text-warning">
+                  {t(`rotate.tags.${tag}`)}
+                </span>
+              ))}
+            </div>
+          )}
+          {leverageWarnings.map((m) => (
+            <p key={m[0]} role="status" className="text-[11.5px] text-warning">
+              {t('rotate.preview.leverageChange', { symbol: m[1], from: m[2], to: m[3] })}
+            </p>
           ))}
         </div>
       )}

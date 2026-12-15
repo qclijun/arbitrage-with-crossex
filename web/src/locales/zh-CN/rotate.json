@@ -105,6 +105,7 @@
     "remnantRetained": "保留腿剩余 {{qty}} 低于最小下单量/名义（{{minSize}} / {{minNotional}}）：{{msg}}",
     "blockersTitle": "阻塞原因（当前不可提交）",
     "warningsTitle": "风险提醒与状态标记",
+    "leverageChange": "下单前 {{symbol}} 的杠杆将从 {{from}}x 调整为 {{to}}x。",
     "holdToConfirm": "长按确认换仓",
     "confirming": "正在提交换仓...",
     "blockedBySubmission": "存在未决提交结果，暂不可发起新开/换仓：{{reason}}",
