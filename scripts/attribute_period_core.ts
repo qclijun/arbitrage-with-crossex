@@ -1,6 +1,7 @@
 import {
   STABLE,
   borosTokenInfo,
+  classifyStatementType,
   dedupeBookRows,
   dedupeLedger,
   dedupeTrades,
@@ -82,14 +83,11 @@ export function buildPeriodReport(dump: PeriodDump, equityOverrideUsd?: number |
     const usd = Number(r.change);
     if (!Number.isFinite(usd)) continue;
     const venue = r.exchangeType || 'UNKNOWN';
-    const target = r.statementType.startsWith('FUNDING')
-      ? fundingByVenue
-      : r.statementType.startsWith('TRADING')
-        ? feesByVenue
-        : r.statementType.startsWith('INTEREST')
-          ? interestByVenue
-          : null;
-    if (target) target.set(venue, (target.get(venue) ?? 0) + usd);
+    const component = classifyStatementType(r.statementType);
+    if (component) {
+      const target = component === 'funding' ? fundingByVenue : component === 'tradingFee' ? feesByVenue : interestByVenue;
+      target.set(venue, (target.get(venue) ?? 0) + usd);
+    }
   }
   if (unsupported.size > 0) gaps.push(`存在未折算非稳定币流水：${[...unsupported].join(', ')}`);
 

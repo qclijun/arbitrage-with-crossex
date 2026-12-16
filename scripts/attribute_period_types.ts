@@ -190,6 +190,18 @@ export interface PeriodReport {
   gaps: string[];
 }
 
+/** Core component a book row's statementType belongs to; null = not a core
+ * component (transfers and anything else). The single classifier shared by
+ * the interval core and the daily slicer, so the two can never drift. */
+export type StatementComponent = 'funding' | 'tradingFee' | 'interest';
+
+export function classifyStatementType(statementType: string): StatementComponent | null {
+  if (statementType.startsWith('FUNDING')) return 'funding';
+  if (statementType.startsWith('TRADING')) return 'tradingFee';
+  if (statementType.startsWith('INTEREST')) return 'interest';
+  return null;
+}
+
 /** Look up closest hourly close price within ±24h; returns null if missing. */
 export function hourlyPriceAt(map: ReadonlyMap<number, number>, sec: number): number | null {
   if (map.size === 0) return null;
