@@ -206,6 +206,40 @@ function persistEligibleDays(
   }
 }
 
+/**
+ * Strip one internal day row to the API contract (spec: 全口径/现价诊断字段
+ * 不进接口). Internal rows (and the permanent files holding them) keep the
+ * full CLI shape; the wire shape drops spot-price diagnostics
+ * (usdAtEnd/usdAtNow), per-pool native/token diagnostics, the per-coin
+ * byStrategy matrix (out of scope for the page) and per-day epoch bounds.
+ * Kept: the four core components with venue splits, Boros at settlement
+ * hour by pool (pool/usdAtTime/events/unknownPrice), fixed/floating totals,
+ * excluded transfers and the economic layer — everything the web UI reads.
+ */
+function toApiDay(day: DailyRow) {
+  return {
+    date: day.date,
+    partial: day.partial,
+    funding: day.funding,
+    boros: {
+      usdAtTime: day.boros.usdAtTime,
+      pools: day.boros.pools.map((p) => ({
+        pool: p.pool,
+        usdAtTime: p.usdAtTime,
+        events: p.events,
+        unknownPrice: p.unknownPrice,
+      })),
+    },
+    tradingFee: day.tradingFee,
+    interest: day.interest,
+    netUsd: day.netUsd,
+    excludedTransfers: day.excludedTransfers,
+    strategyUnplaced: day.strategyUnplaced,
+    strategyTotals: day.strategyTotals,
+    economic: day.economic,
+  };
+}
+
 function attributionResponse(range: AttributionRange, dump: PeriodDump, built?: DailyAttribution) {
   const { report, days, driftNotes } = built ?? buildDailyAttribution(dump);
   const gaps = [...report.gaps, ...driftNotes];
@@ -234,7 +268,7 @@ function attributionResponse(range: AttributionRange, dump: PeriodDump, built?: 
         netUsd: report.bridge.economicNetUsd,
       },
     },
-    days,
+    days: days.map(toApiDay),
   };
 }
 
@@ -333,7 +367,7 @@ export function attributionRoutes(deps: AppDeps) {
               netUsd: unbalanced ? null : sum((d) => d.economic.netUsd),
             },
           },
-          days,
+          days: days.map(toApiDay),
         };
       };
 

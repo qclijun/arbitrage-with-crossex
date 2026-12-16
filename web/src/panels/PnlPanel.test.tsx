@@ -28,7 +28,7 @@ const VALUES: Record<string, DayFixture> = {
 const SPLITS: Record<string, {
   fundingByVenue: Array<{ venue: string; usd: number }>;
   feeByVenue: Array<{ venue: string; usd: number }>;
-  pools: Array<{ pool: string; tokenId: string; base: string; native: number; usdAtTime: number; usdAtEnd: number; usdAtNow: number; unknownPrice: boolean; events: number }>;
+  pools: Array<{ pool: string; usdAtTime: number; unknownPrice: boolean; events: number }>;
   excludedTransfers: number;
   fixedNet: number;
   floatingNet: number;
@@ -37,19 +37,19 @@ const SPLITS: Record<string, {
   '2026-12-14': {
     fundingByVenue: [{ venue: 'Gate', usd: -12 }, { venue: 'Deribit', usd: 2 }],
     feeByVenue: [{ venue: 'Gate', usd: -4 }],
-    pools: [{ pool: 'BTC cross', tokenId: '01', base: 'BTC', native: 0.1, usdAtTime: 5, usdAtEnd: 5, usdAtNow: 5, unknownPrice: false, events: 3 }],
+    pools: [{ pool: 'BTC cross', usdAtTime: 5, unknownPrice: false, events: 3 }],
     excludedTransfers: 1, fixedNet: -7, floatingNet: 3, econAdj: 0,
   },
   '2026-12-15': {
     fundingByVenue: [{ venue: 'Gate', usd: 30 }],
     feeByVenue: [{ venue: 'Gate', usd: -4 }, { venue: 'Deribit', usd: -2 }],
-    pools: [{ pool: 'ETH cross', tokenId: '02', base: 'ETH', native: 0.2, usdAtTime: 20, usdAtEnd: 20, usdAtNow: 20, unknownPrice: false, events: 2 }],
+    pools: [{ pool: 'ETH cross', usdAtTime: 20, unknownPrice: false, events: 2 }],
     excludedTransfers: 2, fixedNet: 34, floatingNet: 10, econAdj: -3,
   },
   '2026-12-16': {
     fundingByVenue: [{ venue: 'Gate', usd: 7 }],
     feeByVenue: [{ venue: 'Gate', usd: -2 }],
-    pools: [{ pool: 'ETH cross', tokenId: '02', base: 'ETH', native: 0.01, usdAtTime: 1, usdAtEnd: 1, usdAtNow: 1, unknownPrice: false, events: 1 }],
+    pools: [{ pool: 'ETH cross', usdAtTime: 1, unknownPrice: false, events: 1 }],
     excludedTransfers: 0, fixedNet: 5, floatingNet: 1, econAdj: 1,
   },
 };
@@ -99,7 +99,6 @@ function mockAttribution() {
           interest: { usd: d.interest, byVenue: [] },
           netUsd: core,
           excludedTransfers: s?.excludedTransfers ?? 0,
-          byStrategy: [],
           strategyUnplaced: null,
           strategyTotals: {
             fixed: { fundingUsd: 0, borosUsd: d.boros, feeUsd: 0, netUsd: s?.fixedNet ?? 0 },

@@ -113,6 +113,21 @@ describe('GET /api/attribution/daily', () => {
     expect(raw).not.toContain('statementType');
     expect(raw).not.toContain('transactionId');
     expect(raw).not.toContain('hourlyPrices');
+    // Spec contract (全口径/现价诊断不进接口): no spot-price diagnostics,
+    // no per-pool native/token diagnostics, no per-coin byStrategy matrix,
+    // no per-day epoch bounds — pools carry only the contracted fields.
+    expect(raw).not.toContain('usdAtEnd');
+    expect(raw).not.toContain('usdAtNow');
+    expect(raw).not.toContain('tokenId');
+    expect(raw).not.toContain('byStrategy');
+    for (const day of data.days) {
+      expect(day).not.toHaveProperty('byStrategy');
+      expect(day).not.toHaveProperty('fromSec');
+      expect(day).not.toHaveProperty('toSec');
+      for (const pool of day.boros.pools) {
+        expect(Object.keys(pool).sort()).toEqual(['events', 'pool', 'unknownPrice', 'usdAtTime']);
+      }
+    }
   });
 
   it('numeric agreement: daily sums equal the interval-direct report totals', async () => {
