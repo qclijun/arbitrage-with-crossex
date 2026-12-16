@@ -4,11 +4,15 @@
 
 **Blocked by:** import-boundary guard（`187563ee`，已合入集成分支）
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] 两个 JSON 以 `git mv` 迁入 `src/core/`，内容不变；token-budget baseline 随路径改名（纯搬家、不新增债务）。
-- [ ] `src/core/risk.ts` 改为同目录 import；`risk_monitor.py` / `risk_monitor_evidence.py` 改指 `src/core/` 下的文件。
-- [ ] 守卫脚本删除 JSON 豁免（注释同步），其单测改为断言 JSON import 同样违规、模内 JSON 正常。
-- [ ] `scripts/risk-monitor-config.example.json` 等操作员示例留在 `scripts/` 不动（不被 `src/` 引用）。
-- [ ] 文档路径更新：`docs/RISK-MONITOR-CONTRACTS.md`、`docs/DAILY-RISK-CHECKLIST.zh-CN.md`（历史评审 `docs/review/*` 不动）。
-- [ ] 验证：`yarn verify:fast`（含守卫零例外全树通过）、risk-parity 与守卫单测、`tests/monitor` Python 单测、风险相关 TS 单测全过。
+- [x] 两个 JSON 以 `git mv` 迁入 `src/core/`，内容不变；token-budget baseline 随路径改名（纯搬家、不新增债务）。
+- [x] `src/core/risk.ts` 改为同目录 import；`risk_monitor.py` / `risk_monitor_evidence.py` 改指 `src/core/` 下的文件。
+- [x] 守卫脚本删除 JSON 豁免（注释同步），其单测改为断言 JSON import 同样违规、模内 JSON 正常。
+- [x] `scripts/risk-monitor-config.example.json` 等操作员示例留在 `scripts/` 不动（不被 `src/` 引用）。
+- [x] 文档路径更新：`docs/RISK-MONITOR-CONTRACTS.md`、`docs/DAILY-RISK-CHECKLIST.zh-CN.md`（历史评审 `docs/review/*` 不动）。
+- [x] 验证：`yarn verify:fast`（含守卫零例外全树通过）、risk-parity 与守卫单测、`tests/monitor` Python 单测、风险相关 TS 单测全过。
+
+## Comments
+
+- 2026-12-16：完成：两 JSON `git mv` 入 `src/core/`，守卫删除 JSON 豁免（零例外，单测新增 JSON import 违规断言）；baseline 随路径改名。验证：`yarn verify:fast`（守卫全树通过）、守卫+risk-parity 单测、`tests/monitor` Python 194 项全过。后续提交见集成分支历史。

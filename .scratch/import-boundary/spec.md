@@ -1,7 +1,7 @@
 # Import boundary: zero exceptions
 
-Status: ready-for-agent
-Label: ready-for-agent
+Status: resolved
+Label: resolved
 
 ## Problem Statement
 
