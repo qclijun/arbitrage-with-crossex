@@ -19,21 +19,21 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { CoreError } from '../../core/errors';
-import type { PeriodDump } from '../../../scripts/attribute_period_types';
+import type { PeriodDump } from '../../core/attribution/attribute_period_types';
 import {
   collectPeriodDump,
   mapSlicesWithMovements,
   readBorosRoot,
   type SliceTimelineProvider,
-} from '../../../scripts/attribute_period_collect';
-import { parseTaipeiTime } from '../../../scripts/attribute_windows';
+} from '../../core/attribution/attribute_period_collect';
+import { parseTaipeiTime } from '../../core/attribution/attribute_windows';
 import {
   buildDailyAttribution,
   taipeiDateOfSec,
   taipeiDayStartSec,
   type DailyAttribution,
   type DailyRow,
-} from '../../../scripts/attribute_period_daily';
+} from '../../core/attribution/attribute_period_daily';
 import { LedgerStore } from '../ledgerStore';
 import { readOwnerJson, writeOwnerOnlyJson } from '../secretFile';
 import { TTL } from '../cache';
