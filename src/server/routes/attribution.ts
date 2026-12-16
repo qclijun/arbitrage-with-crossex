@@ -35,11 +35,17 @@ import {
   type DailyRow,
 } from '../../core/attribution/attribute_period_daily';
 import { LedgerStore } from '../ledgerStore';
+import type { Store } from '../../engine/db';
 import { readOwnerJson, writeOwnerOnlyJson } from '../secretFile';
 import { TTL } from '../cache';
 import type { AppDeps } from '../app';
 
 const DAY_SEC = 86_400;
+// Duplicated as MAX_RANGE_DAYS in web/src/api/attribution.ts. The two
+// cannot share one constant: the web bundle's tsconfig includes only web/src
+// and must not import this server module (Fastify/Node), and the server
+// must not import web code. Keep the values in sync; both sides' tests pin
+// 31 (server rejects 32 / accepts 31; web rejects over-long ranges).
 export const MAX_ATTRIBUTION_DAYS = 31;
 
 /** Collects one period dump; injected in tests, built for production below. */
@@ -102,6 +108,23 @@ export function parseAttributionRange(fromRaw: unknown, toRaw: unknown, nowSec: 
 }
 
 /**
+ * Map the engine store's slice ledger to the collector's slice timeline:
+ * each slice with its booked movements, narrowed to the fields the
+ * attribution mapping reads. Named so the route does not reach through
+ * `store.slices` inline.
+ */
+function sliceTimelineFromStore(store: Pick<Store, 'slices'>) {
+  return mapSlicesWithMovements(
+    store.slices.list().map((slice) => ({
+      ...slice,
+      movements: store.slices.movements(slice.id).map((movement) => ({
+        leg: movement.leg, contract: movement.contract, delta: movement.delta, observedAt: movement.observedAt,
+      })),
+    })),
+  );
+}
+
+/**
  * Production collector: the shared ticket-01 collection over this server's
  * clients, reading the Boros root/ledger from `dataDir` and the slice
  * timeline from the engine store directly — never a loopback HTTP call.
@@ -117,14 +140,7 @@ export function createAttributionCollector(deps: Pick<AppDeps, 'getClients' | 'd
     }
     const ledger = new LedgerStore(deps.dataDir).read(root)?.rows ?? [];
     const store = deps.engine.store;
-    const sliceTimeline: SliceTimelineProvider = async () => mapSlicesWithMovements(
-      store.slices.list().map((s) => ({
-        ...s,
-        movements: store.slices.movements(s.id).map((m) => ({
-          leg: m.leg, contract: m.contract, delta: m.delta, observedAt: m.observedAt,
-        })),
-      })),
-    );
+    const sliceTimeline: SliceTimelineProvider = async () => sliceTimelineFromStore(store);
     return collectPeriodDump(fromSec, toSec, nowSec, {
       clients: deps.getClients(),
       borosRoot: root,

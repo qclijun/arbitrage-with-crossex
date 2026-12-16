@@ -151,9 +151,9 @@ export function buildDailyAttribution(dump: PeriodDump): DailyAttribution {
 
   const days: DailyRow[] = [];
   for (const bucket of dayBuckets(fromSec, toSec)) {
-    const { startSec: ws, endSec: we } = bucket;
-    const wsMs = ws * 1000;
-    const weMs = we * 1000;
+    const { startSec: windowStartSec, endSec: windowEndSec } = bucket;
+    const windowStartMs = windowStartSec * 1000;
+    const windowEndMs = windowEndSec * 1000;
     const windowRows: PeriodBookRow[] = [];
     const fundingByVenue = new Map<string, number>();
     const feesByVenue = new Map<string, number>();
@@ -161,7 +161,7 @@ export function buildDailyAttribution(dump: PeriodDump): DailyAttribution {
     let excludedTransfers = 0;
     for (const r of bookRows) {
       const t = Number(r.createTime);
-      if (!(t > wsMs && t <= weMs)) continue;
+      if (!(t > windowStartMs && t <= windowEndMs)) continue;
       windowRows.push(r);
       if (r.statementType === 'TRANSFER_IN' || r.statementType === 'TRANSFER_OUT') {
         excludedTransfers += 1;
@@ -188,7 +188,7 @@ export function buildDailyAttribution(dump: PeriodDump): DailyAttribution {
     const poolsMap = new Map<string, Omit<DailyBorosPool, 'pool'> & { key: string }>();
     for (const r of ledger) {
       const sec = Number(r.timeSec);
-      if (!(sec > ws && sec <= we)) continue;
+      if (!(sec > windowStartSec && sec <= windowEndSec)) continue;
       const { tokenHex, base, suffix } = borosTokenInfo(r);
       const key = `${tokenHex}:${suffix}`;
       const cur = poolsMap.get(key) ?? {
@@ -223,10 +223,10 @@ export function buildDailyAttribution(dump: PeriodDump): DailyAttribution {
     }));
     const borosUsdAtTime = borosPools.reduce((a, p) => a + p.usdAtTime, 0);
 
-    const windowTrades: PeriodTrade[] = tradesAsc.filter((t) => t.atMs > wsMs && t.atMs <= weMs);
+    const windowTrades: PeriodTrade[] = tradesAsc.filter((t) => t.atMs > windowStartMs && t.atMs <= windowEndMs);
     const { byStrategy, strategyUnplaced, strategyTotals } = buildPeriodStrategyAndWeekly({
-      fromSec: ws,
-      toSec: we,
+      fromSec: windowStartSec,
+      toSec: windowEndSec,
       windowRows,
       windowTrades,
       allTradesAsc: tradesAsc,
@@ -249,8 +249,8 @@ export function buildDailyAttribution(dump: PeriodDump): DailyAttribution {
 
     days.push({
       date: bucket.date,
-      fromSec: ws,
-      toSec: we,
+      fromSec: windowStartSec,
+      toSec: windowEndSec,
       partial: bucket.partial,
       funding: { usd: fundingUsd, byVenue: toEntries(fundingByVenue) },
       boros: { usdAtTime: borosUsdAtTime, pools: borosPools },

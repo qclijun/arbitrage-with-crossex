@@ -39,6 +39,10 @@ export interface DailyAttributionResponse {
   days: AttributionDay[];
 }
 
+// Duplicated as MAX_ATTRIBUTION_DAYS in src/server/routes/attribution.ts.
+// Cannot be shared: this bundle's tsconfig includes only web/src and must
+// not import server modules (Fastify/Node), and the server must not import
+// web code. Keep the values in sync; both sides' tests pin 31.
 export const MAX_RANGE_DAYS = 31;
 
 const DAY_MS = 86_400_000;

@@ -91,8 +91,8 @@ export function PnlPanel() {
         ]
       : [];
 
-  const cell = (quiet: boolean, value: number) =>
-    incomplete && quiet ? '—' : formatUsd(value);
+  const formatDayCell = (isZeroComponentDay: boolean, value: number) =>
+    incomplete && isZeroComponentDay ? '—' : formatUsd(value);
 
   return (
     <section aria-label={t('pnl.title')}>
@@ -268,7 +268,7 @@ export function PnlPanel() {
               </thead>
               <tbody>
                 {displayDays.map((d) => {
-                  const quiet = isZeroDay(d);
+                  const isZeroComponentDay = isZeroDay(d);
                   const selected = selectedDate === d.date;
                   return (
                     <tr
@@ -288,12 +288,12 @@ export function PnlPanel() {
                         {d.date}
                         {d.partial ? ` (${t('pnl.partial')})` : ''}
                       </td>
-                      <td className="num px-2 py-1.5 text-right">{cell(quiet, d.funding.usd)}</td>
-                      <td className="num px-2 py-1.5 text-right">{cell(quiet, d.boros.usdAtTime)}</td>
-                      <td className="num px-2 py-1.5 text-right">{cell(quiet, d.funding.usd + d.boros.usdAtTime)}</td>
-                      <td className="num px-2 py-1.5 text-right">{cell(quiet, d.tradingFee.usd)}</td>
-                      <td className="num px-2 py-1.5 text-right">{cell(quiet, d.interest.usd)}</td>
-                      <td className="num px-2 py-1.5 text-right">{cell(quiet, d.netUsd)}</td>
+                      <td className="num px-2 py-1.5 text-right">{formatDayCell(isZeroComponentDay, d.funding.usd)}</td>
+                      <td className="num px-2 py-1.5 text-right">{formatDayCell(isZeroComponentDay, d.boros.usdAtTime)}</td>
+                      <td className="num px-2 py-1.5 text-right">{formatDayCell(isZeroComponentDay, d.funding.usd + d.boros.usdAtTime)}</td>
+                      <td className="num px-2 py-1.5 text-right">{formatDayCell(isZeroComponentDay, d.tradingFee.usd)}</td>
+                      <td className="num px-2 py-1.5 text-right">{formatDayCell(isZeroComponentDay, d.interest.usd)}</td>
+                      <td className="num px-2 py-1.5 text-right">{formatDayCell(isZeroComponentDay, d.netUsd)}</td>
                     </tr>
                   );
                 })}
