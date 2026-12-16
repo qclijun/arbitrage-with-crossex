@@ -7,11 +7,20 @@ import { fetchJson } from './client';
 export interface AttributionDay {
   date: string;
   partial: boolean;
-  funding: { usd: number };
-  boros: { usdAtTime: number };
-  tradingFee: { usd: number };
-  interest: { usd: number };
+  funding: { usd: number; byVenue: Array<{ venue: string; usd: number }> };
+  boros: {
+    usdAtTime: number;
+    pools: Array<{ pool: string; usdAtTime: number; events: number; unknownPrice?: boolean }>;
+  };
+  tradingFee: { usd: number; byVenue: Array<{ venue: string; usd: number }> };
+  interest: { usd: number; byVenue: Array<{ venue: string; usd: number }> };
   netUsd: number;
+  excludedTransfers: number;
+  strategyUnplaced?: { fundingUsd: number; borosUsd: number; feeUsd: number; netUsd: number } | null;
+  strategyTotals?: {
+    fixed: { fundingUsd: number; borosUsd: number; feeUsd: number; netUsd: number };
+    floating: { fundingUsd: number; feeUsd: number; netUsd: number };
+  };
   economic: { tradeBasisUsd: number; fxSpreadUsd: number; internalBridgeFeesUsd: number; netUsd: number };
 }
 

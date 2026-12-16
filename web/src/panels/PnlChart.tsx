@@ -27,12 +27,15 @@ export function PnlChart({
   incomplete,
   selectedDate,
   onSelectDay,
+  partialAsOf,
 }: {
   days: AttributionDay[];
   /** Under a coverage gap a quiet day is missing data, never a rendered zero. */
   incomplete: boolean;
   selectedDate: string | null;
   onSelectDay: (date: string) => void;
+  /** Taipei time-of-day the partial (today) bar is as of, e.g. "12:00:00". */
+  partialAsOf?: string | null;
 }) {
   const { t } = useTranslation();
   const plotW = W - LEFT - RIGHT;
@@ -91,7 +94,9 @@ export function PnlChart({
             data-selected={selected || undefined}
             tabIndex={0}
             role="button"
-            aria-label={`${d.date}: ${t('pnl.net')} ${formatUsd(d.netUsd)} USD`}
+            aria-label={d.partial && partialAsOf
+              ? `${d.date}: ${t('pnl.net')} ${formatUsd(d.netUsd)} USD (${t('pnl.partialAsOf', { time: partialAsOf })})`
+              : `${d.date}: ${t('pnl.net')} ${formatUsd(d.netUsd)} USD`}
             style={{ cursor: 'pointer', outline: 'none' }}
             onClick={() => onSelectDay(d.date)}
             onKeyDown={(e) => {
@@ -153,14 +158,20 @@ export function PnlChart({
                 <title>{`${d.date} · ${t('pnl.net')}: ${formatUsd(d.netUsd)} USD`}</title>
               </polygon>
             )}
-            {i % labelEvery === 0 && (
+            {i % labelEvery === 0 || d.partial ? (
               <text x={cx} y={H - 18} textAnchor="middle" fontSize="10" fill="#8b93a7">
                 {d.date.slice(5)}
               </text>
-            )}
+            ) : null}
             {d.partial && (
-              <text x={cx} y={H - 5} textAnchor="middle" fontSize="9" fill="#8b93a7">
-                {t('pnl.partial')}
+              <text
+                x={i === days.length - 1 ? W - RIGHT : cx}
+                y={H - 5}
+                textAnchor={i === days.length - 1 ? 'end' : 'middle'}
+                fontSize="9"
+                fill="#8b93a7"
+              >
+                {partialAsOf ? t('pnl.partialAsOf', { time: partialAsOf }) : t('pnl.partial')}
               </text>
             )}
           </g>

@@ -1,7 +1,7 @@
 # 收益页：逐日盈亏拆解与三层汇总
 
-Status: ready-for-agent
-Label: ready-for-agent
+Status: resolved
+Label: resolved
 
 ## Problem Statement
 
