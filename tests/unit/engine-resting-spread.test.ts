@@ -30,6 +30,85 @@ function setup(side: 'SELL' | 'BUY' = 'SELL', floor = '6', maker = '1000.7') {
   return { ...w, tick, rest };
 }
 
+function useVenueMemo(w: World) {
+  vi.spyOn(Date, 'now').mockImplementation(() => w.clock.now());
+  const cache = createVenuePriceCache();
+  const direct = w.venue.takerQuote.bind(w.venue);
+  const venue: VenuePort = w.venue;
+  venue.takerQuote = (contract, side, qty, evidence, fresh) =>
+    cache(`depth:${contract}:${side}:${qty}`, contract, () => direct(contract, side, qty), evidence, { fresh });
+}
+
+it('checks a tightened floor on the next tick even inside the venue memo TTL', async () => {
+  const w = setup('SELL', '0');
+  useVenueMemo(w);
+  await w.rest(); // +7 bp, previously outside the fast band
+  w.store.updatePair(w.pairId, { entryFloorBp: '6' });
+  w.venue.books.set(B_CONTRACT, { bid: '1000.29', ask: '1000.3' });
+  expect(await w.tick(100)).toMatchObject({ type: 'cancel', reprice: 'entry-floor' });
+});
+
+it('refreshes once on a relaxed floor and resumes the wider cadence from that receipt', async () => {
+  const w = setup();
+  useVenueMemo(w);
+  await w.rest();
+  const before = w.venue.takerQuoteCalls.length;
+  w.store.updatePair(w.pairId, { entryFloorBp: '0' });
+  w.venue.books.set(B_CONTRACT, { bid: '1000.29', ask: '1000.3' }); // +4 bp, safe only after edit
+  expect(await w.tick(100)).toMatchObject({ reason: 'maker resting' });
+  expect(w.venue.takerQuoteCalls).toHaveLength(before + 1);
+  await w.tick(500);
+  await w.tick(1999);
+  expect(w.venue.takerQuoteCalls).toHaveLength(before + 1);
+  await w.tick(1);
+  expect(w.venue.takerQuoteCalls).toHaveLength(before + 2);
+});
+
+it('keeps the edit pending through 429 backoff without resetting the failure count', async () => {
+  const w = setup();
+  await w.rest();
+  w.venue.books.delete(B_CONTRACT);
+  Object.assign(w.venue, { entryQuoteFailure: () => ({ category: 'http', stage: 'book', httpStatus: 429 }) });
+  const depth = vi.spyOn(w.venue as VenuePort, 'takerQuote');
+  expect(await w.tick(500)).toMatchObject({ reason: HEDGE_BOOK_RETRY_REASON });
+  w.store.updatePair(w.pairId, { entryFloorBp: '0' });
+  expect(await w.tick(499)).toMatchObject({ reason: HEDGE_BOOK_RETRY_REASON });
+  expect(depth).toHaveBeenCalledTimes(1);
+  expect(await w.tick(1)).toMatchObject({ reason: HEDGE_BOOK_RETRY_REASON });
+  expect(depth.mock.calls[1][4]).toBe(true);
+  expect(await w.tick(500)).toMatchObject({ type: 'cancel', reprice: 'entry-floor' });
+});
+
+it('does not extend the five-second outage or duplicate a pending read on another floor edit', async () => {
+  const w = setup('SELL', '0');
+  await w.rest();
+  let release!: (price: null) => void;
+  const depth = vi.spyOn(w.venue, 'takerQuote').mockReturnValue(new Promise(resolve => { release = resolve; }));
+  try {
+    w.store.updatePair(w.pairId, { entryFloorBp: '6' });
+    expect(await w.tick(100)).toMatchObject({ reason: WAITING_HEDGE_BOOK_REASON });
+    w.store.updatePair(w.pairId, { entryFloorBp: '3' });
+    expect(await w.tick(4999)).toMatchObject({ reason: WAITING_HEDGE_BOOK_REASON });
+    expect(await w.tick(1)).toMatchObject({ type: 'cancel', reprice: 'entry-floor' });
+    expect(depth).toHaveBeenCalledTimes(1);
+  } finally {
+    release(null);
+  }
+});
+
+it('hedges a fill first, then uses fresh depth for the remainder under the edited floor', async () => {
+  const w = setup('SELL', '0');
+  const id = await w.rest();
+  const depth = vi.spyOn(w.venue as VenuePort, 'takerQuote');
+  w.store.updatePair(w.pairId, { entryFloorBp: '8' });
+  w.venue.fill(id, '0.05');
+  expect(await w.tick(100)).toMatchObject({ type: 'place', leg: 'B', qty: '0.05' });
+  expect(depth).not.toHaveBeenCalled();
+  expect(await w.tick(100)).toMatchObject({ type: 'cancel', reprice: 'entry-floor' });
+  expect(depth.mock.calls[0][2]).toBe('0.102');
+  expect(depth.mock.calls[0][4]).toBe(true);
+});
+
 // Synthetic sustained moves inside two observed last-quote-to-fill gaps.
 // The real intervening book is unknown. Include the venue's 1 s price memo.
 it.each([
@@ -37,12 +116,7 @@ it.each([
   { gap: 2254, breach: 1500, cancel: 1800 },
 ])('cancels on a visible floor breach before a possible fill at $gap ms', async ({ gap, breach, cancel }) => {
   const w = setup();
-  vi.spyOn(Date, 'now').mockImplementation(() => w.clock.now());
-  const cache = createVenuePriceCache();
-  const direct = w.venue.takerQuote.bind(w.venue);
-  const venue: VenuePort = w.venue;
-  venue.takerQuote = (contract, side, qty, evidence, fresh) =>
-    cache(`depth:${contract}:${side}:${qty}`, contract, () => direct(contract, side, qty), evidence, { fresh });
+  useVenueMemo(w);
   await w.rest();
   let cancelledAt: number | undefined;
   for (let ms = 300; ms < gap; ms += 300) {

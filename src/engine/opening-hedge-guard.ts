@@ -20,6 +20,7 @@ interface RestingOrder {
 interface HedgeGuardState {
   clientId: string;
   key: string;
+  checkedFloorBp: string;
   healthy: { at: number; nearFloor: boolean } | null;
   failCount: number;
   outageStartedAt: number | null;
@@ -48,14 +49,14 @@ export function isTransientHedgeBookFailure(failure: EntryQuoteFailure | null | 
   return false;
 }
 
-function getSyncedState({ venue, pairId, clientId, makerPrice, qty }: RestingOrder): HedgeGuardState {
+function getSyncedState({ venue, pairId, clientId, makerPrice, qty, floorBp }: RestingOrder): HedgeGuardState {
   let byPair = guards.get(venue);
   if (!byPair) guards.set(venue, byPair = new Map());
   const key = keyOf(clientId, makerPrice, qty);
   let state = byPair.get(pairId);
   if (!state || state.clientId !== clientId) {
     state = {
-      clientId, key, healthy: null, failCount: 0,
+      clientId, key, checkedFloorBp: floorBp, healthy: null, failCount: 0,
       outageStartedAt: null, retryNotBefore: 0, lastFailure: null,
     };
     byPair.set(pairId, state);
@@ -75,6 +76,11 @@ export function checkOpeningHedgeGuard(
   tuning: Pick<Tuning, 'RESTING_HEDGE_BOOK_CHECK_MS' | 'HEDGE_BOOK_OUTAGE_CANCEL_MS' | 'HEDGE_BOOK_FAIL_CANCEL_COUNT'>,
 ): HedgeGuardCheck {
   const state = getSyncedState(order);
+  // A floor edit invalidates the old cadence, not the maker's failure history.
+  // Keep requesting fresh depth until a quote is consumed under the new floor.
+  const floorChanged = state.checkedFloorBp !== order.floorBp;
+  const healthy = floorChanged ? null : state.healthy;
+  const fresh = floorChanged || healthy?.nearFloor === true;
   if (state.outageStartedAt !== null) {
     if (state.failCount >= tuning.HEDGE_BOOK_FAIL_CANCEL_COUNT ||
         now - state.outageStartedAt >= tuning.HEDGE_BOOK_OUTAGE_CANCEL_MS) {
@@ -83,9 +89,8 @@ export function checkOpeningHedgeGuard(
     if (now < state.retryNotBefore) {
       return { kind: 'retry-backoff', failure: state.lastFailure };
     }
-    return { kind: 'fetch', fresh: state.healthy?.nearFloor === true };
+    return { kind: 'fetch', fresh };
   }
-  const { healthy } = state;
   const interval = healthy?.nearFloor
     ? Math.min(NEAR_FLOOR_CHECK_MS, tuning.RESTING_HEDGE_BOOK_CHECK_MS)
     : tuning.RESTING_HEDGE_BOOK_CHECK_MS;
@@ -96,7 +101,7 @@ export function checkOpeningHedgeGuard(
   // A usable receipt clears it; retries and changes in remaining size keep it.
   state.outageStartedAt = now;
   // A 1 s venue memo hit would stamp the very same book as freshly checked.
-  return { kind: 'fetch', fresh: healthy?.nearFloor === true };
+  return { kind: 'fetch', fresh };
 }
 
 export function hasOpeningHedgeOutageExpired(
@@ -123,7 +128,9 @@ export function recordHedgeQuoteConsumed(order: RestingOrder, receiptAt: number,
   const spread = exact(entrySpreadBp(order.makerSide, order.makerPrice, hedgePrice) ?? '');
   const floor = exact(order.floorBp);
   const nearFloor = !spread || !floor || cmp(spread, add(floor, NEAR_FLOOR_BP)) <= 0;
-  getSyncedState(order).healthy = { at: receiptAt, nearFloor };
+  const state = getSyncedState(order);
+  state.checkedFloorBp = order.floorBp;
+  state.healthy = { at: receiptAt, nearFloor };
 }
 
 export function recordOpeningHedgeFailure(

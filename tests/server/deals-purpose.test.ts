@@ -170,6 +170,22 @@ describe('purpose gate', () => {
 });
 
 describe('Boros maker entry floor', () => {
+  it('applies a higher floor to a resting maker on the first tick after the edit', async () => {
+    const w = mkApp();
+    mockCreate();
+    capReads();
+    w.venue.books.set(B_CONTRACT, { bid: '2501', ask: '2502' }); // just under +4 bp
+    const body = payload({ purpose: 'boros-strategy', boros: BOROS, entryFloorBp: '0' });
+    expect((await post(body)).statusCode).toBe(202);
+    expect(await tickPair(w, body.id)).toMatchObject({ type: 'place' });
+    expect(await tickPair(w, body.id)).toMatchObject({ reason: 'maker resting' });
+    const edit = await app.inject({
+      method: 'POST', url: `/api/deals/${body.id}/entry-floor`, headers: HOST, payload: { entryFloorBp: '5' },
+    });
+    expect(edit.statusCode).toBe(200);
+    expect(await tickPair(w, body.id)).toMatchObject({ type: 'cancel', reprice: 'entry-floor' });
+  });
+
   it('accepts an explicit floor with unknown depth, pauses OPENING and CONVERTING, then resumes after a floor edit', async () => {
     const w = mkApp();
     mockCreate();
