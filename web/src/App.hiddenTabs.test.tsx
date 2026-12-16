@@ -33,6 +33,7 @@ const TAB_POLLS: Record<TabId, readonly string[]> = {
   orders: [],
   trades: ['/api/trades'],
   fees: [],
+  pnl: ['/api/attribution/daily'],
 };
 
 const HEADER_POLLS = ['/api/account', '/api/positions', '/api/orders/open', '/api/rebalance', '/api/alerts'];
@@ -63,6 +64,25 @@ function mockApp() {
       HttpResponse.json(env<TradesResponse>({ trades: [], page: 1, limit: 100, hasMore: false })),
     ),
     http.get('/api/fees', () => HttpResponse.json(env<VenueFees[]>([]))),
+    http.get('/api/attribution/daily', ({ request }) => {
+      const url = new URL(request.url);
+      return HttpResponse.json(
+        env({
+          timezone: 'Asia/Taipei',
+          from: url.searchParams.get('from') ?? '2026-01-01',
+          to: url.searchParams.get('to') ?? '2026-01-01',
+          observedAt: 0,
+          complete: true,
+          partial: false,
+          gaps: [],
+          totals: {
+            core: { fundingUsd: 0, borosUsd: 0, tradingFeeUsd: 0, interestUsd: 0, netUsd: 0 },
+            economic: { tradeBasisUsd: 0, fxSpreadUsd: 0, internalBridgeFeesUsd: 0, netUsd: 0 },
+          },
+          days: [],
+        }),
+      );
+    }),
     http.get('/api/baskets', () => HttpResponse.json(env([]))),
     http.get('/api/boros/collateral', () => HttpResponse.json(env({ address: ADDRESS, accountId: 0, observedAt: Date.now(), stale: false, tokens: [] }))),
     http.get('/api/boros/pair/context', () => HttpResponse.json(env({ markets: [], crossByToken: [], isolatedByMarket: [] }))),
@@ -72,12 +92,16 @@ function mockApp() {
 
 const SWITCHES: [TabId, TabId][] = TAB_IDS.map((id, i) => [id, TAB_IDS[(i + 1) % TAB_IDS.length]]);
 
-function expectOnlyShownTabPolls(shown: TabId) {
+function expectOnlyShownTabPolls(shown: TabId, alreadyCountedFetchOnShow = false) {
   const sharedRiskPaths = shown === 'risk' ? [ASSET_VIEW_PATH, '/api/boros/collateral'] : [];
   TAB_IDS.filter((id) => id !== shown).forEach((hidden) =>
     TAB_POLLS[hidden].filter(path => !sharedRiskPaths.includes(path)).forEach((path) => expect(count(path), `${hidden} ${path}`).toBe(0)),
   );
-  TAB_POLLS[shown].forEach((path) => expect(count(path), path).toBeGreaterThan(0));
+  // PnL reads once when first shown and never polls: after the phase-1 reset
+  // its count is legitimately 0 (the initial-load wait already proved the read).
+  TAB_POLLS[shown]
+    .filter((path) => !(alreadyCountedFetchOnShow && path === '/api/attribution/daily'))
+    .forEach((path) => expect(count(path), path).toBeGreaterThan(0));
   HEADER_POLLS.forEach((path) => expect(count(path), path).toBeGreaterThan(0));
 }
 
@@ -101,15 +125,19 @@ describe('hidden tabs do not poll', () => {
       recordRequests();
       renderWithClient(<App />);
       await screen.findByRole('tablist', { name: 'Sections' });
-      const everyTabPoll = TAB_IDS.filter(id => (id !== 'risk' || shown === 'risk')).flatMap((id) => TAB_POLLS[id]);
+      // PnL fetches only while shown (never on mount), so it cannot join the
+      // initial-load wait for other tabs.
+      const everyTabPoll = TAB_IDS.filter(id => (id !== 'risk' || shown === 'risk') && (id !== 'pnl' || shown === 'pnl')).flatMap((id) => TAB_POLLS[id]);
       await waitFor(() => everyTabPoll.forEach((path) => expect(count(path)).toBeGreaterThan(0)));
 
       hits = [];
       await act(() => vi.advanceTimersByTimeAsync(60_000));
-      expectOnlyShownTabPolls(shown);
+      expectOnlyShownTabPolls(shown, true);
 
-      selectTab(next);
+      // Reset BEFORE the switch: a fetch-on-show tab (PnL) reads once at the
+      // click and never polls, so resetting after it would erase its only read.
       hits = [];
+      selectTab(next);
       await act(() => vi.advanceTimersByTimeAsync(60_000));
       expectOnlyShownTabPolls(next);
     },

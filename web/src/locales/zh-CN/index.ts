@@ -8,9 +8,10 @@ import errors from './errors.json';
 import funding from './funding.json';
 import opportunities from './opportunities.json';
 import pairTicket from './pairTicket.json';
+import pnl from './pnl.json';
 import rotate from './rotate.json';
 import trade from './trade.json';
 
-const zhCN = { accounts, app, assetCard, assets, chat, common, errors, funding, opportunities, pairTicket, rotate, trade };
+const zhCN = { accounts, app, assetCard, assets, chat, common, errors, funding, opportunities, pairTicket, pnl, rotate, trade };
 
 export default zhCN;
