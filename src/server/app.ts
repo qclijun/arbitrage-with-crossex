@@ -52,6 +52,7 @@ import { assetPrefsRoutes } from './routes/assetPrefs';
 import { transferRoutes } from './routes/transfer';
 import { versionRoutes } from './routes/version';
 import { tradesRoutes } from './routes/trades';
+import { attributionRoutes, type AttributionDeps } from './routes/attribution';
 import { credentialIdentity } from './readScope';
 import { riskEvidenceRoutes } from './routes/riskEvidence';
 import { riskReportRoutes } from './routes/riskReport';
@@ -150,6 +151,11 @@ export interface AppDeps {
   borosSettle?: { maxMs?: number; sleep?: (ms: number) => Promise<void> };
   /** `wallet` is the Boros wallet the bot client names in x-terminal-wallet. */
   telegram?: { link: TelegramLink; sync: TelegramSync; status: TelegramStatus; bot: BotClient; wallet?: () => string | null };
+  /** Read-only daily PnL attribution (ticket 02): the collector seam.
+   * Absent, GET /api/attribution/daily answers 503 and collects nothing;
+   * tests inject a fake collector. Production wires the shared collector
+   * over the engine slice store (see routes/attribution.ts). */
+  attribution?: AttributionDeps;
   /** Opt-in data sharing and the AI chat. The fetches and timeouts are test seams. */
   sharing?: {
     service: SharingService;
@@ -284,6 +290,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     positionsRoutes,
     ordersRoutes,
     tradesRoutes,
+    attributionRoutes,
     symbolsRoutes,
     opportunitiesRoutes,
     fundingSpreadsRoutes,

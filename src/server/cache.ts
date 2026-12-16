@@ -66,6 +66,10 @@ export const TTL = {
    * payload (content-addressed), so reopening the modal within the window
    * reuses the code without another round-trip. */
   shareLink: 300_000,
+  /** Daily PnL attribution response per date range — a cold collection can
+   * take a minute, so repeat opens inside the minute reuse the snapshot
+   * (per-day permanent caching is ticket 04's layer on top). */
+  attribution: 60_000,
 } as const;
 
 export class TtlCache {

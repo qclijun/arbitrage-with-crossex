@@ -56,6 +56,7 @@ import { createRollProbe } from './telegram/rollProbe';
 import { currentRebateClient } from './borosRebate';
 import { createTelegramSync, readTriggerCoins } from './telegram/sync';
 import { assetViewBuilderFor } from './routes/assetView';
+import { createAttributionCollector } from './routes/attribution';
 import { configuredRoot, createPairPricer } from './routes/borosPair';
 import { readInstallInfo, readLocalVersion } from './version';
 import { readEngineConfig, signedPoolOptions } from './engineConfig';
@@ -433,6 +434,9 @@ const appDeps = {
   // MarketAcc pack and a priced panel can never disagree.
   cache,
   dataDir,
+  // Daily PnL attribution collects through the shared period collector,
+  // reading the slice timeline from the engine store — never loopback HTTP.
+  attribution: { collect: createAttributionCollector({ getClients, dataDir, engine }) },
   // Created on first boot beside the .env.
   authToken: readOrCreateApiToken(path.dirname(envPath)),
   engine,
