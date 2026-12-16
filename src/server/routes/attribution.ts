@@ -8,9 +8,12 @@
  * (ticket 01), and answers with the interval-direct totals plus per-Taipei-
  * day rows. No raw ledger/trade rows or collection snapshot ever leave the
  * server. Responses ride the shared TTL cache keyed by the date range
- * (concurrent same-range requests coalesce onto one collection); the
- * per-day permanent cache (ticket 04) extends the fetch below without
- * changing this contract.
+ * (concurrent same-range requests coalesce onto one collection). On top of
+ * that, a completed Taipei day is persisted per-day (ticket 04) once it is
+ * past a 1h grace with a clean collection behind it; ranges then assemble
+ * permanent days from disk and only collect the missing contiguous runs.
+ * `fresh=1` bypasses the permanent files, recollects the whole range, and
+ * overwrites them. Gap/truncated days are never persisted.
  */
 import * as path from 'node:path';
 import type { FastifyInstance } from 'fastify';
@@ -27,8 +30,11 @@ import {
   buildDailyAttribution,
   taipeiDateOfSec,
   taipeiDayStartSec,
+  type DailyAttribution,
+  type DailyRow,
 } from '../../../scripts/attribute_period_daily';
 import { LedgerStore } from '../ledgerStore';
+import { readOwnerJson, writeOwnerOnlyJson } from '../secretFile';
 import { TTL } from '../cache';
 import type { AppDeps } from '../app';
 
@@ -40,6 +46,8 @@ export type AttributionCollector = (fromSec: number, toSec: number, nowSec: numb
 
 export interface AttributionDeps {
   collect?: AttributionCollector;
+  /** Runtime data dir holding the per-day permanent files; defaults to the app dataDir. */
+  dataDir?: string;
   /** Epoch-ms clock seam for tests; defaults to the engine clock, then Date.now(). */
   now?: () => number;
   ttlMs?: number;
@@ -125,8 +133,81 @@ export function createAttributionCollector(deps: Pick<AppDeps, 'getClients' | 'd
   };
 }
 
-function attributionResponse(range: AttributionRange, dump: PeriodDump) {
-  const { report, days, driftNotes } = buildDailyAttribution(dump);
+/** A day is final only this long after it completes: the grace covers local
+ * Boros-ledger sync lag behind settlement. */
+const PERMANENT_GRACE_SEC = 3_600;
+const PERMANENT_DIR = 'attribution-daily';
+
+interface PermanentDayFile {
+  version: 1;
+  date: string;
+  /** When the finalized row was collected; the assembled response's as-of. */
+  observedAt: number;
+  day: DailyRow;
+}
+
+const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+
+/** Structural check: a corrupt/foreign file is a miss (recollect), never a crash. */
+function parsePermanentDay(raw: unknown, date: string): PermanentDayFile | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const f = raw as Partial<PermanentDayFile>;
+  const d = f.day as DailyRow | undefined;
+  if (f.version !== 1 || f.date !== date || !isNum(f.observedAt) || !d || typeof d !== 'object') return null;
+  if (d.date !== date || d.partial !== false || !isNum(d.fromSec) || !isNum(d.toSec)
+    || d.toSec - d.fromSec !== DAY_SEC) return null;
+  const comp = (c: unknown) => !!c && typeof c === 'object' && isNum((c as { usd?: unknown }).usd)
+    && Array.isArray((c as { byVenue?: unknown }).byVenue);
+  if (!comp(d.funding) || !comp(d.tradingFee) || !comp(d.interest) || !isNum(d.boros?.usdAtTime)
+    || !Array.isArray(d.boros?.pools) || !isNum(d.netUsd) || !Array.isArray(d.byStrategy)
+    || !isNum(d.economic?.tradeBasisUsd) || !isNum(d.economic?.fxSpreadUsd)
+    || !isNum(d.economic?.internalBridgeFeesUsd) || !isNum(d.economic?.netUsd)) return null;
+  return f as PermanentDayFile;
+}
+
+function readPermanentDay(dataDir: string, date: string): PermanentDayFile | null {
+  return readOwnerJson(path.join(dataDir, PERMANENT_DIR, `${date}.json`),
+    (raw) => parsePermanentDay(raw, date));
+}
+
+function writePermanentDay(dataDir: string, file: PermanentDayFile): void {
+  try {
+    writeOwnerOnlyJson(path.join(dataDir, PERMANENT_DIR, `${file.date}.json`), file);
+  } catch {
+    // Best-effort: persistence is an optimization; a disk failure must not
+    // fail an otherwise-answerable read (the day simply recollects later).
+  }
+}
+
+/**
+ * Persist the eligible days of one collection. A day is eligible only when
+ * its whole calendar day is in the bucket, the 1h grace has elapsed, and
+ * the collection behind it was clean: no gaps/partial/truncation, no
+ * daily-vs-interval drift (assembled sums could not present it), and a
+ * non-null economic layer (day rows cannot represent an unbalanced null).
+ * Gaps are interval-level, so one gap poisons every day of that collection
+ * — conservative, and gap days keep recollecting with verbatim gaps.
+ */
+function persistEligibleDays(
+  dataDir: string | undefined,
+  dump: PeriodDump,
+  built: DailyAttribution,
+  nowSec: number,
+): void {
+  if (!dataDir) return;
+  const { report, days, driftNotes } = built;
+  const clean = !report.partial && driftNotes.length === 0
+    && !dump.truncation.book && !dump.truncation.trades
+    && report.execution.totalTradeBasisUsd !== null && report.bridge.economicNetUsd !== null;
+  if (!clean) return;
+  for (const day of days) {
+    if (day.partial || nowSec < day.toSec + PERMANENT_GRACE_SEC) continue;
+    writePermanentDay(dataDir, { version: 1, date: day.date, observedAt: dump.observedAt, day });
+  }
+}
+
+function attributionResponse(range: AttributionRange, dump: PeriodDump, built?: DailyAttribution) {
+  const { report, days, driftNotes } = built ?? buildDailyAttribution(dump);
   const gaps = [...report.gaps, ...driftNotes];
   return {
     timezone: 'Asia/Taipei' as const,
@@ -167,11 +248,100 @@ export function attributionRoutes(deps: AppDeps) {
       const collect = deps.attribution?.collect;
       if (!collect) throw new CoreError('attribution is not configured on this server', 'not-configured');
       const ttlMs = deps.attribution?.ttlMs ?? TTL.attribution;
+      const dataDir = deps.attribution?.dataDir ?? deps.dataDir;
+      const fresh = query.fresh === '1';
+
+      // One collection over [fromSec, toSec]; eligible days are finalized to
+      // disk as a side effect (overwriting on a fresh recollection).
+      const collectRun = async (fromSec: number, toSec: number) => {
+        const dump = await collect(fromSec, toSec, nowSec);
+        const built = buildDailyAttribution(dump);
+        persistEligibleDays(dataDir, dump, built, nowSec);
+        return { dump, built };
+      };
+
+      const fetchResponse = async () => {
+        // Calendar buckets of the range: complete days may be permanent;
+        // the (possibly partial) final bucket always collects.
+        const metas: Array<{ date: string; fromSec: number; toSec: number; complete: boolean }> = [];
+        for (let s = range.fromSec; s < range.toSec; s += DAY_SEC) {
+          const toSec = Math.min(s + DAY_SEC, range.toSec);
+          metas.push({ date: taipeiDateOfSec(toSec - 1), fromSec: s, toSec, complete: toSec - s === DAY_SEC });
+        }
+        const permanent = new Map<string, PermanentDayFile>();
+        if (!fresh) {
+          for (const m of metas) {
+            if (!m.complete) continue;
+            const hit = readPermanentDay(dataDir, m.date);
+            if (hit) permanent.set(m.date, hit);
+          }
+        }
+        // Missing days collect as contiguous runs — permanent days are never
+        // recollected. No permanent hits at all (first load, or fresh=1)
+        // is exactly the ticket-02 whole-range collection, answered with
+        // the interval-direct totals.
+        const runs: Array<{ fromSec: number; toSec: number }> = [];
+        for (const m of metas) {
+          if (permanent.has(m.date)) continue;
+          const last = runs[runs.length - 1];
+          if (last && last.toSec === m.fromSec) last.toSec = m.toSec;
+          else runs.push({ fromSec: m.fromSec, toSec: m.toSec });
+        }
+        if (permanent.size === 0) {
+          const { dump, built } = await collectRun(range.fromSec, range.toSec);
+          return attributionResponse(range, dump, built);
+        }
+        const byDate = new Map<string, DailyRow>([...permanent].map(([d, f]) => [d, f.day]));
+        const gaps: string[] = [];
+        let partial = false;
+        let unbalanced = false;
+        let observedAt = 0;
+        for (const f of permanent.values()) observedAt = Math.max(observedAt, f.observedAt);
+        for (const run of runs) {
+          const { dump, built } = await collectRun(run.fromSec, run.toSec);
+          observedAt = Math.max(observedAt, dump.observedAt);
+          partial ||= built.report.partial;
+          unbalanced ||= built.report.execution.totalTradeBasisUsd === null
+            || built.report.bridge.economicNetUsd === null;
+          gaps.push(...built.report.gaps, ...built.driftNotes);
+          for (const d of built.days) byDate.set(d.date, d);
+        }
+        const days = metas.map((m) => byDate.get(m.date)!);
+        const sum = (f: (d: DailyRow) => number) => days.reduce((a, d) => a + f(d), 0);
+        return {
+          timezone: 'Asia/Taipei' as const,
+          from: range.from,
+          to: range.to,
+          fromSec: range.fromSec,
+          toSec: range.toSec,
+          observedAt,
+          complete: !partial && gaps.length === 0,
+          partial,
+          gaps,
+          totals: {
+            core: {
+              fundingUsd: sum((d) => d.funding.usd),
+              borosUsd: sum((d) => d.boros.usdAtTime),
+              tradingFeeUsd: sum((d) => d.tradingFee.usd),
+              interestUsd: sum((d) => d.interest.usd),
+              netUsd: sum((d) => d.netUsd),
+            },
+            economic: {
+              tradeBasisUsd: unbalanced ? null : sum((d) => d.economic.tradeBasisUsd),
+              fxSpreadUsd: sum((d) => d.economic.fxSpreadUsd),
+              internalBridgeFeesUsd: sum((d) => d.economic.internalBridgeFeesUsd),
+              netUsd: unbalanced ? null : sum((d) => d.economic.netUsd),
+            },
+          },
+          days,
+        };
+      };
+
       const { value, stale, observedAt } = await deps.cache.get(
         `attribution:daily:${range.from}:${range.to}`,
         ttlMs,
-        async () => attributionResponse(range, await collect(range.fromSec, range.toSec, nowSec)),
-        { fresh: query.fresh === '1' },
+        fetchResponse,
+        { fresh },
       );
       return reply.ok(value, { observedAt, stale, coverageComplete: value.complete });
     });
