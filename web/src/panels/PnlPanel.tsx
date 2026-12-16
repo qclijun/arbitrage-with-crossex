@@ -1,177 +1,51 @@
-import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { RefreshCw } from 'lucide-react';
-import {
-  formatUsd,
-  presetRange,
-  taipeiYmd,
-  useDailyAttribution,
-  validateRange,
-  type RangeValidation,
-} from '../api/attribution';
+import { formatUsd, taipeiYmd, useDailyAttribution } from '../api/attribution';
 import { useTabActive } from '../components/TabBar';
 import { PnlChart, isZeroDay } from './PnlChart';
 import { PnlDayDrilldown } from './PnlDayDrilldown';
-
-interface RangeState {
-  from: string;
-  to: string;
-  preset: 7 | 30 | null;
-}
-
-function writeUrlRange(from: string, to: string, includeToday: boolean): void {
-  const url = new URL(window.location.href);
-  url.searchParams.set('from', from);
-  url.searchParams.set('to', to);
-  if (includeToday) url.searchParams.set('includeToday', '1');
-  else url.searchParams.delete('includeToday');
-  window.history.replaceState(null, '', url);
-}
-
-function presetOf(from: string, to: string, nowMs: number): 7 | 30 | null {
-  for (const days of [7, 30] as const) {
-    const p = presetRange(days, nowMs);
-    if (p.from === from && p.to === to) return days;
-  }
-  return null;
-}
-
-/**
- * Initial range from the URL (`?from&to`, Taipei dates). Absent params mean
- * the 7-day preset; present-but-invalid params fall back to it too, with a
- * visible notice and a URL rewrite — the page never blanks.
- */
-function initialRange(): { range: RangeState; invalidUrl: boolean; includeToday: boolean } {
-  const now = Date.now();
-  const params = new URLSearchParams(window.location.search);
-  const from = params.get('from');
-  const to = params.get('to');
-  const includeToday = params.get('includeToday') === '1';
-  const fallback = presetRange(7, now);
-  if (from === null && to === null) return { range: { ...fallback, preset: 7 }, invalidUrl: false, includeToday };
-  if (from !== null && to !== null && validateRange(from, to, now).ok) {
-    return { range: { from, to, preset: presetOf(from, to, now) }, invalidUrl: false, includeToday };
-  }
-  return { range: { ...fallback, preset: 7 }, invalidUrl: true, includeToday };
-}
-
-const CUSTOM_ERROR_KEY: Record<
-  Exclude<RangeValidation, { ok: true }>['reason'],
-  'pnl.rangeInvalid' | 'pnl.rangeInverted' | 'pnl.rangeTooLong' | 'pnl.rangeFuture'
-> = {
-  invalid: 'pnl.rangeInvalid',
-  inverted: 'pnl.rangeInverted',
-  tooLong: 'pnl.rangeTooLong',
-  future: 'pnl.rangeFuture',
-};
-
-function useElapsedWhileFetching(fetching: boolean): number {
-  const [elapsed, setElapsed] = useState(0);
-  useEffect(() => {
-    if (!fetching) return;
-    const start = Date.now();
-    setElapsed(0);
-    const id = setInterval(() => setElapsed(Math.floor((Date.now() - start) / 1000)), 250);
-    return () => clearInterval(id);
-  }, [fetching]);
-  return elapsed;
-}
+import { useElapsedWhileFetching, usePnlRange } from './pnlRange';
+import { computeDisplayTotals } from './pnlTotals';
 
 /** Read-only PnL tab (ticket 03 core view; ticket 05 adds the include-today
- * partial bar and the inline day drill-down). Day-selection state is kept
- * here so chart, table and drill-down always refer to the same day. */
+ * partial bar and the inline day drill-down). Range/URL state lives in
+ * `usePnlRange` and display totals in `computeDisplayTotals`; the selected
+ * day is shared here so chart, table and drill-down always refer to it. */
 export function PnlPanel() {
   const { t } = useTranslation();
   const shown = useTabActive();
-  const [initial] = useState(initialRange);
-  const [range, setRange] = useState<RangeState>(initial.range);
-  const [includeToday, setIncludeToday] = useState(initial.includeToday);
-  const [showInvalidNotice, setShowInvalidNotice] = useState(initial.invalidUrl);
-  const [customFrom, setCustomFrom] = useState(initial.range.from);
-  const [customTo, setCustomTo] = useState(initial.range.to);
-  const [customError, setCustomError] = useState<string | null>(null);
-  const [freshNonce, setFreshNonce] = useState(0);
-  const [selectedDate, setSelectedDate] = useState<string | null>(null);
-  // Presets end yesterday and stay complete-only; the toggle extends the
-  // fetch to Taipei today for one partial bar. A custom range ending today
-  // auto-includes that same partial bar (the fetch is already to today).
-  const todayTaipei = taipeiYmd(Date.now());
-  const customEndsToday = range.to === todayTaipei;
-  // Extending a 31-day range by today would fetch 32 days and fail server
-  // validation, so the toggle is unavailable there (the range itself is
-  // already at the cap); presets (30 + today = 31) always fit.
-  const canExtendToToday = validateRange(range.from, todayTaipei, Date.now()).ok;
-  const showPartial = customEndsToday || (includeToday && canExtendToToday);
-  const fetchTo = showPartial ? todayTaipei : range.to;
+  const {
+    range,
+    setIncludeToday,
+    showInvalidNotice,
+    customFrom,
+    setCustomFrom,
+    customTo,
+    setCustomTo,
+    customError,
+    freshNonce,
+    bumpFreshNonce,
+    selectedDate,
+    setSelectedDate,
+    customEndsToday,
+    canExtendToToday,
+    showPartial,
+    fetchTo,
+    applyPreset,
+    applyCustom,
+  } = usePnlRange(shown);
   const query = useDailyAttribution(range.from, fetchTo, freshNonce, shown);
   const elapsed = useElapsedWhileFetching(query.isFetching);
   const busy = query.isFetching;
 
-  useEffect(() => {
-    if (!shown) return;
-    writeUrlRange(range.from, range.to, includeToday);
-  }, [shown, range.from, range.to, includeToday]);
-
-  const applyRange = (next: RangeState) => {
-    setRange(next);
-    setCustomFrom(next.from);
-    setCustomTo(next.to);
-    setCustomError(null);
-    setShowInvalidNotice(false);
-    setFreshNonce(0);
-    setSelectedDate(null);
-  };
-
-  const applyPreset = (days: 7 | 30) => applyRange({ ...presetRange(days, Date.now()), preset: days });
-
-  const applyCustom = () => {
-    const result = validateRange(customFrom, customTo, Date.now());
-    if (!result.ok) {
-      setCustomError(t(CUSTOM_ERROR_KEY[result.reason]));
-      return;
-    }
-    applyRange({ from: customFrom, to: customTo, preset: presetOf(customFrom, customTo, Date.now()) });
-  };
-
   const refresh = () => {
     if (busy) return;
-    setFreshNonce((n) => n + 1);
+    bumpFreshNonce();
   };
 
   const data = query.data;
   const incomplete = Boolean(data && data.gaps.length > 0);
-  // When a partial today is in the fetched days, the server totals cover it
-  // too — displayed totals are recomputed over complete days only, and the
-  // partial day carries its own subtotal. Without a partial day the
-  // interval-direct server totals stand (ticket 03 behaviour).
-  const displayDays = data ? (showPartial ? data.days : data.days.filter((d) => !d.partial)) : [];
-  const partialDay = displayDays.find((d) => d.partial) ?? null;
-  // Keyed on the fetched days, not the displayed ones: while a toggle-off
-  // refetch is in flight, keepPreviousData still holds the extended
-  // response whose server totals include today.
-  const fetchedPartial = Boolean(data?.days.some((d) => d.partial));
-  const completeDays = displayDays.filter((d) => !d.partial);
-  const sumDays = (f: (d: (typeof completeDays)[number]) => number) => completeDays.reduce((a, d) => a + f(d), 0);
-  const core = !data
-    ? undefined
-    : fetchedPartial
-      ? completeDays.length
-        ? {
-            fundingUsd: sumDays((d) => d.funding.usd),
-            borosUsd: sumDays((d) => d.boros.usdAtTime),
-            tradingFeeUsd: sumDays((d) => d.tradingFee.usd),
-            interestUsd: sumDays((d) => d.interest.usd),
-            netUsd: sumDays((d) => d.netUsd),
-          }
-        : null
-      : data.totals.core;
-  const economicNet = !data
-    ? undefined
-    : fetchedPartial
-      ? data.totals.economic.netUsd === null || completeDays.length === 0
-        ? null
-        : sumDays((d) => d.economic.netUsd)
-      : data.totals.economic.netUsd;
+  const { displayDays, partialDay, core, economicNet } = computeDisplayTotals(data, showPartial);
   const asOf = data
     ? new Intl.DateTimeFormat('en-GB', {
         timeZone: 'Asia/Taipei',
