@@ -436,7 +436,7 @@ const appDeps = {
   dataDir,
   // Daily PnL attribution collects through the shared period collector,
   // reading the slice timeline from the engine store — never loopback HTTP.
-  attribution: { collect: createAttributionCollector({ getClients, dataDir, engine }) },
+  attribution: { collect: createAttributionCollector({ getClients, dataDir, engine }), dataDir },
   // Created on first boot beside the .env.
   authToken: readOrCreateApiToken(path.dirname(envPath)),
   engine,
