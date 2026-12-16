@@ -1,5 +1,5 @@
-import catalog from '../../scripts/risk-monitor-rules.json';
-import metricContracts from '../../scripts/risk-monitor-metrics.json';
+import catalog from './risk-monitor-rules.json';
+import metricContracts from './risk-monitor-metrics.json';
 
 export type RiskStatus = 'OK' | 'UNKNOWN' | 'WARNING' | 'CRITICAL' | 'PAUSED';
 export type Condition = [string, 'lt' | 'gt' | 'abs_gt' | 'eq' | 'ne', number | string | boolean, 'WARNING' | 'CRITICAL'];

@@ -10,7 +10,7 @@ from screen_economics import enrich_report
 from screen_scoring import score_and_classify
 from screen_tiers import normalize
 
-VERSION = 4
+VERSION = 5
 
 
 def _select(data, fields):
@@ -166,13 +166,22 @@ def evaluate(inputs, horizon=None, top=None):
     return wire(report)
 
 
+def _migrate_liquidation_units(inputs):
+    account = inputs['header']['account']
+    for container in (account, account.get('risk')):
+        if isinstance(container, dict) and container.get('liquidationDistancePct') is not None:
+            container['liquidationDistancePct'] = round(container['liquidationDistancePct'] * 100, 4)
+
+
 def replay(path, horizon=None, top=None):
     try:
         envelope = json.loads(Path(path).read_bytes())
-        if (type(envelope['version']) is not int or envelope['version'] not in (3, VERSION)
+        if (type(envelope['version']) is not int or envelope['version'] not in (3, 4, VERSION)
                 or envelope['sha256'] != _digest(envelope['inputs'])):
             raise ValueError('snapshot version or checksum mismatch')
         inputs = envelope['inputs']
+        if envelope['version'] < VERSION:
+            _migrate_liquidation_units(inputs)
         if envelope['version'] == 3:
             inputs['header']['gaps'].append('risk-limits:legacy: unavailable')
         elif type(inputs['positionsAvailable']) is not bool:

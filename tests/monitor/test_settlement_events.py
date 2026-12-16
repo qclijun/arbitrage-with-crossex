@@ -53,7 +53,7 @@ class SettlementEventsTest(unittest.TestCase):
     def test_first_run_needs_no_samples_price_or_open_position(self):
         with tempfile.TemporaryDirectory() as folder:
             config = {'root': ROOT, 'observations_file': str(Path(folder) / 'missing.json')}
-            rules = load(Path(__file__).resolve().parents[2] / 'scripts/risk-monitor-rules.json')
+            rules = load(Path(__file__).resolve().parents[2] / 'src/core/risk-monitor-rules.json')
             state = {}
             report = evaluate({'boros_settlements': ledger([event()])}, config, state, rules, NOW)
             check = next(c for c in report['checks'] if c['id'] == 'boros.settlement_net_24h_eth')
@@ -78,7 +78,7 @@ class SettlementEventsTest(unittest.TestCase):
     def test_buffer_uses_same_pool_available_collateral(self):
         with tempfile.TemporaryDirectory() as folder:
             config = {'root': ROOT, 'observations_file': str(Path(folder) / 'missing.json')}
-            rules = load(Path(__file__).resolve().parents[2] / 'scripts/risk-monitor-rules.json')
+            rules = load(Path(__file__).resolve().parents[2] / 'src/core/risk-monitor-rules.json')
             for amount, expected in (('-1000000000000000', 25), ('0', 999999),
                                      ('1000000000000000', 999999)):
                 with self.subTest(amount=amount):
@@ -97,7 +97,7 @@ class SettlementEventsTest(unittest.TestCase):
     def test_runway_uses_native_balance_without_price_or_positive_im(self):
         with tempfile.TemporaryDirectory() as folder:
             config = {'root': ROOT, 'observations_file': str(Path(folder) / 'missing.json')}
-            rules = load(Path(__file__).resolve().parents[2] / 'scripts/risk-monitor-rules.json')
+            rules = load(Path(__file__).resolve().parents[2] / 'src/core/risk-monitor-rules.json')
             for price, im, net in ((None, '0', None), (None, '75000000000000000', '100000000000000000'),
                                    (3000, '0', '100000000000000000'), (3000, None, None)):
                 with self.subTest(price=price, im=im, net=net):

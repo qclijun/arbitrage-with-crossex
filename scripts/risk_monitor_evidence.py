@@ -3,7 +3,7 @@ import json
 import math
 from pathlib import Path
 
-CONTRACTS = json.loads((Path(__file__).with_name('risk-monitor-metrics.json')).read_text())
+CONTRACTS = json.loads((Path(__file__).resolve().parents[1] / 'src/core/risk-monitor-metrics.json').read_text())
 
 
 def valid_value(value, contract):

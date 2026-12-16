@@ -24,6 +24,7 @@ import { BalancesPanel } from './panels/BalancesPanel';
 import { CollateralPanel } from './panels/CollateralPanel';
 import { RiskPanel } from './panels/RiskPanel';
 import { FeesPanel } from './panels/FeesPanel';
+import { PnlPanel } from './panels/PnlPanel';
 import { FundingOpportunitiesPanel } from './panels/FundingOpportunitiesPanel';
 import { FundingSubmissionsProvider } from './panels/funding/FundingSubmissions';
 import { OpenOrdersPanel } from './panels/OpenOrdersPanel';
@@ -243,6 +244,9 @@ export default function App({ settingsOpenOnMount = false }: { settingsOpenOnMou
                   <TabPanel id="fees" active={activeTab === 'fees'}>
                     <FeesPanel />
                   </TabPanel>
+                  <TabPanel id="pnl" active={activeTab === 'pnl'}>
+                    <PnlPanel />
+                  </TabPanel>
                 </>
               )}
             </section>
@@ -412,6 +416,7 @@ function HeaderBar({
               { id: 'orders', label: t('app.tabs.openOrders'), badge: ordersBadge },
               { id: 'trades', label: t('app.tabs.trades') },
               { id: 'fees', label: t('app.tabs.fees') },
+              { id: 'pnl', label: t('app.tabs.pnl') },
             ]}
           />
           </div>
