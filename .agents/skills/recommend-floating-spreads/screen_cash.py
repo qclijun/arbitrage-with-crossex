@@ -47,12 +47,6 @@ def apr(row):
     return min(map(dec, rates)) if None not in rates else None
 
 
-def minimum_im(row, size, sides=SIDES):
-    leverage = [row.get(side + 'MaxLeverage') for side in sides]
-    if all(leverage):
-        return sum(size / dec(x) for x in leverage)
-
-
 def bucket_key(row, side, buckets):
     quote = row[side + 'Quote']
     key = (row[side + 'Venue'], quote)

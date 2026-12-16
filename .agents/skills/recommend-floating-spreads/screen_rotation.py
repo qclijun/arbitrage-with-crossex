@@ -117,14 +117,12 @@ def _compare_path(source, old, new, account, cap, positions, rules, horizon_days
     if not credit:
         return {**result, 'missing': 'borrow'}
 
-    pre_margin = assess_margin(account, positions, old, new, sides, size, qty, target_size, target_qty, reserve)
+    pre_margin = assess_margin(account, positions, old, new, sides, qty, target_size, target_qty, reserve, rules, credit)
     spot_loop_ok = _spot_loop_feasible(pre_margin, account, reserve)
     debt_repay = plan_debt_repayment(account, positions, old, sides, qty, trades, horizon_days, spot_loop_ok)
     result.update(assess_margin(
-        account, positions, old, new, sides, size, qty, target_size, target_qty, reserve,
-        borrow_im_freed=debt_repay['borrowImFreedUsd'],
-        borrow_mm_freed=debt_repay['borrowMmFreedUsd'],
-        transfer_fee=debt_repay['transferFeeUsd'],
+        account, positions, old, new, sides, qty, target_size, target_qty, reserve,
+        rules, credit, debt_repay,
     ))
     realize_only = standalone_realize_only(account, positions, old, sides, qty, size, horizon_days, spot_loop_ok)
 
@@ -174,8 +172,8 @@ def compare_rotations(report, rows, positions_data, rules):
         return (
             tier[cat],
             -(primary if primary is not None else Decimal('-Infinity')),
-            -(delta if delta is not None else Decimal('-Infinity')),
             0 if cat == 'IMPROVING' else 1,
+            -(delta if delta is not None else Decimal('-Infinity')),
         )
 
     for source in report['rotationSources']:

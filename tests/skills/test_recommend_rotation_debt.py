@@ -3,6 +3,7 @@
 from copy import deepcopy
 from decimal import Decimal as D
 import unittest
+from recommend_tier_fixtures import rule
 from unittest.mock import patch
 
 from test_recommend_economics import pair, setup_report
@@ -61,7 +62,7 @@ class RotationDebtAndGuardrailsTest(unittest.TestCase):
             _pos('HS', -20, 40, 50, 20),
             _pos('DL', 20, 50, 40, 20),
         ]
-        rules = {k: {'lotSize': '1'} for k in ('LS', 'GL', 'HS', 'DL')}
+        rules = dict(LS=rule(50), GL=rule(25, '0.02'), HS=rule(50), DL=rule(40))
         return data, old, new, src, positions, rules
 
     def test_pass_higher_gain_beats_improving_and_mm_guardrail_blocks_or_reduces(self):
@@ -74,7 +75,7 @@ class RotationDebtAndGuardrailsTest(unittest.TestCase):
         data['recommended'].append(alt)
         # `new` reduces MM (30+60 -> 40+25 = -25 -> IMPROVING); `alt` increases MM & IM (PASS) with much higher gain.
         positions.extend([_pos('AS', -20, 200, 10, 100), _pos('AL', 20, 200, 10, 100)])
-        rules.update(AS={'lotSize': '1'}, AL={'lotSize': '1'})
+        rules.update(AS=rule(10, '0.05'), AL=rule(10, '0.05'))
         enrich_report(data, [old, new, alt], 30, {'positions': positions}, rules)
         top, second = src['comparisons']
         self.assertEqual(top['targetId'], 'alt')

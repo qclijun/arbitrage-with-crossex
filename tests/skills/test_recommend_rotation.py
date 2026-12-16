@@ -2,9 +2,10 @@
 
 from decimal import Decimal as D
 import unittest
+from recommend_tier_fixtures import rule
 from unittest.mock import patch
 
-from test_recommend_economics import pair, setup_report
+from test_recommend_economics import pair, setup_report, entries
 from screen_cash import wire
 from screen_economics import enrich_report
 from screen_report import _economics
@@ -23,11 +24,11 @@ class RotationTest(unittest.TestCase):
         self.data = setup_report(self.new)
         self.data['account'].update(marginBalance='1500', initialMargin='1000', availableMargin='500', bufferToWarn115Usd='350')
         self.data['account']['interestBuckets'].append(
-            {'coin': 'USDC', 'venue': 'C', 'rateAprPct': '10', 'equity': '0', 'borrow': '0'})
+            {'coin': 'USDC', 'venue': 'C', 'rateAprPct': '10', 'equity': '-10', 'borrow': '10', 'imHeldUsd': '1', 'mmHeldUsd': '0.5'})
         self.source = dict(self.old, referencePrice='100', notionalUsd='3000', reducibleUsd='1002')
         self.data['rotationSources'].append(self.source)
         self.positions = [pos('a', -30, 60, 50), pos('b', 30, 300, 10), pos('c', 20, 100, 20)]
-        self.rules = {'b': {'lotSize': '0.03'}, 'c': {'lotSize': '0.05'}}
+        self.rules = dict(a=rule(50), b=rule(10, '0.02', '0.03'), c=rule(20, lot='0.05'))
 
     def compare(self):
         enrich_report(self.data, [self.old, self.new], 30, {'positions': self.positions}, self.rules)
@@ -42,24 +43,24 @@ class RotationTest(unittest.TestCase):
         self.assertEqual(r['notionalUsd'], 990)
         self.assertEqual(r['transitionUsd'], D('0.792'))
         self.assertEqual(r['borrow']['debtDeltaUsd'], D('0.396'))
-        self.assertEqual(r['releasedImUsd'], 99)
-        self.assertEqual(r['requiredImUsd'], D('49.5'))
+        self.assertEqual(r['releasedImUsd'], D('99.7425'))
+        self.assertEqual(r['requiredImUsd'], D('50.2425'))
         self.assertEqual(r['category'], 'IMPROVING')
-        self.assertEqual(r['imAfterUsd'], D('950.5'))
-        self.assertEqual(r['peakImUsd'], D('1049.5'))
+        self.assertEqual(r['imAfterUsd'], D('950.5396'))
+        self.assertEqual(r['peakImUsd'], D('1050.2821'))
         self.assertEqual(r['paybackDays'], D('0.792') / ((990 * D('0.073') - D('0.0396')) / 365))
         self.assertAlmostEqual(r['periods']['30']['deltaUsd'], r['dailyDeltaUsd'] * 30 - D('0.792'), places=22)
 
     def test_keep_long_buys_old_short_and_sells_new(self):
         self.new.update(shortSymbol='c', shortVenue='C', longSymbol='b', longVenue='B')
-        self.rules['a'] = {'lotSize': '0.05'}
+        self.rules['a'] = rule(50, lot='0.05')
         self.positions[-1] = pos('c', -20, 100, 20)
         self.data['account'].update(marginBalance='1600', bufferToWarn115Usd='450')
         r = self.compare()
         self.assertEqual(r['retainedSide'], 'long')
         self.assertEqual(r['sourceQty'], 10)
         self.assertEqual(r['transitionUsd'], D('0.8'))
-        self.assertEqual(r['releasedImUsd'], 20)
+        self.assertEqual(r['releasedImUsd'], D('20.75'))
         self.assertEqual(r['category'], 'PASS')
 
     def test_missing_shared_data_never_falls_back(self):
@@ -82,7 +83,7 @@ class RotationTest(unittest.TestCase):
         self.assertGreater(r['spotFloorAfterUsd'], 0)
         self.assertLess(r['spotFloorPeakUsd'], 0)
         self.assertEqual(r['category'], 'BLOCKED')
-        self.positions[-1]['leverage'] = '5'
+        self.rules['c'] = rule(5, lot='0.05')
         r = self.compare()
         self.assertLess(r['spotFloorAfterUsd'], 0)
         self.assertEqual(r['category'], 'BLOCKED')
@@ -91,11 +92,24 @@ class RotationTest(unittest.TestCase):
     def test_warn_reduction_and_unverified_data(self):
         self.data['account']['marginBalance'] = '1050'
         self.assertEqual(self.compare()['category'], 'RISK_REDUCTION_ONLY')
-        self.positions[-1].pop('leverage')
+        self.rules['c'].pop('riskTiers')
         r = self.compare()
         self.assertEqual(r['category'], 'UNKNOWN')
         self.assertTrue(r['periods'])
         self.assertIsNone(r['requiredImUsd'])
+
+    def test_unheld_target_uses_public_tier_and_does_not_change_payback(self):
+        before = self.compare()
+        self.positions.pop()
+        after = self.compare()
+        self.assertEqual(after['requiredImUsd'], D('50.2425'))
+        self.assertEqual(after['requiredMmUsd'], D('10.6425'))
+        self.assertEqual(after['peakMmUsd'], D('410.6623'))
+        self.assertEqual(after['category'], 'IMPROVING')
+        self.assertEqual(after['paybackDays'], before['paybackDays'])
+        self.assertEqual(after['periods'], before['periods'])
+        self.data['account'].pop('maintenanceMargin')
+        self.assertEqual(self.compare()['category'], 'UNKNOWN')
 
     def test_no_daily_gain(self):
         self.old['apr30d'] = 9
@@ -111,7 +125,7 @@ class RotationTest(unittest.TestCase):
         self.new['economics']['borrow'] = dict(reversed(list(scenarios.items())))
         lines = _economics(wire(self.data))
         self.assertIn('flat/-10%/+10%', lines[1])
-        self.assertIn('0.600/200.600/100.400', lines[2])
+        self.assertIn('0.600/200.600/90.400', lines[2])
         self.assertIn('keep short a', lines[-1])
 
     def test_sub_cent_reducible_amount_survives_serialization(self):
@@ -131,7 +145,7 @@ class RotationTest(unittest.TestCase):
         self.new.update(coin='ETH', id='eth', shortSymbol='d', longSymbol='e',
                         longVenue='B', longMaxLeverage=5)
         self.new['role']['makerSide'] = 'short'
-        self.rules = {k: {'lotSize': '1'} for k in 'abde'}
+        self.rules = dict(a=rule(50), b=rule(50), d=rule(50), e=rule(5))
         self.new['book']['entrySpread24hMedBp'] = 1
         self.positions[1]['initialMargin'] = '60'
         self.positions.extend([pos('d', -10, 20, 50), pos('e', 10, 200, 5)])
@@ -152,7 +166,7 @@ class RotationTest(unittest.TestCase):
         self.data['account']['interestBuckets'].append(
             dict(self.data['account']['interestBuckets'][0], venue='Z'))
         self.positions.append(pos('z', 10, 500, 2))
-        self.rules['z'] = self.rules['c']
+        self.rules['z'] = rule(2, lot='0.05')
         enrich_report(self.data, [self.old, self.new, alt], 30,
                       {'positions': self.positions}, self.rules)
         good, blocked = self.source['comparisons']
@@ -163,7 +177,7 @@ class RotationTest(unittest.TestCase):
     def test_unrounded_near_tie_for_efficiency(self):
         first, second = pair('BTC', D('10.000001')), pair('ETH', 10)
         data = setup_report(first, second)
-        enrich_report(data, [first, second], 30)
+        entries(data, [first, second], 30)
         self.assertEqual(second['economics']['efficiencyRank'], 1)
         self.assertEqual(first['economics']['efficiencyRank'], 2)
 
@@ -171,9 +185,9 @@ class RotationTest(unittest.TestCase):
         self.data['account']['availableMargin'] = '1'
         result = self.compare()
         self.assertEqual(result['category'], 'BLOCKED')
-        self.assertEqual(result['availableAfterReserveUsd'], D('-49.292'))
+        self.assertEqual(result['availableAfterReserveUsd'], D('-50.0741'))
         self.assertIsNone(self.new['economics']['efficiencyRank'])
-        self.data['account']['availableMargin'] = '50.292'
+        self.data['account']['availableMargin'] = '51.0741'
         self.assertEqual(self.compare()['category'], 'IMPROVING')
         self.data['account'].pop('availableMargin')
         self.assertEqual(self.compare()['category'], 'UNKNOWN')
@@ -187,18 +201,18 @@ class RotationTest(unittest.TestCase):
         self.assertFalse(result['executionVerified'])
         self.assertEqual(result['category'], 'UNKNOWN')
         self.data['account']['risk']['counts']['UNKNOWN'] = 0
-        self.positions[-1].pop('leverage')
+        self.rules['c'].pop('riskTiers')
         result = self.compare()
         self.assertEqual(result['coverageBefore'], D('1.5'))
-        self.assertEqual(result['releasedImUsd'], 99)
+        self.assertEqual(result['releasedImUsd'], D('99.7425'))
         self.data['top'] = 1
-        self.assertIn('released/new 99.000/UNKNOWN', _economics(wire(self.data))[-1])
+        self.assertIn('released/new 99.742/UNKNOWN', _economics(wire(self.data))[-1])
 
     def test_cap_before_flooring_to_shared_step(self):
         self.rules['c']['maxMarketSize'] = '5'
         r = self.compare()
         self.assertEqual(r['sourceQty'], D('4.95'))
-        self.assertEqual(r['releasedImUsd'], D('49.5'))
+        self.assertEqual(r['releasedImUsd'], D('49.87125'))
         self.rules['b']['minNotional'] = '496'
         self.assertEqual(self.compare()['periods'], {})
 

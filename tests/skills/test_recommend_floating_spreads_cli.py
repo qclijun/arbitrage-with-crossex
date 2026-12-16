@@ -7,6 +7,7 @@ import sqlite3
 import sys
 import tempfile
 import unittest
+from recommend_tier_fixtures import public_rows
 from pathlib import Path
 from unittest import mock
 
@@ -139,7 +140,7 @@ def _base_api(cutoff, eval_ms, rows, *, feeds_ok=True, admission_open=True, stal
                 return {'account': acct, 'buckets': None, 'ratesError': 'Rate list served stale'}
             return {'account': acct, 'buckets': [{'coin': 'USDC', 'venue': 'BINANCE', 'cash': 100.0, 'upnl': 0.0, 'equity': 100.0, 'borrow': 0.0, 'imHeldUsd': 0.0, 'mmHeldUsd': 0.0, 'interestPaidUsd': 0.0, 'interestPerDayUsd': 0.0, 'ratePerYear': 0.0352}]}
         if path == '/api/positions':
-            return {'positions': [{'userId': SECRET_USER_ID, 'symbol': 'LIGHTER_FUTURE_BTC_USDC', 'initialMargin': '100', 'maintenanceMargin': '50'}], 'exposure': [{'base': 'BTC', 'legs': [{'symbol': 'LIGHTER_FUTURE_BTC_USDC', 'exchange': 'LIGHTER', 'quote': 'USDC', 'side': 'SHORT', 'qty': 0.1, 'value': 4770.0}], 'longValue': 0.0, 'shortValue': 4770.0, 'netValue': -4770.0, 'grossValue': 4770.0, 'neutral': False, 'singleLeg': False}], 'marginTiers': {}, 'quantitySteps': {}}
+            return {'positions': [{'userId': SECRET_USER_ID, 'symbol': 'LIGHTER_FUTURE_BTC_USDC', 'positionQty': '-0.1', 'positionValue': '4770', 'initialMargin': '100', 'maintenanceMargin': '50'}], 'exposure': [{'base': 'BTC', 'legs': [{'symbol': 'LIGHTER_FUTURE_BTC_USDC', 'exchange': 'LIGHTER', 'quote': 'USDC', 'side': 'SHORT', 'qty': 0.1, 'value': 4770.0}], 'longValue': 0.0, 'shortValue': 4770.0, 'netValue': -4770.0, 'grossValue': 4770.0, 'neutral': False, 'singleLeg': False}], 'marginTiers': {}, 'quantitySteps': {}}
         if path == '/api/slices':
             return {'slices': slices or [], 'contracts': []}
         if path == '/api/orders/history':
@@ -160,7 +161,7 @@ class ScreenCliTest(unittest.TestCase):
         row = _opp_row('["BTC","LIGHTER","BTC","BINANCE","BTCUSDC"]', 'BTC', 'LIGHTER', 'BTC', 'LIGHTER_FUTURE_BTC_USDC', 'BINANCE', 'BTCUSDC', 'BINANCE_FUTURE_BTC_USDC', '0.038', '0.065', '0.093', '0.118', '0.114', cutoff)
         with tempfile.TemporaryDirectory() as tmp:
             fh, bs = _seed_dbs(tmp, cutoff, eval_ms)
-            rep = screen.collect_screen(api_fn=_base_api(cutoff, eval_ms, [row], admission_open=False, lev_max=0), risk_fn=RISK_OK, funding_db=fh, book_db=bs)
+            rep = screen.collect_screen(tier_reader=public_rows, api_fn=_base_api(cutoff, eval_ms, [row], admission_open=False, lev_max=0), risk_fn=RISK_OK, funding_db=fh, book_db=bs)
             self.assertEqual(rep['gaps'], [])
             self.assertFalse(rep['boardMeta']['admissionOpen'])
             self.assertIsNone(rep['recommended'][0]['pairMaxLeverage'])
@@ -194,7 +195,7 @@ class ScreenCliTest(unittest.TestCase):
         ]
         with tempfile.TemporaryDirectory() as tmp:
             fh, bs = _seed_dbs(tmp, cutoff, eval_ms)
-            rep = screen.collect_screen(api_fn=_base_api(cutoff, eval_ms, [btc_row], slices=slices, selected_handler=sel_handler), risk_fn=RISK_OK, funding_db=fh, book_db=bs)
+            rep = screen.collect_screen(tier_reader=public_rows, api_fn=_base_api(cutoff, eval_ms, [btc_row], slices=slices, selected_handler=sel_handler), risk_fn=RISK_OK, funding_db=fh, book_db=bs)
             rots = {(r['shortVenue'], r['longVenue']): r['aprNow'] for r in rep['rotationSources']}
             self.assertEqual(rots[('HYPERLIQUID', 'BINANCE')], -8.0)
             self.assertEqual(rots[('LIGHTER', 'BYBIT')], -3.0)
@@ -212,7 +213,7 @@ class ScreenCliTest(unittest.TestCase):
         ]
         with tempfile.TemporaryDirectory() as tmp:
             fh, bs = _seed_dbs(tmp, cutoff, eval_ms, extra_legs=[(3, 'ASTER', 'BTCUSDT')], skip_book_venues=('BINANCE',))
-            rep = screen.collect_screen(api_fn=_base_api(cutoff, eval_ms, rows, stale_rates=True), risk_fn=RISK_OK, funding_db=fh, book_db=bs)
+            rep = screen.collect_screen(tier_reader=public_rows, api_fn=_base_api(cutoff, eval_ms, rows, stale_rates=True), risk_fn=RISK_OK, funding_db=fh, book_db=bs)
             self.assertFalse(rep['account']['interestRatesAvailable'])
             self.assertIsNone(rep['account']['usdtLiabilityUsd'])
             self.assertIn('Borrow: UNKNOWN', screen.format_report(rep))

@@ -129,7 +129,7 @@ def _economics(data):
     targets = {r['id']: r for r in data['recommended']}
     lines = [
         f"\n--- {h}d efficiency scenario | flat prices, fees funded by bucket, max leverage IM ---",
-        f"Rank | short -> long | max lev S/L | min IM / buffer $ | net $ {horizons}d | IM return % | "
+        f"Rank | short -> long | max lev S/L | IM / MM / buffer $ | net $ {horizons}d | IM return % | "
         f"debt change $ {shocks} | net PB days | half carry / worse exit 5bp $",
     ]
     ordered = sorted(targets.values(), key=lambda x: x['economics']['efficiencyRank'] or float('inf'))
@@ -139,12 +139,14 @@ def _economics(data):
         e = r['economics']
         net = '/'.join(_value(e['periods'].get(str(k), {}).get('netUsd')) for k in HORIZONS)
         debt = '/'.join(_value((e['borrow'].get(k) or {}).get('debtDeltaUsd')) for k, _, _ in SHOCKS)
+        tiers = e.get('entryTiers', {})
+        lev = '/'.join(tiers.get(side, {}).get('leverage_max', '?') for side in ('short', 'long'))
         roi = _value(e['periods'].get(h, {}).get('returnOnImPct'))
         stress = e['stressNetUsd']
         before = _value(e['beforeInterestUsd'].get(h))
         lines.append(
-            f"{e['efficiencyRank'] or '-'} | {_pair(r)} | {r['shortMaxLeverage'] or '?'}/{r['longMaxLeverage'] or '?'} "
-            f"| {_value(e['minimumImUsd'])}/{_value(e['bufferAfterEntryUsd'])} | {net} | {roi} | {debt} "
+            f"{e['efficiencyRank'] or '-'} | {_pair(r)} | {lev} "
+            f"| {_value(e['minimumImUsd'])}/{_value(e['requiredMmUsd'])}/{_value(e['bufferAfterEntryUsd'])} | {net} | {roi} | {debt} "
             f"| {_value(e['netPaybackDays'])} | {_value(stress.get('halfCarry'))}/{_value(stress.get('exitWorse5bp'))} "
             f"| pre-interest ${before} | {','.join(e['missing'] + r['warnings'])}"
         )
@@ -167,6 +169,8 @@ def _economics(data):
             if not x['periods']:
                 lines.append(f"{prefix} | {x['missing']}")
                 continue
+            if x.get('missing'):
+                prefix += f" | missing {x['missing']}"
             period = x['periods'][h]
             pb = _value(x['paybackDays']) if x['paybackDays'] is not None else x['paybackStatus']
             dr = x.get('debtRepay') or {}
@@ -219,19 +223,17 @@ def format_summary(data):
     counts = Counter(c['category'] for c in comparisons)
     lines.append('Rotations (model only) ' + str(dict(counts)))
     targets = {r['id']: r for r in data['recommended']}
-    for source in data['rotationSources']:
-        if not limit:
-            break
-        for c in source['comparisons']:
-            if c['category'] in ('IMPROVING', 'PASS'):
-                dr = c.get('debtRepay') or {}
-                repay_s = f" | repay ${_value(dr.get('repaidUsd'))}" if dr.get('repaidUsd') and dec(dr['repaidUsd']) > 0 else ''
-                dvr = c['periods'][h].get('deltaVsRealizeUsd')
-                dvr_s = f" (vsRealize ${_value(dvr)})" if dvr is not None and dvr != c['periods'][h]['deltaUsd'] else ''
-                lines.append(f"{c['category']} {_pair(source)} => {_pair(targets[c['targetId']])} "
-                             f"| delta ${_value(c['periods'][h]['deltaUsd'])}{dvr_s}{repay_s} | PB {_value(c['paybackDays'])}d")
-                limit -= 1
-                break
+    qualified = [(s, c) for s in data['rotationSources'] for c in s['comparisons']
+                 if c['category'] in ('IMPROVING', 'PASS')]
+    qualified.sort(key=lambda item: (-dec(item[1]['periods'][h]['deltaVsRealizeUsd']),
+                                     item[1]['category'] != 'IMPROVING'))
+    for source, c in qualified[:limit]:
+        period = c['periods'][h]
+        repay = (c.get('debtRepay') or {}).get('repaidUsd')
+        path = 'keep ' + c['retainedSide'] if c.get('retainedSide') else 'replace both'
+        lines.append(f"{c['category']} {_pair(source)} => {_pair(targets[c['targetId']])} ({path}) "
+                     f"| delta ${_value(period['deltaUsd'])} (vsRealize ${_value(period['deltaVsRealizeUsd'])}) "
+                     f"| repay ${_value(repay)} | PB {_value(c['paybackDays'])}d")
     if data['gaps']:
         lines.append('GAPS (first 3) ' + ' / '.join(str(g)[:100] for g in data['gaps'][:3]))
     return '\n'.join(lines)

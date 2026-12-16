@@ -28,7 +28,7 @@ python3 .agents/skills/recommend-floating-spreads/screen.py --snapshot-out "$d/i
 python3 .agents/skills/recommend-floating-spreads/screen.py --snapshot-in "$d/inputs.json" --horizon 14 --json >"$d/report.json" ; echo EXIT=$?
 ```
 
-- 快照冻结候选、已汇总的历史和采样盘口中位数、持仓与借款输入、费率、Risk 和取数时间。保留原币种、单腿批量及风险设置，可改持有期和展示条数。回放重新计算分层、换仓及回本，不访问 API 或数据库。明确标注历史快照时间，不能把快照中的 admission、余额及中位价格当作当前值。
+- 快照冻结候选、已汇总的历史和采样盘口中位数、持仓与借款输入、费率、Gate 公开风险档位、Risk 和取数时间。保留原币种、单腿批量及风险设置，可改持有期和展示条数。回放重新计算分层、换仓及回本，不访问 API 或数据库。明确标注历史快照时间，不能把快照中的 admission、余额及中位价格当作当前值。
 - 快照不保存原始账户、订单和身份标识，仍含敏感财务数据。仅本机使用，禁止提交或外发。文件以 0600 新建，不覆盖。校验失败直接报告，不能退回实时查询。回放时远端报错文本和风险标签已脱敏。
 - `--summary` 至多列三组效率和三组换仓，仅供定位。正式推荐用完整结果核实每个缺口，勿将整份 JSON 贴入上下文。
 
@@ -43,6 +43,7 @@ python3 .agents/skills/recommend-floating-spreads/screen.py --snapshot-in "$d/in
 - **`feeds` 异常/`stale` 或 `history` 为 `restored`/`cutoffBehind`**：点名交易所或窗口；说明榜单不可排或数据时效，将缺失项保留为 `UNKNOWN`。
 - **`account/interest rates` 异常（`interestRatesAvailable=False`）**：点名借款利率与负债未核实，保持 `UNKNOWN`，仅在核实利率与净值后再评估扩仓高息或负债币种。
 - **`funding-history.sqlite` / `book-samples.sqlite` 缺失或局部未覆盖（含 `book-unverified`）**：对应稳定性、深度、成本或回本天数保留 `UNKNOWN`，仅以已有字段做对比。
+- **`risk-limits:<合约>`**：公开档位缺失或越界，仅相关路径的保证金为 UNKNOWN。v3 旧快照无档位，保留收益、回本，不联网补数或给账户排名。
 - **`risk_report` 失败或含 `UNKNOWN`（如 Gate 403 / 白名单阻断）**：标明组合 IM 缓冲未核实，可报告纯标的和条件收益，禁止账户推荐。
 - **退出码 `1`**：直接报告终端不可达与报错并交由用户处理，等待终端恢复后再做推荐。
 
@@ -50,10 +51,12 @@ python3 .agents/skills/recommend-floating-spreads/screen.py --snapshot-in "$d/in
 
 **3. 比较同一批量的收益。** 先查 `accountComparison`。为假时可展示证据充分的标的经济性和回本情景，账户安全性标 UNKNOWN，不作可执行推荐。为真时对照原 `recommended` 回本顺序和 `economics.efficiencyRank`，核对下列情景。
 
-- 按所选持有期的 `periods[天数].returnOnImPct` 降序。入榜须通过原推荐筛选、当前利差及稳定性有数据、净收益为正、可用保证金足够支付最低 IM 与入场费用、开仓后 IM 缓冲为正。排名为空时说明阻塞项。杠杆、采样盘口中位数、费率或借款缺失的组合不能据此扩仓。单个 symbols 或采样盘口缺口只影响相关组合。高息、同币、同所、已有仓位的风险标签仍需人工评估。
-- 对每个首选列 7/14/30 天 `netUsd`、所选期资金费/往返/新增利息、扣息回本、两腿杠杆、理论最低 IM、期内 IM 净回报和开仓后缓冲。比较 `stressNetUsd`，点明收益转负的情景。仅有 `beforeInterestUsd` 时标“未扣息”，扣息后为 UNKNOWN。
+- 按所选持有期的 `periods[天数].returnOnImPct` 降序。入榜须通过原推荐筛选、当前利差及稳定性有数据、净收益为正、可用保证金足以覆盖新增合约及借款 IM 与入场费、开仓后 IM 缓冲为正且 MM 健康度 ≥2.0x。排名为空时说明阻塞项。杠杆、采样盘口中位数、费率或借款缺失的组合不能据此扩仓。单个 symbols 或采样盘口缺口只影响相关组合。高息、同币、同所、已有仓位的风险标签仍需人工评估。
+- 对每个首选列 7/14/30 天 `netUsd`、所选期资金费/往返/新增利息、扣息回本、两腿档位最高杠杆、增量合约 IM/MM、期内 IM 净回报、开仓后缓冲及 MM 健康度。比较 `stressNetUsd`，点明收益转负的情景。仅有 `beforeInterestUsd` 时标“未扣息”，扣息后为 UNKNOWN。
 - 按 `rotationSources[].comparisons` 的 `targetId` 找到目标。合格方案（`IMPROVING` 与 `PASS`）均须通过 `1.12x` IM 护栏、`availableAfterReserveUsd >= 0` 与 `2.0x` MM 健康护栏，统一按所选持有期 `deltaVsRealizeUsd`（相对“持有旧仓并单独 `Realize uPnL`”的净增量）降序，仅在收益打平时优先 `IMPROVING`。若 `deltaUsd > 0` 但 `deltaVsRealizeUsd <= 0`，则标 `preferRealizeOnly=true` 并降入 `HOLD`。分别列明保留合约（或并行对比的 `replace both`）、换出和换入腿、匹配数量、`deltaUsd` 与 `deltaVsRealizeUsd`、已还借款与省息/调拨费（`debtRepay`）、扣息后日增收和**换仓回本天数**。独立比较各来源，不累加重叠方案。
 - 单列 `RISK_REDUCTION_ONLY`（已触及 `1.12x` IM 或 `2.0x` MM 红线但终态改善且未恶化另一护栏），披露峰值风险与收益代价。`BLOCKED`、`UNKNOWN`、`HOLD` 分别表示触线、证据不足、经济性不足（含仅做 `Realize uPnL` 更优），均排除于常规推荐。没有合格项时明确建议不换或仅做 `Realize uPnL`。只读模拟的 `executionVerified=false`，需核对实际预览、临时单腿敞口和终端是否支持保留共同腿。
+
+对比两轮换仓时，按来源、目标和保留腿匹配，区分新入榜与同一路径的变化。并列原首选，列出增量成本、日增收及回本天数。
 
 完成判据为列明净收益和回本排名分歧、换仓相对持有的增量，以及决定能否新增的账户限制。证据不足时逐项标 UNKNOWN。
 
@@ -69,5 +72,5 @@ python3 .agents/skills/recommend-floating-spreads/screen.py --snapshot-in "$d/in
 
 ## 口径与计算边界
 
-- **单一真值在脚本代码**（`screen*.py`）。解释情景边界、减债调拨、并行换仓与 `current-reversed` / Deribit 阻尼区 / 高正基差 / 慢所 Maker / `rateEstimate` 等口径时，先读 [情景计算边界与口径陷阱](references/methodology.md)。
+- **单一真值在脚本代码**（`screen*.py`）。解释保证金档位、回本时间、情景边界、减债调拨、并行换仓与 `current-reversed` / Deribit 阻尼区 / 高正基差 / 慢所 Maker / `rateEstimate` 等口径时，先读 [情景计算边界与口径陷阱](references/methodology.md)。
 - **`current-reversed` 仅是时点警告**：瞬时 `now<=0` 降入 Watch/Rotate，不作硬淘汰；Avoid/Traps 只引实际命中的 `disqualifiers`。

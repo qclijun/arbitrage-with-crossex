@@ -1,5 +1,6 @@
 """End-to-end scenarios for the rotation comparison boundary."""
 import unittest
+from recommend_tier_fixtures import rule
 from decimal import Decimal as D
 
 from test_recommend_rotation import pos
@@ -17,7 +18,7 @@ class LimitsTest(unittest.TestCase):
         self.source = dict(self.old, referencePrice='100', notionalUsd='3000', reducibleUsd='1002')
         self.report['rotationSources'] = [self.source]
         self.positions = [pos(k, (-30 if k in 'ac' else 30), 100, 30) for k in 'abcd']
-        self.rules = {k: {'lotSize': '1', 'minSize': '11'} for k in 'abcd'}
+        self.rules = {k: rule(30, minSize='11') for k in 'abcd'}
 
     def compare(self):
         enrich_report(self.report, [self.old, self.new], 30, {'positions': self.positions}, self.rules)

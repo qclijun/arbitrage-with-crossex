@@ -23,6 +23,7 @@ from market_sources import PRIMARY_QUOTE  # noqa: E402
 from screen_report import format_report, format_summary  # noqa: E402
 from screen_cash import HORIZONS, dec  # noqa: E402
 from screen_snapshot import evaluate, model_inputs, replay, save_snapshot  # noqa: E402
+from screen_tiers import fetch_tiers  # noqa: E402
 from screen_economics import venue_stress  # noqa: E402
 from screen_sources import (  # noqa: E402
     analyze_book_liquidity,
@@ -205,12 +206,14 @@ def _build_candidate_union(b30_rows, b7_rows, b90_rows, coins_filter):
 def collect_screen(
     coins=None, notional=2000.0, top=10, with_risk=True,
     api_fn=None, risk_fn=None,
-    funding_db=FUNDING_DB, book_db=BOOK_DB, horizon=30, snapshot_out=None,
+    funding_db=FUNDING_DB, book_db=BOOK_DB, horizon=30, snapshot_out=None, tier_reader=None,
 ):
     """Collect read-only market, account, book, and risk data and classify spreads."""
     notional = dec(notional)
     if not notional.is_finite() or notional <= 0 or horizon not in HORIZONS:
         raise ValueError('Expected positive finite notional and horizon of 7, 14 or 30 days')
+    if api_fn is not None and tier_reader is None:
+        tier_reader = lambda names: []  # injected terminal must never imply live public IO
     api_fn = api_fn or api
     risk_fn = risk_fn or _default_risk_reader
     coins_filter = {c.upper() for c in (coins or []) if c}
@@ -296,6 +299,14 @@ def collect_screen(
                 if ru:
                     symbol_rules[sym] = ru
 
+    tiers = fetch_tiers(symbols, tier_reader)
+    tiers_read_at = int(time.time() * 1000)
+    for symbol in symbols:
+        if symbol in tiers:
+            symbol_rules.setdefault(symbol, {})['riskTiers'] = tiers[symbol]
+        else:
+            gaps.append(f'risk-limits:{symbol}: unavailable')
+
     eval_ms = int(b30.get('evaluatedAt') or time.time() * 1000)
     cutoff_ms = (b30.get('history') or {}).get('cutoff')
 
@@ -358,6 +369,7 @@ def collect_screen(
         'asOfUtc': dt_utc.strftime('%Y-%m-%d %H:%M:%S UTC'),
         'asOfTaipei': dt_tpe.strftime('%Y-%m-%d %H:%M:%S 台北'),
         'evaluatedAtMs': eval_ms,
+        'riskLimitsReadAtMs': tiers_read_at,
         'notionalUsd': notional,
         'top': top,
         'boardMeta': {

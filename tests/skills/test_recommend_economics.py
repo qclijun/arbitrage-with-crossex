@@ -3,6 +3,7 @@
 from decimal import Decimal as D
 import sys
 import unittest
+from recommend_tier_fixtures import rule, public_rows
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / '.agents/skills/recommend-floating-spreads'))
@@ -13,6 +14,7 @@ from screen_sources import summarize_account_context
 def pair(coin='BTC', cost=10):
     return {
         'coin': coin, 'id': coin, 'bucket': 'recommended',
+        'shortSymbol': 'A_' + coin, 'longSymbol': 'B_' + coin,
         'shortVenue': 'A', 'longVenue': 'B', 'shortQuote': 'USDC', 'longQuote': 'USDC',
         'shortMaxLeverage': 50, 'longMaxLeverage': 20, 'stability': {'totalDays30': 30},
         'apr30d': D('7.3'), 'apr7d': 10, 'aprNow': 5,
@@ -27,7 +29,7 @@ def pair(coin='BTC', cost=10):
 
 def setup_report(*rows):
     return {
-        'account': {'risk': {'status': 'OK', 'counts': {'UNKNOWN': 0}}, 'availableMargin': '500', 'bufferToWarn115Usd': 300,
+        'account': {'marginBalance': '1500', 'maintenanceMargin': '400', 'risk': {'status': 'OK', 'counts': {'UNKNOWN': 0}}, 'availableMargin': '500', 'bufferToWarn115Usd': 300,
                     'interestRatesAvailable': True,
                     'interestBuckets': [{'venue': v, 'coin': 'USDC', 'equity': 100, 'borrow': 0,
                                          'rateAprPct': 10} for v in ('A', 'B')]},
@@ -35,15 +37,21 @@ def setup_report(*rows):
     }
 
 
+def entries(data, rows, horizon):
+    rules = {r[side + 'Symbol']: rule(r[side + 'MaxLeverage']) for r in rows
+             for side in ('short', 'long') if r[side + 'MaxLeverage']}
+    enrich_report(data, rows, horizon, {'positions': []}, rules)
+
+
 class EconomicsTest(unittest.TestCase):
     def test_net_returns_and_stresses(self):
         r = pair()
-        enrich_report(setup_report(r), [r], 14)
+        entries(setup_report(r), [r], 14)
         e = r['economics']
-        self.assertEqual(e['minimumImUsd'], 140)
-        self.assertEqual(e['bufferAfterEntryUsd'], 138)
+        self.assertEqual(e['minimumImUsd'], 143)
+        self.assertEqual(e['bufferAfterEntryUsd'], D('134.55'))
         self.assertEqual([p['netUsd'] for p in e['periods'].values()], [D('0.8'), D('3.6'), 10])
-        self.assertAlmostEqual(e['periods']['30']['returnOnImPct'], D(1000) / 140, places=4)
+        self.assertAlmostEqual(e['periods']['30']['returnOnImPct'], D(1000) / 143, places=4)
         self.assertEqual(e['netPaybackDays'], 5)
         self.assertEqual(e['stressNetUsd']['halfCarry'], D('0.8'))
         self.assertEqual(e['stressNetUsd']['reverse3d'], D('1.2'))
@@ -57,14 +65,14 @@ class EconomicsTest(unittest.TestCase):
         d = setup_report(r)
         b = d['account']['interestBuckets'][1]
         b.update(equity=-40, borrow=40)
-        enrich_report(d, [r], 30)
+        entries(d, [r], 30)
         e = r['economics']
         self.assertEqual(e['borrow']['flat']['annualInterestDeltaUsd'], D('0.06'))
         self.assertEqual(e['borrow']['up10']['debtDeltaUsd'], D('60.4'))
         self.assertLess(e['periods']['30']['netUsd'], 10)
         b.update(venue='CROSSEX', coin='USDT')
         r.update(shortQuote='USDT', longQuote='USDT')
-        enrich_report(d, [r], 7)
+        entries(d, [r], 7)
         for stress in r['economics']['borrow'].values():
             self.assertEqual(stress['debtDeltaUsd'], 1)
 
@@ -73,14 +81,14 @@ class EconomicsTest(unittest.TestCase):
         b.update(apr30d=14, apr7d=14)
         d = setup_report(a, b)
         for h, winner in [(7, a), (30, b)]:
-            enrich_report(d, [a, b], h)
+            entries(d, [a, b], h)
             self.assertEqual(winner['economics']['efficiencyRank'], 1)
             self.assertIs(d['recommended'][0], a)
         d['account']['bufferToWarn115Usd'] = 20
-        enrich_report(d, [a, b], 30)
+        entries(d, [a, b], 30)
         self.assertIsNone(a['economics']['efficiencyRank'])
         d['account']['risk'] = None
-        enrich_report(d, [a, b], 30)
+        entries(d, [a, b], 30)
         self.assertFalse(d['accountComparison'])
 
     def test_partial_rotation_compares_both_exits_and_skips_self(self):
@@ -88,12 +96,14 @@ class EconomicsTest(unittest.TestCase):
         old.update(apr30d=0, shortMaxLeverage=20, shortSymbol='a', longSymbol='b')
         new.update(shortSymbol='c', longSymbol='d')
         new['role']['makerSide'] = 'short'
-        rules = {k: {'lotSize': '1'} for k in 'abcd'}
+        rules = dict(a=rule(), b=rule(), c=rule(50), d=rule())
+        positions = {'positions': [{'symbol': sym, 'positionQty': qty, 'positionValue': '3500'}
+                                   for sym, qty in [('a', '-35'), ('b', '35')]]}
         new['book']['entrySpread24hMedBp'] = 1  # fees 10 minus entry 1 minus exit (-1)
         d = setup_report(old, new)
         source = dict(old, referencePrice=100, notionalUsd=3500, reducibleUsd=1000)
         d['rotationSources'].append(source)
-        enrich_report(d, [old, new], 30, rules=rules)
+        enrich_report(d, [old, new], 30, positions, rules)
         result, = source['comparisons']
         self.assertEqual(result['notionalUsd'], 1000)
         self.assertEqual(result['minimumImDeltaUsd'], -30)
@@ -103,24 +113,24 @@ class EconomicsTest(unittest.TestCase):
         })
         self.assertLess(result['periods']['7']['deltaUsd'], D('0.01'))
         old['book']['closeBothTaker7dMedBp'] = None
-        enrich_report(d, [old, new], 30, rules=rules)
+        enrich_report(d, [old, new], 30, positions, rules)
         self.assertEqual(source['comparisons'][0]['periods'], {})
         source['reducibleUsd'] = 0
-        enrich_report(d, [old, new], 30, rules=rules)
+        enrich_report(d, [old, new], 30, positions, rules)
         self.assertIn('reducible', source['comparisons'][0]['missing'])
 
     def test_missing_inputs_never_create_free_credit(self):
         r = pair()
         d = setup_report(r)
         r['longMaxLeverage'] = None
-        enrich_report(d, [r], 30)
+        entries(d, [r], 30)
         self.assertIsNone(r['economics']['periods']['30']['returnOnImPct'])
         d['account']['interestBuckets'].pop()
-        enrich_report(d, [r], 30)
+        entries(d, [r], 30)
         self.assertEqual(r['economics']['periods'], {})
         self.assertEqual(r['economics']['beforeInterestUsd']['30'], 10)
         r['role']['feesVerified'] = False
-        enrich_report(d, [r], 30)
+        entries(d, [r], 30)
         self.assertFalse(r['economics']['beforeInterestUsd'])
         ac = summarize_account_context({
             'account': {'marginBalance': '100', 'initialMargin': '10', 'availableMargin': '90',
@@ -153,11 +163,11 @@ class EconomicsTest(unittest.TestCase):
         a['book']['bookStatus'] = 'insufficient'
         d = setup_report(a, b)
         d['gaps'] = ['symbols:A_BTC: HTTP Error 504']
-        enrich_report(d, [a, b], 30)
+        entries(d, [a, b], 30)
         self.assertEqual(b['economics']['efficiencyRank'], 1)
         self.assertEqual(a['economics']['periods'], {})
         d['gaps'].append('history restored')
-        enrich_report(d, [a, b], 30)
+        entries(d, [a, b], 30)
         self.assertIsNone(b['economics']['efficiencyRank'])
 
     def test_aggregating_reducible_size_caps_each_slice_separately(self):
@@ -193,7 +203,7 @@ class EconomicsTest(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             fh, bs = _seed_dbs(tmp, cutoff, now)
-            report = screen.collect_screen(api_fn=get, risk_fn=RISK_OK, funding_db=fh,
+            report = screen.collect_screen(tier_reader=public_rows, api_fn=get, risk_fn=RISK_OK, funding_db=fh,
                                            book_db=bs, horizon=14)
         self.assertFalse(any(p.startswith('/api/books/') for p in attempts))
         self.assertEqual(report['gaps'], [])
@@ -205,24 +215,24 @@ class EconomicsTest(unittest.TestCase):
         d = setup_report(r)
         d['account']['bufferToWarn115Usd'] = None
         d['account']['availableMargin'] = '10'
-        enrich_report(d, [r], 30)
+        entries(d, [r], 30)
         e = r['economics']
-        self.assertEqual(e['availableAfterEntryUsd'], D('-131'))
+        self.assertEqual(e['availableAfterEntryUsd'], D('-134'))
         self.assertIsNone(e['bufferAfterEntryUsd'])
         self.assertIsNone(e['efficiencyRank'])
 
         d['account']['bufferToWarn115Usd'] = 300
-        d['account']['availableMargin'] = '141'
-        enrich_report(d, [r], 30)
+        d['account']['availableMargin'] = '144'
+        entries(d, [r], 30)
         self.assertEqual(r['economics']['availableAfterEntryUsd'], 0)
         self.assertEqual(r['economics']['efficiencyRank'], 1)
 
-        d['account']['availableMargin'] = '140.99'
-        enrich_report(d, [r], 30)
+        d['account']['availableMargin'] = '143.99'
+        entries(d, [r], 30)
         self.assertEqual(r['economics']['availableAfterEntryUsd'], D('-0.01'))
         self.assertIsNone(r['economics']['efficiencyRank'])
 
         d['account']['availableMargin'] = None
-        enrich_report(d, [r], 30)
+        entries(d, [r], 30)
         self.assertIsNone(r['economics']['availableAfterEntryUsd'])
         self.assertIsNone(r['economics']['efficiencyRank'])

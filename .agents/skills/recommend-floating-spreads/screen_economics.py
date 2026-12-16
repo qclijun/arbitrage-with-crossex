@@ -5,8 +5,10 @@ from decimal import Decimal
 
 from screen_market import settlement_boundary
 from screen_scoring import pair_key
-from screen_cash import HORIZONS, SHOCKS, SIDES, WARN, apr as _apr, borrow, dec, minimum_im
+from screen_cash import HORIZONS, SHOCKS, SIDES, WARN, MM_WARN, apr as _apr, borrow, dec
 from screen_rotation import compare_rotations
+from screen_margin import position_map
+from screen_tiers import contract_changes, fee_debt_margin
 
 
 def _entry_borrow(account, row, size, move):
@@ -15,22 +17,46 @@ def _entry_borrow(account, row, size, move):
     return borrow(account, trades)
 
 
-def _estimates(row, account, size, days):
-    im = minimum_im(row, size)
+def _entry_margin(row, account, size, positions, rules, flat, missing):
+    result = dict(minimumImUsd=None, requiredMmUsd=None, bufferAfterEntryUsd=None,
+                  availableAfterEntryUsd=None, mmHealthAfterEntry=None)
+    try:
+        if positions is None:
+            raise ValueError('positions')
+        tiers = {}
+        im, mm, _, _ = contract_changes(positions, rules, row, SIDES, size, peak_tiers=tiers)
+        result['entryTiers'] = {side: tiers[row[side + 'Symbol']] for side in SIDES}
+        result.update(minimumImUsd=im, requiredMmUsd=mm)
+        if flat is None:
+            return result
+        extra_i, extra_m, _, _ = fee_debt_margin(account, flat)
+    except ValueError as exc:
+        missing.append(str(exc))
+        return result
+
+    fee = size * dec(row['role']['entryFeeBp']) / 10000
+    result.update(borrowImAddedUsd=extra_i, borrowMmAddedUsd=extra_m, entryFeeUsd=fee)
+    buffer = account.get('bufferToWarn115Usd')
+    if buffer is not None:
+        result['bufferAfterEntryUsd'] = dec(buffer) - WARN * (im + extra_i) - fee
+    if account.get('availableMargin') is not None:
+        result['availableAfterEntryUsd'] = dec(account['availableMargin']) - im - extra_i - max(0, fee)
+    if None not in (account.get('marginBalance'), account.get('maintenanceMargin')):
+        total_mm = dec(account['maintenanceMargin']) + mm + extra_m
+        if total_mm > 0:
+            result['mmHealthAfterEntry'] = (dec(account['marginBalance']) - fee) / total_mm
+    if buffer is None or account.get('availableMargin') is None:
+        missing.append('account IM')
+    if result['mmHealthAfterEntry'] is None:
+        missing.append('account MM')
+    return result
+
+
+def _estimates(row, account, size, days, positions, rules):
     apr = _apr(row)
     role, costs = row['role'], row['costs']
-    buffer = account.get('bufferToWarn115Usd')
-    after = cash_left = None
-    if im and role['feesVerified']:
-        fee = size * dec(role['entryFeeBp']) / 10000
-        if buffer is not None:
-            after = dec(buffer) - WARN * im - fee
-        if account.get('availableMargin') is not None:
-            cash_left = dec(account['availableMargin']) - im - max(0, fee)
     book = row.get('book') or {}
     missing = []
-    if not im:
-        missing.append('leverage')
     if apr is None:
         missing.append('apr')
     if not role['feesVerified']:
@@ -42,14 +68,15 @@ def _estimates(row, account, size, days):
     flat = scenarios['flat']
     if flat is None:
         missing.append('borrow')
+    margin = _entry_margin(row, account, size, positions, rules, flat, missing)
+    im = margin['minimumImUsd']
     rt = costs['rtBasisAwareMakerExitBp']
     result = {
-        'aprPct': apr, 'minimumImUsd': im,
-        'bufferAfterEntryUsd': after, 'availableAfterEntryUsd': cash_left,
+        'aprPct': apr, **margin,
         'borrow': scenarios, 'missing': missing, 'periods': {}, 'stressNetUsd': {},
         'netPaybackDays': None, 'efficiencyRank': None, 'beforeInterestUsd': {},
     }
-    if set(missing) - {'leverage', 'borrow'}:
+    if {'apr', 'fees', 'entry/exit'}.intersection(missing):
         return result
     gross = size * apr / 100
     expense = size * dec(rt) / 10000
@@ -89,18 +116,20 @@ def enrich_report(report, rows, days, positions_data=None, rules=None):
     counts = risk.get('counts') or {}
     verified = risk.get('status') in ('OK', 'WARNING') and counts.get('UNKNOWN') == 0
     # A missed book or symbol disqualifies its own row, not unrelated pairs.
-    local = ('symbols:', 'selected:', 'rotation-unpriced:')
+    local = ('risk-limits:', 'symbols:', 'selected:', 'rotation-unpriced:')
     report['accountComparison'] = (verified and not counts.get('CRITICAL')
                                    and account['interestRatesAvailable']
                                    and not any(not g.startswith(local) for g in report['gaps']))
     eligible = []
+    positions = position_map(positions_data) if positions_data is not None else None
     for row in report['recommended'] + report['watchOrRotate']:
-        e = row['economics'] = _estimates(row, account, size, days)
+        e = row['economics'] = _estimates(row, account, size, days, positions, rules or {})
         period = e['periods'].get(h)
         if (report['accountComparison'] and row['bucket'] == 'recommended' and period
                 and period['returnOnImPct'] is not None and period['netUsd'] > 0
                 and e['availableAfterEntryUsd'] is not None and e['availableAfterEntryUsd'] >= 0
                 and (e['bufferAfterEntryUsd'] or 0) > 0
+                and (e['mmHealthAfterEntry'] or 0) >= MM_WARN
                 and row.get('aprNow') is not None and (row.get('stability') or {}).get('totalDays30')):
             eligible.append(row)
     eligible.sort(key=lambda r: -r['economics']['periods'][h]['returnOnImPct'])

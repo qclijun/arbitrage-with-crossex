@@ -8,8 +8,9 @@ from pathlib import Path
 from screen_cash import HORIZONS, dec, wire
 from screen_economics import enrich_report
 from screen_scoring import score_and_classify
+from screen_tiers import normalize
 
-VERSION = 3
+VERSION = 4
 
 
 def _select(data, fields):
@@ -23,7 +24,9 @@ def model_inputs(header, bases, picks, positions, rules, horizon):
     return wire({
         'header': header, 'horizon': horizon, 'candidates': list(picks), 'rows': list(bases.values()),
         'positions': [_select(p, fields) for p in (positions or {}).get('positions') or []],
-        'rules': {k: _select(r, 'lotSize minSize minNotional maxMarketSize maxLimitSize')
+        'positionsAvailable': isinstance((positions or {}).get('positions'), list),
+        'rules': {k: {**_select(r, 'lotSize minSize minNotional maxMarketSize maxLimitSize'),
+                      'riskTiers': normalize(r.get('riskTiers'))}
                   for k, r in rules.items()},
     })
 
@@ -71,7 +74,7 @@ def _gap_scope(text):
     """Gap scope with venue/symbol detail preserved (local prefixes intact)."""
     if text.startswith('risk_report'):
         return 'risk_report'
-    m = re.match(r'((?:books|symbols):[^:]+):', text)
+    m = re.match(r'((?:books|symbols|risk-limits):[^:]+):', text)
     if m:
         return m.group(1)
     m = re.match(r'((?:selected|rotation-unpriced):[^:]+:[^:]+)[: ]', text)
@@ -154,17 +157,27 @@ def evaluate(inputs, horizon=None, top=None):
         'recommended': classified['recommended'], 'watchOrRotate': classified['watch_or_rotate'],
         'avoidTraps': classified['avoid_traps'],
     }
-    enrich_report(report, rows, days, {'positions': inputs['positions']}, inputs['rules'])
+    rules = inputs['rules']
+    for rule in rules.values():
+        if rule.get('riskTiers') and rule['riskTiers'] != normalize(rule['riskTiers']):
+            raise ValueError('invalid risk tiers')
+    positions = {'positions': inputs['positions']} if inputs.get('positionsAvailable', True) else None
+    enrich_report(report, rows, days, positions, rules)
     return wire(report)
 
 
 def replay(path, horizon=None, top=None):
     try:
         envelope = json.loads(Path(path).read_bytes())
-        if (type(envelope['version']) is not int or envelope['version'] != VERSION
+        if (type(envelope['version']) is not int or envelope['version'] not in (3, VERSION)
                 or envelope['sha256'] != _digest(envelope['inputs'])):
             raise ValueError('snapshot version or checksum mismatch')
-        report = evaluate(envelope['inputs'], horizon, top)
+        inputs = envelope['inputs']
+        if envelope['version'] == 3:
+            inputs['header']['gaps'].append('risk-limits:legacy: unavailable')
+        elif type(inputs['positionsAvailable']) is not bool:
+            raise ValueError('invalid coverage')
+        report = evaluate(inputs, horizon, top)
     except (KeyError, TypeError, ValueError, ArithmeticError, AttributeError, IndexError) as exc:
         raise ValueError('invalid or incompatible screening snapshot') from exc
     return {**report, 'offlineReplay': True}

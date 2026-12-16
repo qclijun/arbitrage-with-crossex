@@ -4,6 +4,7 @@ import io
 import json
 import tempfile
 import unittest
+from recommend_tier_fixtures import public_rows
 from pathlib import Path
 from unittest.mock import patch
 
@@ -37,7 +38,7 @@ class SnapshotTest(unittest.TestCase):
             if path.startswith(('/api/books/', '/api/symbols/')):
                 data['orderId'] = SECRET_USER_ID
             return data
-        return screen.collect_screen(api_fn=api, risk_fn=RISK_OK, funding_db=self.fh,
+        return screen.collect_screen(tier_reader=public_rows, api_fn=api, risk_fn=RISK_OK, funding_db=self.fh,
                                      book_db=self.bs, horizon=14, snapshot_out=self.path)
 
     def replay(self, *options):
@@ -67,6 +68,34 @@ class SnapshotTest(unittest.TestCase):
         self.assertEqual(seven['horizonDays'], 7)
         self.assertNotEqual(seven['recommended'][0]['economics']['stressNetUsd'],
                             replay['recommended'][0]['economics']['stressNetUsd'])
+
+    def test_frozen_public_tiers_and_legacy_unknown_do_not_read_network(self):
+        import screen_snapshot
+
+        live = self.capture()
+        envelope = json.loads(self.path.read_text())
+        self.assertEqual(envelope['version'], 4)
+        inputs = envelope['inputs']
+        self.assertTrue(inputs['positionsAvailable'])
+        self.assertTrue(inputs['header']['riskLimitsReadAtMs'])
+        self.assertTrue(all(r['riskTiers'] for r in inputs['rules'].values()))
+        with patch('screen_tiers._read', side_effect=AssertionError):
+            now = self.replay()['recommended'][0]['economics']
+            self.assertEqual(now, live['recommended'][0]['economics'])
+            self.assertEqual(now['entryTiers']['short']['leverage_max'], '20')
+            envelope['version'] = 3
+            inputs.pop('positionsAvailable')
+            inputs['header'].pop('riskLimitsReadAtMs')
+            for rule in inputs['rules'].values():
+                rule.pop('riskTiers')
+            envelope['sha256'] = screen_snapshot._digest(inputs)
+            self.path.write_text(json.dumps(envelope))
+            old = screen_snapshot.replay(self.path)
+            self.assertIn('risk-limits:legacy: unavailable', old['gaps'])
+            e = old['recommended'][0]['economics']
+            self.assertEqual(e['netPaybackDays'], now['netPaybackDays'])
+            self.assertIsNone(e['minimumImUsd'])
+            self.assertIsNone(e['efficiencyRank'])
 
     def test_private_file_no_overwrite_and_bad_replay_never_falls_back(self):
         self.capture()
