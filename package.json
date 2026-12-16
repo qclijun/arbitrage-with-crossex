@@ -27,9 +27,9 @@
     "roll:candidates": "tsx scripts/roll_candidates.ts",
     "ledger:restore": "tsx scripts/ledger-restore.ts",
     "prepare": "git config core.hooksPath .githooks || true",
-    "verify:fast": "tsc --noEmit && node scripts/check-file-size.mjs --all",
+    "verify:fast": "tsc --noEmit && node scripts/check-file-size.mjs --all && node scripts/check-import-boundary.mjs --all",
     "verify:skills": "python3 -m unittest discover -s tests/skills",
-    "verify": "tsc --noEmit && node scripts/check-file-size.mjs --all && yarn test && yarn --cwd web typecheck && yarn --cwd web test"
+    "verify": "tsc --noEmit && node scripts/check-file-size.mjs --all && node scripts/check-import-boundary.mjs --all && yarn test && yarn --cwd web typecheck && yarn --cwd web test"
   },
   "dependencies": {
     "@fastify/static": "^9.1.3",
