@@ -22,9 +22,6 @@ const VALUES: Record<string, DayFixture> = {
   '2026-12-16': { date: '2026-12-16', funding: 7, boros: 1, fee: -2, interest: 0 },
 };
 
-/** Drill-down splits per date (server DailyRow contract): venue maps sum to
- * the day totals, pool usdAtTime sums to Boros, economic items sum to the
- * day's economic adjustment. Dates not listed are quiet. */
 const SPLITS: Record<string, {
   fundingByVenue: Array<{ venue: string; usd: number }>;
   feeByVenue: Array<{ venue: string; usd: number }>;
@@ -236,12 +233,27 @@ describe('PnL panel', () => {
     expect(quietRow?.textContent).toContain('—');
   });
 
+  it('drill-down on a gap-incomplete quiet day says missing data, not true-zero wording', async () => {
+    gaps = ['CrossEx book fetch hit the page cap — totals may be incomplete'];
+    window.history.replaceState(null, '', '/?from=2026-12-13&to=2026-12-15');
+    renderWithClient(<PnlPanel />);
+    await screen.findByText('CrossEx book fetch hit the page cap — totals may be incomplete');
+    fireEvent.click(screen.getByText('2026-12-13').closest('tr')!);
+    const drill = screen.getByTestId('pnl-drilldown');
+    expect(drill.textContent).toMatch(/missing data/i);
+    expect(drill.textContent).not.toContain('No venue funding or fees this day');
+    expect(drill.textContent).not.toContain('No Boros settlement this day');
+  });
+
   it('renders a genuinely quiet day as true zero when coverage is complete', async () => {
     window.history.replaceState(null, '', '/?from=2026-12-13&to=2026-12-15');
     renderWithClient(<PnlPanel />);
     await screen.findByText('2026-12-15');
     const quietRow = screen.getByText('2026-12-13').closest('tr');
     expect(quietRow?.textContent).toContain('0.00');
+    // Complete-day drill-down keeps the true-zero wording (finding 3).
+    fireEvent.click(quietRow!);
+    expect(screen.getByTestId('pnl-drilldown').textContent).toContain('No venue funding or fees this day');
   });
 
   it('shows the cold-load elapsed copy and guards duplicate submits while loading', async () => {

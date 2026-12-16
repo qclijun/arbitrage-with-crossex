@@ -47,6 +47,7 @@
   "borosByPool": "Boros 分池结算",
   "noBorosPools": "当日无 Boros 结算。",
   "noVenueActivity": "当日无分场所资金费或手续费。",
+  "missingDataNote": "数据缺失：覆盖不完整，该日不是真零。",
   "poolEvents": "{{count}} 笔",
   "excludedTransfers": "剔除转账笔数",
   "tradeBasis": "开平仓基差",

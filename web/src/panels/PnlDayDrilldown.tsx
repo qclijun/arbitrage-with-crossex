@@ -20,8 +20,12 @@ export function PnlDayDrilldown({
   partialAsOf: string | null;
 }) {
   const { t } = useTranslation();
-  const quiet = incomplete && isZeroDay(day);
-  const val = (n: number) => (quiet ? '—' : formatUsd(n));
+  const isGapIncompleteZeroDay = incomplete && isZeroDay(day);
+  const formatDayValue = (n: number) => (isGapIncompleteZeroDay ? '—' : formatUsd(n));
+  // On a gap-incomplete zero day the empty sections are missing data, not
+  // true-zero activity wording — consistent with the panel's gap banner.
+  const emptyVenuesText = isGapIncompleteZeroDay ? t('pnl.missingDataNote') : t('pnl.noVenueActivity');
+  const emptyPoolsText = isGapIncompleteZeroDay ? t('pnl.missingDataNote') : t('pnl.noBorosPools');
 
   const venues: string[] = [];
   for (const v of [...(day.funding.byVenue ?? []), ...(day.tradingFee.byVenue ?? [])]) {
@@ -50,7 +54,7 @@ export function PnlDayDrilldown({
       <div className="mt-3 grid gap-4 sm:grid-cols-2">
         <section aria-label={`${t('pnl.funding')} / ${t('pnl.tradingFee')}`}>
           {venues.length === 0 ? (
-            <p className="text-[12px] text-ink-400">{t('pnl.noVenueActivity')}</p>
+            <p className="text-[12px] text-ink-400">{emptyVenuesText}</p>
           ) : (
             <table className="w-full text-[13px]" data-testid="pnl-drilldown-venues">
               <thead>
@@ -64,8 +68,8 @@ export function PnlDayDrilldown({
                 {venues.map((venue) => (
                   <tr key={venue} className="border-b border-ink-800 text-ink-100">
                     <td className="px-2 py-1">{venue}</td>
-                    <td className="num px-2 py-1 text-right">{val(fundingOf(venue))}</td>
-                    <td className="num px-2 py-1 text-right">{val(feeOf(venue))}</td>
+                    <td className="num px-2 py-1 text-right">{formatDayValue(fundingOf(venue))}</td>
+                    <td className="num px-2 py-1 text-right">{formatDayValue(feeOf(venue))}</td>
                   </tr>
                 ))}
               </tbody>
@@ -75,14 +79,14 @@ export function PnlDayDrilldown({
 
         <section aria-label={`${t('pnl.fixed')} / ${t('pnl.floating')}`} className="text-[13px] text-ink-200">
           <div className="num">
-            {t('pnl.fixedNet')}: <span className="font-semibold text-ink-50">{totals ? val(totals.fixed.netUsd) : '—'}</span>
+            {t('pnl.fixedNet')}: <span className="font-semibold text-ink-50">{totals ? formatDayValue(totals.fixed.netUsd) : '—'}</span>
           </div>
           <div className="num mt-1">
-            {t('pnl.floatingNet')}: <span className="font-semibold text-ink-50">{totals ? val(totals.floating.netUsd) : '—'}</span>
+            {t('pnl.floatingNet')}: <span className="font-semibold text-ink-50">{totals ? formatDayValue(totals.floating.netUsd) : '—'}</span>
           </div>
           {day.strategyUnplaced && (
             <div className="num mt-1 text-ink-400">
-              {t('pnl.unplacedNet')}: {val(day.strategyUnplaced.netUsd)}
+              {t('pnl.unplacedNet')}: {formatDayValue(day.strategyUnplaced.netUsd)}
             </div>
           )}
           <div className="num mt-2 text-ink-400">
@@ -93,7 +97,7 @@ export function PnlDayDrilldown({
         <section aria-label={t('pnl.borosByPool')} className="text-[13px] text-ink-200">
           <div className="font-medium text-ink-400">{t('pnl.borosByPool')}</div>
           {pools.length === 0 ? (
-            <p className="mt-1 text-ink-400">{t('pnl.noBorosPools')}</p>
+            <p className="mt-1 text-ink-400">{emptyPoolsText}</p>
           ) : (
             <ul className="mt-1">
               {pools.map((p) => (
@@ -101,7 +105,7 @@ export function PnlDayDrilldown({
                   <span>
                     {p.pool} <span className="text-ink-500">({t('pnl.poolEvents', { count: p.events })})</span>
                   </span>
-                  <span>{val(p.usdAtTime)}</span>
+                  <span>{formatDayValue(p.usdAtTime)}</span>
                 </li>
               ))}
             </ul>
@@ -113,23 +117,23 @@ export function PnlDayDrilldown({
           <dl className="num mt-1 space-y-0.5">
             <div className="flex justify-between gap-3">
               <dt>{t('pnl.net')}</dt>
-              <dd>{val(day.netUsd)}</dd>
+              <dd>{formatDayValue(day.netUsd)}</dd>
             </div>
             <div className="flex justify-between gap-3">
               <dt>{t('pnl.tradeBasis')}</dt>
-              <dd>{val(day.economic.tradeBasisUsd)}</dd>
+              <dd>{formatDayValue(day.economic.tradeBasisUsd)}</dd>
             </div>
             <div className="flex justify-between gap-3">
               <dt>{t('pnl.fxSpread')}</dt>
-              <dd>{val(day.economic.fxSpreadUsd)}</dd>
+              <dd>{formatDayValue(day.economic.fxSpreadUsd)}</dd>
             </div>
             <div className="flex justify-between gap-3">
               <dt>{t('pnl.internalBridgeFees')}</dt>
-              <dd>{val(day.economic.internalBridgeFeesUsd)}</dd>
+              <dd>{formatDayValue(day.economic.internalBridgeFeesUsd)}</dd>
             </div>
             <div className="flex justify-between gap-3 border-t border-ink-700 pt-1 font-semibold text-ink-50">
               <dt>{t('pnl.dayEconomicNet')}</dt>
-              <dd>{val(day.economic.netUsd)}</dd>
+              <dd>{formatDayValue(day.economic.netUsd)}</dd>
             </div>
           </dl>
         </section>

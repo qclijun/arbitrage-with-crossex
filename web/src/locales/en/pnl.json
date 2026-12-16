@@ -47,6 +47,7 @@
   "borosByPool": "Boros settlement by pool",
   "noBorosPools": "No Boros settlement this day.",
   "noVenueActivity": "No venue funding or fees this day.",
+  "missingDataNote": "Missing data — coverage is incomplete, so this day is not a true zero.",
   "poolEvents": "{{count}} events",
   "excludedTransfers": "Excluded transfers",
   "tradeBasis": "Open/close basis",
