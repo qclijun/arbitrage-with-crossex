@@ -1,17 +1,26 @@
-import type { EntryQuoteFailure, Tuning, VenuePort } from './types';
+import { add, cmp, exact } from '../core/funding/exact';
+import { entrySpreadBp } from './entry-spread';
+import type { EntryQuoteFailure, Side, Tuning, VenuePort } from './types';
+
+// Spend extra public-book reads only inside the usual 2 bp entry cushion.
+// This affects polling only. The signed floor for placement/cancel never moves.
+const NEAR_FLOOR_BP = { n: 2n, d: 1n };
+const NEAR_FLOOR_CHECK_MS = 500;
 
 interface RestingOrder {
   venue: VenuePort;
   pairId: string;
   clientId: string;
   makerPrice: string | null;
+  makerSide: Side;
+  floorBp: string;
   qty: string;
 }
 
 interface HedgeGuardState {
   clientId: string;
   key: string;
-  healthyCheckedAt: number | null;
+  healthy: { at: number; nearFloor: boolean } | null;
   failCount: number;
   outageStartedAt: number | null;
   retryNotBefore: number;
@@ -19,7 +28,7 @@ interface HedgeGuardState {
 }
 
 export type HedgeGuardCheck =
-  | { kind: 'fetch' }
+  | { kind: 'fetch'; fresh: boolean }
   | { kind: 'throttled' }
   | { kind: 'retry-backoff'; failure: EntryQuoteFailure | null }
   | { kind: 'outage-expired'; failure: EntryQuoteFailure | null };
@@ -46,7 +55,7 @@ function getSyncedState({ venue, pairId, clientId, makerPrice, qty }: RestingOrd
   let state = byPair.get(pairId);
   if (!state || state.clientId !== clientId) {
     state = {
-      clientId, key, healthyCheckedAt: null, failCount: 0,
+      clientId, key, healthy: null, failCount: 0,
       outageStartedAt: null, retryNotBefore: 0, lastFailure: null,
     };
     byPair.set(pairId, state);
@@ -56,7 +65,7 @@ function getSyncedState({ venue, pairId, clientId, makerPrice, qty }: RestingOrd
     // Partial fill shrunk qty on the same resting order: re-check depth at once,
     // while preserving any active outage timer/streak so partial fills cannot renew it.
     state.key = key;
-    state.healthyCheckedAt = null;
+    state.healthy = null;
   }
   return state;
 }
@@ -74,19 +83,20 @@ export function checkOpeningHedgeGuard(
     if (now < state.retryNotBefore) {
       return { kind: 'retry-backoff', failure: state.lastFailure };
     }
-    return { kind: 'fetch' };
+    return { kind: 'fetch', fresh: state.healthy?.nearFloor === true };
   }
-  if (
-    state.healthyCheckedAt !== null &&
-    now >= state.healthyCheckedAt &&
-    now - state.healthyCheckedAt < tuning.RESTING_HEDGE_BOOK_CHECK_MS
-  ) {
+  const { healthy } = state;
+  const interval = healthy?.nearFloor
+    ? Math.min(NEAR_FLOOR_CHECK_MS, tuning.RESTING_HEDGE_BOOK_CHECK_MS)
+    : tuning.RESTING_HEDGE_BOOK_CHECK_MS;
+  if (healthy && now >= healthy.at && now - healthy.at < interval) {
     return { kind: 'throttled' };
   }
   // Start before IO: even a first read that never publishes must hit the deadline.
   // A usable receipt clears it; retries and changes in remaining size keep it.
   state.outageStartedAt = now;
-  return { kind: 'fetch' };
+  // A 1 s venue memo hit would stamp the very same book as freshly checked.
+  return { kind: 'fetch', fresh: healthy?.nearFloor === true };
 }
 
 export function hasOpeningHedgeOutageExpired(
@@ -109,8 +119,11 @@ export function clearOpeningHedgeOutage(venue: VenuePort, pairId: string): void 
   state.lastFailure = null;
 }
 
-export function recordHedgeQuoteConsumed(order: RestingOrder, receiptAt: number): void {
-  getSyncedState(order).healthyCheckedAt = receiptAt;
+export function recordHedgeQuoteConsumed(order: RestingOrder, receiptAt: number, hedgePrice: string): void {
+  const spread = exact(entrySpreadBp(order.makerSide, order.makerPrice, hedgePrice) ?? '');
+  const floor = exact(order.floorBp);
+  const nearFloor = !spread || !floor || cmp(spread, add(floor, NEAR_FLOOR_BP)) <= 0;
+  getSyncedState(order).healthy = { at: receiptAt, nearFloor };
 }
 
 export function recordOpeningHedgeFailure(
@@ -119,7 +132,7 @@ export function recordOpeningHedgeFailure(
   tuning: Pick<Tuning, 'HEDGE_BOOK_FAIL_CANCEL_COUNT' | 'HEDGE_BOOK_OUTAGE_CANCEL_MS' | 'HEDGE_BOOK_RETRY_BACKOFF_MS'>,
 ): { grace: boolean } {
   const state = getSyncedState(order);
-  state.healthyCheckedAt = null;
+  state.healthy = null;
   state.failCount += 1;
   if (state.outageStartedAt === null) state.outageStartedAt = startedAt;
   state.lastFailure = failure;
