@@ -132,7 +132,7 @@ class SharedReportTest(unittest.TestCase):
         self.assertEqual(state_file.read_text(), before)
 
     def test_unavailable_shared_report_never_runs_legacy_formulas_and_retains_critical(self):
-        rules = load(ROOT / 'scripts/risk-monitor-rules.json')
+        rules = load(ROOT / 'src/core/risk-monitor-rules.json')
         report = unavailable_report({'critical_metrics': {'hedge.perp_net_eth': ['hedge.perp_net_eth']}}, rules, NOW, 'offline')
         checks = {c['id']: c for c in report['checks']}
         self.assertEqual(checks['hedge.perp_net_eth']['status'], 'CRITICAL')

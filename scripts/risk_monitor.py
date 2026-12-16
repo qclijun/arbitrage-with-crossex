@@ -20,7 +20,7 @@ from risk_monitor_evidence import CONTRACTS, evidence_error, valid_value
 from risk_monitor_funding_gap import canonical_identity, floating_exemptions, number, record_funding_gap, interrupt_funding_gap  # noqa: F401 (re-exported)
 
 ROOT = Path(__file__).resolve().parents[1]
-RULES = ROOT / 'scripts/risk-monitor-rules.json'
+RULES = ROOT / 'src/core/risk-monitor-rules.json'
 DEFAULT_CONFIG = ROOT / 'data/risk-monitor/config.json'
 SEVERITY = {'PAUSED': -1, 'OK': 0, 'UNKNOWN': 1, 'WARNING': 2, 'CRITICAL': 3}
 

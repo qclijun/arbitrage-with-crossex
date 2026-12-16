@@ -4,10 +4,9 @@
 // shared domain code belongs in src/core/ (docs/agents/architecture.md).
 // The daily-PnL attribution work first landed the server importing
 // scripts/attribute_period_* — this guard makes that layering inversion a
-// red build instead of a review finding.
-//
-// JSON assets under scripts/ are exempt: they are shared data files (e.g.
-// the risk-monitor rule tables also read by the Python monitor), not code.
+// red build instead of a review finding. Zero exceptions: shared assets
+// (including the risk-monitor rule/metric JSON) live under src/core/ with
+// their consumers, so src/ never references scripts/ at all.
 //
 // Usage:
 //   node scripts/check-import-boundary.mjs --all      # every tracked src/ file
@@ -17,7 +16,7 @@
 // Exit codes: 0 pass, 1 violation found, 2 setup/IO error.
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 
@@ -40,11 +39,7 @@ function isViolation(root, relFile, specifier) {
   const clean = specifier.split(/[?#]/)[0];
   const resolved = path.posix.normalize(path.posix.join(path.posix.dirname(relFile), clean));
   if (!resolved.startsWith('scripts/')) return false;
-  if (resolved.endsWith('.json')) return false;
-  if (CODE_EXT.test(resolved)) return true;
-  // Extensionless: a violation unless it resolves to a JSON asset on disk.
-  const asJson = path.join(root, `${resolved}.json`);
-  return !existsSync(asJson);
+  return true;
 }
 
 function scanFile(root, relFile) {
@@ -88,16 +83,16 @@ function main() {
 
   const violations = files.flatMap((f) => scanFile(root, f));
   if (violations.length === 0) {
-    console.log(`import boundary ok: ${files.length} src/ file(s) checked, no scripts/ code imports`);
+    console.log(`import boundary ok: ${files.length} src/ file(s) checked, no scripts/ references`);
     return 0;
   }
-  console.error(`\nimport boundary violated: ${violations.length} src/ file(s) import code from scripts/:\n`);
+  console.error(`\nimport boundary violated: ${violations.length} src/ file(s) reference scripts/:\n`);
   for (const v of violations) {
     console.error(`  ${v.file}:${v.line}  '${v.specifier}'`);
   }
   console.error(
-    `\nShared code belongs in src/core/; scripts/ tools may re-export it (see\n` +
-      `docs/agents/architecture.md). JSON assets under scripts/ are exempt.`,
+    `\nShared code and assets belong in src/core/; scripts/ tools may re-export\n` +
+      `them (see docs/agents/architecture.md).`,
   );
   return 1;
 }

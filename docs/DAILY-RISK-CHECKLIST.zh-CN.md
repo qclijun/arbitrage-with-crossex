@@ -137,7 +137,7 @@ python3 scripts/risk_monitor.py --accept-baseline
 {"interval_seconds":300,"thresholds":{"gate.im_coverage":[["gate.im_coverage","lt",1.30,"WARNING"],["gate.im_coverage","lt",1.15,"CRITICAL"]]}}
 ```
 
-完整可复制配置见`scripts/risk-monitor-config.example.json`，默认规则见`scripts/risk-monitor-rules.json`。预计rolling收益仅用于压力比例：同到期、正确方向、完整历史等前提成立时估算，不是全年保证收益；下一期`netFixedApr`是按名义本金的APR。`notional_usd`是下一期扫描规模，需与实际目标规模一致。已roll入下一期时可设置`include_perp_entry_cost:false`，避免把上一期永续开仓费重复计入。
+完整可复制配置见`scripts/risk-monitor-config.example.json`，默认规则见`src/core/risk-monitor-rules.json`。预计rolling收益仅用于压力比例：同到期、正确方向、完整历史等前提成立时估算，不是全年保证收益；下一期`netFixedApr`是按名义本金的APR。`notional_usd`是下一期扫描规模，需与实际目标规模一致。已roll入下一期时可设置`include_perp_entry_cost:false`，避免把上一期永续开仓费重复计入。
 
 ## 未知指标与人工核查
 

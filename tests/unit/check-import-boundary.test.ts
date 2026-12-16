@@ -29,8 +29,9 @@ beforeAll(() => {
   write('scripts/rules.json', '{}\n');
   write('src/clean.ts', "import { x } from '../core/lib';\nexport const y = x;\n");
   write('src/core/lib.ts', 'export const x = 1;\n');
-  // JSON assets under scripts/ are shared data, exempt by design.
-  write('src/usesJson.ts', "import rules from '../../scripts/rules.json';\nexport default rules;\n");
+  // Shared JSON assets live with their consumers under src/core/.
+  write('src/core/rules.json', '{}\n');
+  write('src/usesJson.ts', "import rules from './core/rules.json';\nexport default rules;\n");
   execFileSync('git', ['add', '-A'], { cwd: root });
 });
 
@@ -39,7 +40,7 @@ afterAll(() => {
 });
 
 describe('check-import-boundary', () => {
-  it('passes when src/ imports no scripts/ code (JSON exempt)', () => {
+  it('passes when src/ imports no scripts/ code (src/core JSON fine)', () => {
     const run = runGuard();
     expect(run.status).toBe(0);
     expect(run.stdout).toContain('import boundary ok');
@@ -61,5 +62,13 @@ describe('check-import-boundary', () => {
     const run = runGuard();
     expect(run.status).toBe(1);
     expect(run.stderr).toContain('src/dyn.ts:1');
+  });
+
+  it('fails on JSON imports from scripts/ too (zero exceptions)', () => {
+    write('src/server/badJson.ts', "import rules from '../../scripts/rules.json';\nexport default rules;\n");
+    execFileSync('git', ['add', '-A'], { cwd: root });
+    const run = runGuard();
+    expect(run.status).toBe(1);
+    expect(run.stderr).toContain('src/server/badJson.ts:1');
   });
 });

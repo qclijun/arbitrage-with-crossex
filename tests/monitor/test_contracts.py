@@ -21,7 +21,7 @@ class ContractTest(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.folder = Path(self.temp.name)
         self.config = {'observations_file': str(self.folder / 'observations.json')}
-        self.rules = load(ROOT / 'scripts/risk-monitor-rules.json')
+        self.rules = load(ROOT / 'src/core/risk-monitor-rules.json')
 
     def tearDown(self):
         self.temp.cleanup()

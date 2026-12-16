@@ -43,7 +43,7 @@ class RiskMonitorTest(unittest.TestCase):
         self.config = {'root': 'synthetic', 'observations_file': str(Path(self.temp.name) / 'observations.json'),
                        'baseline': {'opened_at': NOW - 3600, 'boros': {'1': -3, '2': 3},
                                     'perps': {'HYPERLIQUID_FUTURE_ETH_USDC': -3, 'BINANCE_FUTURE_ETH_USDT': 3}}}
-        self.rules = load(Path(__file__).resolve().parents[2] / 'scripts/risk-monitor-rules.json', [])
+        self.rules = load(Path(__file__).resolve().parents[2] / 'src/core/risk-monitor-rules.json', [])
 
     def tearDown(self):
         self.temp.cleanup()
