@@ -26,7 +26,7 @@ class SnapshotTest(unittest.TestCase):
         self.fh, self.bs = _seed_dbs(directory.name, cutoff, now)
         self.api = _base_api(cutoff, now, [row])
 
-    def capture(self):
+    def capture(self, risk_fn=RISK_OK):
         def api(path):
             data = self.api(path)
             if path == '/api/account/interest':
@@ -38,7 +38,7 @@ class SnapshotTest(unittest.TestCase):
             if path.startswith(('/api/books/', '/api/symbols/')):
                 data['orderId'] = SECRET_USER_ID
             return data
-        return screen.collect_screen(tier_reader=public_rows, api_fn=api, risk_fn=RISK_OK, funding_db=self.fh,
+        return screen.collect_screen(tier_reader=public_rows, api_fn=api, risk_fn=risk_fn, funding_db=self.fh,
                                      book_db=self.bs, horizon=14, snapshot_out=self.path)
 
     def replay(self, *options):
@@ -69,12 +69,41 @@ class SnapshotTest(unittest.TestCase):
         self.assertNotEqual(seven['recommended'][0]['economics']['stressNetUsd'],
                             replay['recommended'][0]['economics']['stressNetUsd'])
 
+    def test_liquidation_distance_is_percent_in_json_and_summary(self):
+        def risk():
+            summary, gap = RISK_OK()
+            return {**summary, 'liquidationDistancePct': 246.81}, gap
+
+        live = self.capture(risk)
+        self.assertEqual(live['account']['liquidationDistancePct'], 246.81)
+        self.assertEqual(live['account']['risk']['liquidationDistancePct'], 246.81)
+        replay = self.replay()
+        self.assertEqual(replay['account']['liquidationDistancePct'], 246.81)
+        from screen_report import format_report
+
+        self.assertIn('liq=246.8%', format_report(replay))
+
+    def test_v4_ratio_snapshot_migrates_to_percent(self):
+        import screen_snapshot
+
+        self.capture()
+        envelope = json.loads(self.path.read_text())
+        account = envelope['inputs']['header']['account']
+        account['liquidationDistancePct'] = 2.4681
+        account['risk']['liquidationDistancePct'] = 2.4681
+        envelope['version'] = 4
+        envelope['sha256'] = screen_snapshot._digest(envelope['inputs'])
+        self.path.write_text(json.dumps(envelope))
+        replay = self.replay()
+        self.assertEqual(replay['account']['liquidationDistancePct'], 246.81)
+        self.assertEqual(replay['account']['risk']['liquidationDistancePct'], 246.81)
+
     def test_frozen_public_tiers_and_legacy_unknown_do_not_read_network(self):
         import screen_snapshot
 
         live = self.capture()
         envelope = json.loads(self.path.read_text())
-        self.assertEqual(envelope['version'], 4)
+        self.assertEqual(envelope['version'], 5)
         inputs = envelope['inputs']
         self.assertTrue(inputs['positionsAvailable'])
         self.assertTrue(inputs['header']['riskLimitsReadAtMs'])
@@ -170,7 +199,8 @@ def _risk_endpoint_report(**over):
         'counts': {'CRITICAL': 0, 'WARNING': 1, 'UNKNOWN': 0, 'OK': 22, 'PAUSED': 0},
         'checks': [{'id': 'gate', 'status': 'WARNING', 'label': 'Gate', 'metrics': {
             'gate.im_coverage': {'value': 1.31}, 'gate.equity_usd': {'value': 14000.0},
-            'gate.mm_health_ratio': {'value': 2.8}}}],
+            'gate.mm_health_ratio': {'value': 2.8},
+            'gate.liquidation_distance_pct': {'value': 2.4681}}}],
     }
     report.update(over)
     return report
@@ -186,6 +216,7 @@ class RiskReaderTest(unittest.TestCase):
         self.assertEqual(summary['status'], 'WARNING')
         self.assertEqual(summary['imCoverage'], 1.31)
         self.assertEqual(summary['equityUsd'], 14000.0)
+        self.assertEqual(summary['liquidationDistancePct'], 246.81)
         self.assertIsNone(gap)
 
     def test_endpoint_incomplete_ok_derives_unknown_gap(self):

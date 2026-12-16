@@ -56,7 +56,7 @@ def format_report(data):
     rk = ac.get('risk') or {}
     rk_s = f"risk={rk['status']}({rk.get('counts')})" if rk else 'risk=SKIPPED'
     liq = ac.get('liquidationDistancePct')
-    liq_s = f" liq={liq * 100:.1f}%" if liq is not None else ''
+    liq_s = f" liq={liq:.1f}%" if liq is not None else ''
     lines.append(
         f"Account: eq=${ac['marginBalance']} im=${ac['initialMargin']} avail=${ac['availableMargin']} "
         f"IMcov={ac['imCoverage']}x (buf1.15=${ac['bufferToWarn115Usd']}) MM={ac['mmHealthRatio']}x{liq_s} | {rk_s}"

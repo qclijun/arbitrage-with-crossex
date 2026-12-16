@@ -142,7 +142,7 @@ def _risk_summary_from_report(rj):
         'counts': counts,
         'imCoverage': round(im_cov, 3) if im_cov is not None else None,
         'mmHealthRatio': round(flat['gate.mm_health_ratio'], 3) if flat.get('gate.mm_health_ratio') is not None else None,
-        'liquidationDistancePct': round(flat['gate.liquidation_distance_pct'], 4) if flat.get('gate.liquidation_distance_pct') is not None else None,
+        'liquidationDistancePct': round(flat['gate.liquidation_distance_pct'] * 100, 4) if flat.get('gate.liquidation_distance_pct') is not None else None,
         'equityUsd': round(eq, 2) if eq is not None else None,
         'bufferToWarn115Usd': round(eq - 1.15 * cur_im, 2) if (eq and cur_im) else None,
         'nonOkChecks': non_ok,
