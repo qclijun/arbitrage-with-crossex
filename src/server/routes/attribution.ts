@@ -11,15 +11,21 @@
  * (concurrent same-range requests coalesce onto one collection). On top of
  * that, a completed Taipei day is persisted per-day (ticket 04) once it is
  * past a 1h grace with a clean collection behind it; ranges then assemble
- * permanent days from disk and only collect the missing contiguous runs.
- * `fresh=1` bypasses the permanent files, recollects the whole range, and
- * overwrites them. Gap/truncated days are never persisted.
+ * permanent days from disk and only collect the missing contiguous runs. A
+ * single missing complete day right after a persisted one is filled narrowly
+ * (account book for that day only, opening balances from the previous day's
+ * closing snapshot) so the ~5-day lookback is skipped; wider/`fresh` runs
+ * still use the full collector. `fresh=1` bypasses the permanent files,
+ * recollects the whole range, and overwrites them. Gap/truncated days are
+ * never persisted.
  */
-import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { CoreError } from '../../core/errors';
-import type { PeriodDump } from '../../core/attribution/attribute_period_types';
+import type {
+  PeriodDump,
+  WalletBalance,
+} from '../../core/attribution/attribute_period_types';
 import {
   collectPeriodDump,
   mapSlicesWithMovements,
@@ -36,9 +42,9 @@ import {
 } from '../../core/attribution/attribute_period_daily';
 import { LedgerStore } from '../ledgerStore';
 import type { Store } from '../../engine/db';
-import { readOwnerJson, writeOwnerOnlyJson } from '../secretFile';
 import { TTL } from '../cache';
 import type { AppDeps } from '../app';
+import { readPermanentDay, persistEligibleDays, type PermanentDayFile } from './attributionPermanent';
 
 const DAY_SEC = 86_400;
 // Duplicated as MAX_RANGE_DAYS in web/src/api/attribution.ts. The two
@@ -48,8 +54,20 @@ const DAY_SEC = 86_400;
 // 31 (server rejects 32 / accepts 31; web rejects over-long ranges).
 export const MAX_ATTRIBUTION_DAYS = 31;
 
+/** Per-run collection options: a narrow single-day fill cuts the account-book
+ * lookback to 0 and carries the previous day's closing balances as the opening. */
+export interface CollectRunOptions {
+  bookLookbackMs?: number;
+  openingBalances?: WalletBalance[];
+}
+
 /** Collects one period dump; injected in tests, built for production below. */
-export type AttributionCollector = (fromSec: number, toSec: number, nowSec: number) => Promise<PeriodDump>;
+export type AttributionCollector = (
+  fromSec: number,
+  toSec: number,
+  nowSec: number,
+  opts?: CollectRunOptions,
+) => Promise<PeriodDump>;
 
 export interface AttributionDeps {
   collect?: AttributionCollector;
@@ -130,7 +148,7 @@ function sliceTimelineFromStore(store: Pick<Store, 'slices'>) {
  * timeline from the engine store directly — never a loopback HTTP call.
  */
 export function createAttributionCollector(deps: Pick<AppDeps, 'getClients' | 'dataDir' | 'engine'>): AttributionCollector {
-  return async (fromSec, toSec, nowSec) => {
+  return async (fromSec, toSec, nowSec, opts) => {
     if (!deps.engine) throw new CoreError('attribution is unavailable: the engine is not running', 'not-configured');
     let root: string;
     try {
@@ -146,95 +164,8 @@ export function createAttributionCollector(deps: Pick<AppDeps, 'getClients' | 'd
       borosRoot: root,
       ledger,
       sliceTimeline,
-    });
+    }, { bookLookbackMs: opts?.bookLookbackMs });
   };
-}
-
-/** A day is final only this long after it completes: the grace covers local
- * Boros-ledger sync lag behind settlement. */
-const PERMANENT_GRACE_SEC = 3_600;
-const PERMANENT_DIR = 'attribution-daily';
-
-interface PermanentDayFile {
-  version: 1;
-  date: string;
-  /** When the finalized row was collected; the assembled response's as-of. */
-  observedAt: number;
-  day: DailyRow;
-}
-
-const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
-
-/** Structural check: a corrupt/foreign file is a miss (recollect), never a crash. */
-function parsePermanentDay(raw: unknown, date: string): PermanentDayFile | null {
-  if (!raw || typeof raw !== 'object') return null;
-  const f = raw as Partial<PermanentDayFile>;
-  const d = f.day as DailyRow | undefined;
-  if (f.version !== 1 || f.date !== date || !isNum(f.observedAt) || !d || typeof d !== 'object') return null;
-  if (d.date !== date || d.partial !== false || !isNum(d.fromSec) || !isNum(d.toSec)
-    || d.toSec - d.fromSec !== DAY_SEC) return null;
-  const comp = (c: unknown) => !!c && typeof c === 'object' && isNum((c as { usd?: unknown }).usd)
-    && Array.isArray((c as { byVenue?: unknown }).byVenue);
-  if (!comp(d.funding) || !comp(d.tradingFee) || !comp(d.interest) || !isNum(d.boros?.usdAtTime)
-    || !Array.isArray(d.boros?.pools) || !isNum(d.netUsd) || !Array.isArray(d.byStrategy)
-    || !isNum(d.economic?.tradeBasisUsd) || !isNum(d.economic?.fxSpreadUsd)
-    || !isNum(d.economic?.internalBridgeFeesUsd) || !isNum(d.economic?.netUsd)) return null;
-  return f as PermanentDayFile;
-}
-
-function readPermanentDay(dataDir: string, date: string): PermanentDayFile | null {
-  return readOwnerJson(path.join(dataDir, PERMANENT_DIR, `${date}.json`),
-    (raw) => parsePermanentDay(raw, date));
-}
-
-function writePermanentDay(dataDir: string, file: PermanentDayFile): void {
-  try {
-    writeOwnerOnlyJson(path.join(dataDir, PERMANENT_DIR, `${file.date}.json`), file);
-  } catch {
-    // Best-effort: persistence is an optimization; a disk failure must not
-    // fail an otherwise-answerable read (the day simply recollects later).
-  }
-}
-
-function deletePermanentDay(dataDir: string, date: string): void {
-  try {
-    fs.rmSync(path.join(dataDir, PERMANENT_DIR, `${date}.json`), { force: true });
-  } catch {
-    // Best-effort, as above: a failed delete only means a later recollection
-    // may overwrite the stale file instead of replacing it here.
-  }
-}
-
-/**
- * Persist the eligible days of one collection. A day is eligible only when
- * its whole calendar day is in the bucket, the 1h grace has elapsed, and
- * the collection behind it was clean: no gaps/partial/truncation, no
- * daily-vs-interval drift (assembled sums could not present it), and a
- * non-null economic layer (day rows cannot represent an unbalanced null).
- * Gaps are interval-level, so one gap poisons every day of that collection
- * — conservative, and gap days keep recollecting with verbatim gaps.
- */
-function persistEligibleDays(
-  dataDir: string | undefined,
-  dump: PeriodDump,
-  built: DailyAttribution,
-  nowSec: number,
-  fresh = false,
-): void {
-  if (!dataDir) return;
-  const { report, days, driftNotes } = built;
-  const clean = !report.partial && driftNotes.length === 0
-    && !dump.truncation.book && !dump.truncation.trades
-    && report.execution.totalTradeBasisUsd !== null && report.bridge.economicNetUsd !== null;
-  for (const day of days) {
-    const eligible = clean && !day.partial && nowSec >= day.toSec + PERMANENT_GRACE_SEC;
-    if (eligible) writePermanentDay(dataDir, { version: 1, date: day.date, observedAt: dump.observedAt, day });
-    // A fresh recollection supersedes any existing permanent file for a day
-    // it collects: when the fresh result does not (re-)qualify that day
-    // (unclean, partial, or still inside the grace) the stale file is
-    // deleted, so a now-gappy day never resurrects as its old clean numbers.
-    else if (fresh) deletePermanentDay(dataDir, day.date);
-  }
 }
 
 /**
@@ -317,9 +248,12 @@ export function attributionRoutes(deps: AppDeps) {
       const fresh = query.fresh === '1';
 
       // One collection over [fromSec, toSec]; eligible days are finalized to
-      // disk as a side effect (overwriting on a fresh recollection).
-      const collectRun = async (fromSec: number, toSec: number) => {
-        const dump = await collect(fromSec, toSec, nowSec);
+      // disk as a side effect (overwriting on a fresh recollection). A narrow
+      // single-day fill passes its opening balances so the equity bridge does
+      // not see a missing-opening gap despite the shortened account-book window.
+      const collectRun = async (fromSec: number, toSec: number, opts?: CollectRunOptions) => {
+        const dump = await collect(fromSec, toSec, nowSec, opts);
+        if (opts?.openingBalances && !dump.openingBalances) dump.openingBalances = opts.openingBalances;
         const built = buildDailyAttribution(dump);
         persistEligibleDays(dataDir, dump, built, nowSec, fresh);
         return { dump, built };
@@ -363,7 +297,19 @@ export function attributionRoutes(deps: AppDeps) {
         let observedAt = 0;
         for (const f of permanent.values()) observedAt = Math.max(observedAt, f.observedAt);
         for (const run of runs) {
-          const { dump, built } = await collectRun(run.fromSec, run.toSec);
+          // A single complete day immediately after a persisted day can be
+          // filled narrowly: account book only for that day, opening balances
+          // taken from the previous day's closing snapshot. This skips the
+          // ~5-day account-book lookback that dominates a full collection.
+          let increment: CollectRunOptions | undefined;
+          const covered = metas.filter((m) => m.fromSec >= run.fromSec && m.toSec <= run.toSec);
+          if (!fresh && covered.length === 1 && covered[0].complete) {
+            const prev = readPermanentDay(dataDir, taipeiDateOfSec(run.fromSec - 1));
+            if (prev?.closingBalances && prev.closingBalances.length > 0) {
+              increment = { bookLookbackMs: 0, openingBalances: prev.closingBalances };
+            }
+          }
+          const { dump, built } = await collectRun(run.fromSec, run.toSec, increment);
           observedAt = Math.max(observedAt, dump.observedAt);
           partial ||= built.report.partial;
           unbalanced ||= built.report.execution.totalTradeBasisUsd === null

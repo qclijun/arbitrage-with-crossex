@@ -6,6 +6,8 @@ import {
   mapSlicesWithMovements,
   type SliceTimeline,
 } from '../../scripts/attribute_period_collect';
+import { buildPeriodReport } from '../../src/core/attribution/attribute_period_core';
+import { buildDailyAttribution } from '../../src/core/attribution/attribute_period_daily';
 
 const ROOT = `0x${'a'.repeat(40)}`;
 const fromSec = Date.parse('2026-11-01T00:00:00+08:00') / 1000;
@@ -191,5 +193,60 @@ describe('createLoopbackSliceTimelineProvider', () => {
       port: '6688', readToken: () => 'tok', fetchFn,
     });
     await expect(provider()).rejects.toThrow('GET /api/slices → 500');
+  });
+});
+
+describe('collectPeriodDump narrow single-day fill', () => {
+  const DAY = 86_400;
+  const D0 = Date.parse('2026-12-15T00:00:00+08:00') / 1000;
+  const D1 = D0 + DAY;
+  const nowSec = D1 + 600;
+  // Pre-window row (5-day lookback) carries an opening balance; the in-window
+  // row is the day's funding. The fake honours the requested `from`.
+  const preRow = { id: 'pre', statementType: 'FUNDING_FEE', exchangeType: 'CROSSEX', coin: 'USDT', change: '100', balance: '1100', createTime: String((D0 - 3600) * 1000) };
+  const winRow = { id: 'f', statementType: 'FUNDING_FEE', exchangeType: 'CROSSEX', coin: 'USDT', change: '5', balance: '1105', createTime: String((D0 + 3600) * 1000) };
+  const clients = {
+    crossEx: {
+      listCrossexAccountBook: vi.fn(async (opts: { from: number }) => ({ body: [preRow, winRow].filter((r) => Number(r.createTime) >= opts.from) })),
+      listCrossexHistoryTrades: vi.fn(async () => ({ body: [] })),
+      listCrossexPositions: vi.fn(async () => ({ body: [] })),
+      listCrossexHistoryPositions: vi.fn(async () => ({ body: [] })),
+      listCrossexTransfers: vi.fn(async () => ({ body: [] })),
+    },
+    spot: {
+      listCandlesticks: vi.fn(async (_p: string, o: { from: number }) => ({ body: [[o.from * 1000, '1', '2100']] })),
+      listTickers: vi.fn(async (o: { currencyPair: string }) => ({ body: [{ last: o.currencyPair === 'ETH_USDT' ? '2000' : '70000' }] })),
+    },
+  } as unknown as Clients;
+  const deps = {
+    clients,
+    borosRoot: ROOT,
+    ledger: [{ id: 'l0', marketAcc: `0x${'a'.repeat(40)}000002000001`, timeSec: D0 - 3600, settlementToken: '0' }],
+    sliceTimeline: async () => ({ slices: [], withMovements: true }),
+    fetchBorosNowSnapshot: async () => ({ borosBalanceNow: { ETH: 0, BTC: 0 }, borosRateUpnlUsd: 0 }),
+  };
+
+  it('bookLookbackMs 0 drops the pre-window rows; openingBalances restores the clean result with identical day rows', async () => {
+    const full = await collectPeriodDump(D0, D1, nowSec, deps);
+    expect(full.bookRows.map((r) => r.id)).toContain('pre');
+    const narrow = await collectPeriodDump(D0, D1, nowSec, deps, { bookLookbackMs: 0 });
+    expect(narrow.bookRows.map((r) => r.id)).not.toContain('pre');
+
+    const fullReport = buildPeriodReport(full);
+    expect(fullReport.partial).toBe(false);
+    expect(fullReport.gaps).toEqual([]);
+
+    // Without the opening seed the narrow dump flags a missing-opening gap…
+    const noSeed = buildPeriodReport(narrow);
+    expect(noSeed.gaps.some((g) => g.includes('缺少期初前平衡记录'))).toBe(true);
+    expect(noSeed.partial).toBe(true);
+
+    // …with it, the narrow result is clean and its day row is identical.
+    const seeded = buildPeriodReport({ ...narrow, openingBalances: [{ exchangeType: 'CROSSEX', coin: 'USDT', balance: 1100 }] });
+    expect(seeded.partial).toBe(false);
+    expect(seeded.gaps).toEqual([]);
+    const rowOf = (d: Parameters<typeof buildDailyAttribution>[0]) =>
+      buildDailyAttribution(d).days.map((x) => ({ date: x.date, funding: x.funding, netUsd: x.netUsd, economic: x.economic }));
+    expect(rowOf({ ...narrow, openingBalances: [{ exchangeType: 'CROSSEX', coin: 'USDT', balance: 1100 }] })).toEqual(rowOf(full));
   });
 });

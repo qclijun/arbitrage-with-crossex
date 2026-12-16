@@ -63,6 +63,20 @@ export interface PeriodDump {
   borosRateUpnlUsd: number | null;
   truncation: { book: boolean; trades: boolean };
   fetchNotes: string[];
+  /**
+   * Optional per-wallet cash balances at `fromSec` (`exchangeType|coin`). A
+   * narrow single-day collection fetched without the account-book lookback
+   * carries no pre-window rows, so it supplies the opening balances here to
+   * keep the equity bridge from flagging a missing-opening gap.
+   */
+  openingBalances?: WalletBalance[];
+}
+
+/** Per-wallet stablecoin cash balance (one entry per `exchangeType|coin`). */
+export interface WalletBalance {
+  exchangeType: string;
+  coin: string;
+  balance: number;
 }
 
 export interface PeriodStrategyRow {

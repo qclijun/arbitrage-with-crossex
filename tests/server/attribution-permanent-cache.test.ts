@@ -30,6 +30,15 @@ function fixtureDump(fromSec: number, toSec: number, nowSec: number, opts: Fixtu
   };
   const bookRows: PeriodDump['bookRows'] = [];
   const trades: PeriodDump['trades'] = [];
+  // Running per-wallet balance so persisted days carry closingBalances
+  // (a later single-day fill seeds its equity opening from them).
+  const balMap = new Map<string, number>();
+  const withBal = (row: Omit<PeriodDump['bookRows'][number], 'balance'>) => {
+    const k = `${row.exchangeType}|${row.coin}`;
+    const b = (balMap.get(k) ?? 0) + Number(row.change);
+    balMap.set(k, b);
+    return { ...row, balance: String(b) };
+  };
   const ledger: PeriodDump['ledger'] = [
     { id: 'pre', marketAcc: `0x${'a'.repeat(40)}000002000001`, timeSec: fromSec - 3600, settlementToken: '0' },
   ];
@@ -39,9 +48,9 @@ function fixtureDump(fromSec: number, toSec: number, nowSec: number, opts: Fixtu
     const dayNum = Number(date.slice(8, 10));
     const ms = (off: number) => String((s + off) * 1000);
     bookRows.push(
-      { id: `f-${date}`, statementType: 'FUNDING_FEE', exchangeType: 'HYPERLIQUID', coin: 'USDC', change: String(dayNum + (opts.fundingBoost ?? 0)), createTime: ms(3600) },
-      { id: `t-${date}`, statementType: 'TRADING_FEE', exchangeType: 'CROSSEX', coin: 'USDT', change: '-6', createTime: ms(7200) },
-      { id: `i-${date}`, statementType: 'INTEREST_ISOLATED', exchangeType: 'CROSSEX', coin: 'USDT', change: '-1', createTime: ms(10_800) },
+      withBal({ id: `f-${date}`, statementType: 'FUNDING_FEE', exchangeType: 'HYPERLIQUID', coin: 'USDC', change: String(dayNum + (opts.fundingBoost ?? 0)), createTime: ms(3600) }),
+      withBal({ id: `t-${date}`, statementType: 'TRADING_FEE', exchangeType: 'CROSSEX', coin: 'USDT', change: '-6', createTime: ms(7200) }),
+      withBal({ id: `i-${date}`, statementType: 'INTEREST_ISOLATED', exchangeType: 'CROSSEX', coin: 'USDT', change: '-1', createTime: ms(10_800) }),
     );
     trades.push(
       { transactionId: `b-${date}`, symbol: 'GATE_FUTURE_BTC_USDT', side: 'BUY', qty: 0.1, price: 60_000, feeUsd: 3, rpnlUsd: 0, atMs: (s + 7200) * 1000 },
@@ -302,5 +311,39 @@ describe('per-day permanent attribution cache (ticket 04)', () => {
     expect(collect.mock.calls[1].slice(0, 2)).toEqual([
       secOf('2026-12-15T00:00:00+08:00'), secOf('2026-12-16T00:00:00+08:00'),
     ]);
+  });
+
+  it('fills a single missing day narrowly, seeding opening balances from the previous day closing', async () => {
+    const dataDir = newDataDir();
+    const collect = vi.fn(async (f: number, t: number, n: number, _o?: unknown) => fixtureDump(f, t, n));
+    makeApp(dataDir, collect, () => NOON_DEC16 * 1000);
+
+    // Persist Dec 14 as a single day; its file records closing balances.
+    const d14 = await get('/api/attribution/daily?from=2026-12-14&to=2026-12-14');
+    expect(d14.statusCode).toBe(200);
+    const parsed14 = JSON.parse(fs.readFileSync(permFile(dataDir, '2026-12-14')!, 'utf8'));
+    expect(Array.isArray(parsed14.closingBalances)).toBe(true);
+    expect(parsed14.closingBalances.length).toBeGreaterThan(0);
+    expect(collect).toHaveBeenCalledTimes(1);
+
+    // Dec 14 permanent, Dec 15 missing single day → narrow fill.
+    const res = await get('/api/attribution/daily?from=2026-12-14&to=2026-12-15');
+    expect(res.statusCode).toBe(200);
+    expect(collect).toHaveBeenCalledTimes(2);
+    const call = collect.mock.calls[1];
+    expect(call[0]).toBe(secOf('2026-12-15T00:00:00+08:00'));
+    expect(call[1]).toBe(secOf('2026-12-16T00:00:00+08:00'));
+    const opts = call[3] as { bookLookbackMs?: number; openingBalances?: unknown };
+    expect(opts).toMatchObject({ bookLookbackMs: 0 });
+    expect(opts.openingBalances).toEqual(parsed14.closingBalances);
+
+    const data = res.json().data;
+    expect(data.complete).toBe(true);
+    expect(data.partial).toBe(false);
+    expect(data.days[1].funding.usd).toBe(15);
+
+    // Dec 15 also persisted with closing balances, so the chain continues.
+    const parsed15 = JSON.parse(fs.readFileSync(permFile(dataDir, '2026-12-15')!, 'utf8'));
+    expect(parsed15.closingBalances.length).toBeGreaterThan(0);
   });
 });

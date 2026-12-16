@@ -11,6 +11,7 @@ import {
   type PeriodReport,
   type PeriodTrade,
   type PeriodTransfer,
+  type WalletBalance,
 } from './attribute_period_types';
 
 const DAY_MS = 86_400_000;
@@ -168,12 +169,15 @@ export function buildEquityAndBridge(input: {
   closeTxnBizIds: ReadonlySet<string>;
   equityOverrideUsd?: number | null;
   gaps: string[];
+  /** Opening per-wallet cash balances (seeds `walletBal` when the collection
+   * carried no pre-window account-book rows). */
+  openingBalances?: WalletBalance[];
 }) {
   const {
     fromSec, toSec, bookRows, trades, windowTrades, positions, ledger,
     borosBalanceNow, borosRateUpnlUsd, borosUsdAtEnd, prices, ethHr, btcHr, spotNow,
     tradesTruncated, fundingUsd, tradingFeeUsd, interestUsd, netInclFeesUsd, perDayUsd,
-    execution, closeTxnBizIds, equityOverrideUsd, gaps,
+    execution, closeTxnBizIds, equityOverrideUsd, gaps, openingBalances,
   } = input;
   const fromMs = fromSec * 1000;
   const toMs = toSec * 1000;
@@ -181,6 +185,11 @@ export function buildEquityAndBridge(input: {
   const walletBal = new Map<string, number>();
   const walletSeenBefore = new Set<string>();
   const walletChecked = new Set<string>();
+  for (const ob of openingBalances ?? []) {
+    const k = `${ob.exchangeType}|${ob.coin}`;
+    walletBal.set(k, ob.balance);
+    walletSeenBefore.add(k);
+  }
   let bIdx = 0;
   while (bIdx < bookRows.length && Number(bookRows[bIdx].createTime) <= fromMs) {
     const r = bookRows[bIdx++];

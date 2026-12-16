@@ -204,6 +204,7 @@ export function buildPeriodReport(dump: PeriodDump, equityOverrideUsd?: number |
     closeTxnBizIds,
     equityOverrideUsd,
     gaps,
+    openingBalances: dump.openingBalances,
   });
 
   const partial = dump.truncation.book || dump.truncation.trades || ledgerPartial

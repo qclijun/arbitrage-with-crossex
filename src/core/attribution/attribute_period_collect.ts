@@ -44,6 +44,15 @@ export interface PeriodCollectDeps {
   fetchBorosNowSnapshot?: (root: string, ledger: LedgerRow[], spotNow: { ETH: number; BTC: number }) => Promise<BorosNowSnapshot>;
 }
 
+export interface CollectPeriodOptions {
+  /**
+   * Account-book lookback before `fromSec`, in ms; defaults to 5 days. A narrow
+   * single-day fill passes 0 (only that day's rows) and supplies the opening
+   * cash balances on the returned dump instead of refetching pre-window rows.
+   */
+  bookLookbackMs?: number;
+}
+
 const PAGE_LIMIT = 100;
 const MAX_CHUNKS_PAGES = 200;
 const DAY_MS = 86_400_000;
@@ -320,7 +329,7 @@ async function fetchBorosNow(root: string, ledger: LedgerRow[], spotNow: { ETH: 
   return { borosBalanceNow: bal, borosRateUpnlUsd: rateUpnl };
 }
 
-export async function collectPeriodDump(fromSec: number, toSec: number, nowSec: number, deps: PeriodCollectDeps): Promise<PeriodDump> {
+export async function collectPeriodDump(fromSec: number, toSec: number, nowSec: number, deps: PeriodCollectDeps, opts?: CollectPeriodOptions): Promise<PeriodDump> {
   const root = deps.borosRoot.trim();
   if (!/^0x[0-9a-fA-F]{40}$/.test(root)) throw new Error('config root is not a 20-byte address');
 
@@ -330,9 +339,10 @@ export async function collectPeriodDump(fromSec: number, toSec: number, nowSec: 
   const toMs = toSec * 1000;
   const nowMs = nowSec * 1000;
   const fetchNotes: string[] = [];
+  const bookLookbackMs = opts?.bookLookbackMs ?? 5 * DAY_MS;
 
   const [book, tradeRes, posRes, transfers, ethHr, btcHr, spotNow, sliceRes] = await Promise.all([
-    fetchAccountBookRange(c, fromMs - 5 * DAY_MS, toMs),
+    fetchAccountBookRange(c, fromMs - bookLookbackMs, toMs),
     fetchTradesRange(c, fromMs, nowMs),
     fetchPositionsAndHistory(c, fromMs, nowMs),
     fetchTransfers(c).catch((err) => {
