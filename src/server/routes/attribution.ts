@@ -15,6 +15,7 @@
  * `fresh=1` bypasses the permanent files, recollects the whole range, and
  * overwrites them. Gap/truncated days are never persisted.
  */
+import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { CoreError } from '../../core/errors';
@@ -179,6 +180,15 @@ function writePermanentDay(dataDir: string, file: PermanentDayFile): void {
   }
 }
 
+function deletePermanentDay(dataDir: string, date: string): void {
+  try {
+    fs.rmSync(path.join(dataDir, PERMANENT_DIR, `${date}.json`), { force: true });
+  } catch {
+    // Best-effort, as above: a failed delete only means a later recollection
+    // may overwrite the stale file instead of replacing it here.
+  }
+}
+
 /**
  * Persist the eligible days of one collection. A day is eligible only when
  * its whole calendar day is in the bucket, the 1h grace has elapsed, and
@@ -193,16 +203,21 @@ function persistEligibleDays(
   dump: PeriodDump,
   built: DailyAttribution,
   nowSec: number,
+  fresh = false,
 ): void {
   if (!dataDir) return;
   const { report, days, driftNotes } = built;
   const clean = !report.partial && driftNotes.length === 0
     && !dump.truncation.book && !dump.truncation.trades
     && report.execution.totalTradeBasisUsd !== null && report.bridge.economicNetUsd !== null;
-  if (!clean) return;
   for (const day of days) {
-    if (day.partial || nowSec < day.toSec + PERMANENT_GRACE_SEC) continue;
-    writePermanentDay(dataDir, { version: 1, date: day.date, observedAt: dump.observedAt, day });
+    const eligible = clean && !day.partial && nowSec >= day.toSec + PERMANENT_GRACE_SEC;
+    if (eligible) writePermanentDay(dataDir, { version: 1, date: day.date, observedAt: dump.observedAt, day });
+    // A fresh recollection supersedes any existing permanent file for a day
+    // it collects: when the fresh result does not (re-)qualify that day
+    // (unclean, partial, or still inside the grace) the stale file is
+    // deleted, so a now-gappy day never resurrects as its old clean numbers.
+    else if (fresh) deletePermanentDay(dataDir, day.date);
   }
 }
 
@@ -290,7 +305,7 @@ export function attributionRoutes(deps: AppDeps) {
       const collectRun = async (fromSec: number, toSec: number) => {
         const dump = await collect(fromSec, toSec, nowSec);
         const built = buildDailyAttribution(dump);
-        persistEligibleDays(dataDir, dump, built, nowSec);
+        persistEligibleDays(dataDir, dump, built, nowSec, fresh);
         return { dump, built };
       };
 

@@ -216,6 +216,31 @@ describe('per-day permanent attribution cache (ticket 04)', () => {
     expect(collect).toHaveBeenCalledTimes(2);
   });
 
+  it('fresh=1 recollection returning unclean deletes the existing permanent file (stale must not resurrect)', async () => {
+    const dataDir = newDataDir();
+    const opts: FixtureOpts = {};
+    const collect = vi.fn(async (f: number, t: number, n: number) => fixtureDump(f, t, n, opts));
+    makeApp(dataDir, collect, () => NOON_DEC16 * 1000);
+
+    await get('/api/attribution/daily?from=2026-12-14&to=2026-12-14');
+    expect(permFile(dataDir, '2026-12-14')).not.toBeNull();
+    expect(collect).toHaveBeenCalledTimes(1);
+
+    // The forced recollection comes back with a coverage gap: the day is no
+    // longer clean, so its permanent file must be deleted — otherwise the
+    // next plain request would resurrect the stale clean numbers.
+    const gap = 'CrossEx 账户流水触及分页上限，区间统计可能不完整';
+    opts.gap = gap;
+    const fresh = await get('/api/attribution/daily?from=2026-12-14&to=2026-12-14&fresh=1');
+    expect(fresh.json().data.gaps).toContain(gap);
+    expect(fresh.json().data.complete).toBe(false);
+    expect(permFile(dataDir, '2026-12-14')).toBeNull();
+
+    const after = await get('/api/attribution/daily?from=2026-12-14&to=2026-12-14');
+    expect(after.json().data.gaps).toContain(gap);
+    expect(collect).toHaveBeenCalledTimes(3);
+  });
+
   it('assembles a mixed range: permanent middle day from disk, neighbours collected as single-day runs', async () => {
     const dataDir = newDataDir();
     const collect = vi.fn(async (f: number, t: number, n: number) => fixtureDump(f, t, n));
